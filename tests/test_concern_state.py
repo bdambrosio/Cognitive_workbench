@@ -109,6 +109,35 @@ def test_row_cap_and_the_action_is_known_to_the_loop(loop):
     assert "concern-state" in _REACT_TOOLS
 
 
+
+# ── retire: abandons by id; the guards hold ──
+
+def test_retire_abandons_the_named_concern_only_and_echoes_it(loop, tmp_path):
+    loop._memory_dir = lambda: tmp_path
+    a, b, c, u = _populate(loop)
+    other = _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "active", "activation": 0.5,
+                                           "seed": False, "instruction": "x", "content": "Read Ramana"},
+                  "Read Ramana")
+    out = loop._run_retire(b, "user agreed to drop it")
+    assert out.startswith("OK:") and b in out and "Track S&P 500 closing price daily" in out
+    status = lambda nid: loop.resource_manager.get_resource(nid)["properties"]["status"]
+    assert status(b) == "abandoned" and status(other) == "active"
+    assert loop._run_retire(b, "again").startswith("ERROR")         # already abandoned
+    assert "retire" in _REACT_TOOLS
+
+
+def test_retire_refuses_seeds_system_spawned_and_user_concerns(loop, tmp_path):
+    loop._memory_dir = lambda: tmp_path
+    a, b, c, u = _populate(loop)
+    sys_nid = _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "active", "activation": 0.5,
+                                             "seed": False, "system_spawned": True, "instruction": "x",
+                                             "content": "verify suspect claims"}, "verify suspect claims")
+    for nid in (a, sys_nid, u, "Note_nonexistent"):
+        assert loop._run_retire(nid, "no reason").startswith("ERROR")
+    status = lambda nid: loop.resource_manager.get_resource(nid)["properties"]["status"]
+    assert status(a) == status(sys_nid) == status(u) == "active"
+    assert loop._run_retire(b, "").startswith("ERROR") and status(b) == "active"
+
 # ── the prompt block: ranked rows are fire-capable, lenses stand aside ──
 
 def _block_stub(active, autonomy=True):

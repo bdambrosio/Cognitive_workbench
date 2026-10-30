@@ -1263,8 +1263,8 @@ class ClaimsMixin:
                 # Prime AT threshold so the next tick fires it, matching
                 # the yield/successor spawn paths in concerns.py.
                 'activation': _AGENT_CONCERN_FIRE_THRESHOLD,
-                # System-spawned: reflection must not be able to close
-                # this. Observed live 2026-08-13 — a verification concern
+                # System-spawned: `retire` refuses it (reflection could
+                # close concerns until 2026-10-30). Observed live 2026-08-13 — a verification concern
                 # was spawned and closed by the very next reflection 17s
                 # later, so four ungrounded claims were never checked.
                 # The audit trail looked healthy while the audit never ran.

@@ -1027,8 +1027,8 @@ class InfospaceResourceManager:
                           # so _bump_agent_concerns_on_input skips them.
                           'polled',
                           # Machine-scheduled follow-up work (claim audits,
-                          # yield continuations) that reflection must not
-                          # retire — see _apply_agent_concern_closures.
+                          # yield continuations) that the agent must not
+                          # retire — see _run_retire.
                           # Missing here until 2026-08-16, so the flag was
                           # dropped at create_note time and that guard never
                           # fired: zero notes on disk carried it.

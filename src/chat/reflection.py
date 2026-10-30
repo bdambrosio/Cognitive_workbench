@@ -159,7 +159,7 @@ class ReflectionMixin:
         "agreements between you carry their literal weight\n"
         "If the frame is anything other than `none`, return all lists "
         "empty (memories, user_concerns, user_concerns_closed, "
-        "agent_concerns, agent_concerns_closed). When in doubt, prefer "
+        "agent_concerns). When in doubt, prefer "
         "the more conservative classification.\n\n"
         "STAGE 2 — Memories. If frame is `none`, extract stable specifics "
         "that should survive into FUTURE conversations.\n"
@@ -314,18 +314,8 @@ class ReflectionMixin:
         "(monitoring, tracking, recurring check-ins). Default `durable` "
         "when unsure.\n"
         "{narrowness_rule}\n"
-        "CLOSE agent_concerns: when the exchange shows an EXISTING "
-        "agent_concern (from the list in your input) should be dropped — "
-        "{entity} agreed to stop tracking it, asked {character} to drop "
-        "it, or declared it obsolete — put its EXACT text in "
-        "`agent_concerns_closed`. Entries marked [seed] are architectural "
-        "baseline and can never be closed. Entries marked [system] are "
-        "machine-scheduled follow-up work {character} owes (e.g. verifying "
-        "her own shaky claims); they are never closed here — the runtime "
-        "retires them when the work completes, and closing one would be "
-        "{character} cancelling her own audit. Absence of mention is NOT "
-        "closure evidence; close only on explicit assent or instruction "
-        "this exchange.\n\n"
+        "Agent_concerns are never closed here: {character} retires them "
+        "herself, by id, with her `retire` action.\n\n"
         "STAGE 5 — Capability gap. If, during THIS exchange, {character} "
         "needed a tool or capability she does not have in order to fully "
         "help {entity} — she had to decline, do the thing manually or "
@@ -346,7 +336,6 @@ class ReflectionMixin:
         "     \"rhythm_hours\": <int|null>,\n"
         "     \"category\": \"one_shot|durable\"\n"
         "   }}, ...],\n"
-        "   \"agent_concerns_closed\": [\"<exact text of an existing agent_concern>\", ...],\n"
         "   \"capability_gap\": \"<one sentence>\"|null}}\n\n"
         "WORKED EXAMPLE 1. {entity}: \"Please keep an eye on S&P 500 "
         "closes — I want to hear about them every day.\"\n"
@@ -431,16 +420,6 @@ class ReflectionMixin:
         "  \"agent_concerns\": [],\n"
         "  \"capability_gap\": \"I had to convert between timezones by hand "
         "because I have no tool for timezone conversion.\"}}\n\n"
-        "WORKED EXAMPLE 6 (agent-concern closure). Existing agent_concerns "
-        "include \"- Track S&P 500 closing price daily.\". {entity}: \"You "
-        "can drop the S&P tracking — I don't need it anymore.\"\n"
-        "Output:\n"
-        "{{\"frame\": \"none\", \"memories\": [],\n"
-        "  \"user_concerns\": [],\n"
-        "  \"user_concerns_updated\": [],\n"
-        "  \"user_concerns_closed\": [],\n"
-        "  \"agent_concerns\": [],\n"
-        "  \"agent_concerns_closed\": [\"Track S&P 500 closing price daily.\"]}}\n\n"
         "If frame≠none or nothing qualifies: return the envelope with all "
         "lists empty and capability_gap null."
     )
@@ -593,31 +572,19 @@ class ReflectionMixin:
                     "## Existing user_concerns (do NOT re-emit; emit only "
                     "NEW user_concerns this exchange surfaced)\n" + "\n".join(lines))
             if existing_agent:
-                # [seed] / [system] tags: tell the closure stage which
-                # entries are never closable so it doesn't waste a closure
-                # the apply step would refuse anyway. [system] = machine-
-                # scheduled follow-up (claim verification); only the
-                # runtime retires those, on completion.
-                def _tag(p):
-                    p = p or {}
-                    if p.get('seed'):
-                        return " [seed]"
-                    return " [system]" if p.get('system_spawned') else ""
                 lines = []
-                for _nid, text, _a, p in existing_agent:
-                    lines.append(f"- {text}{_tag(p)}")
+                for _nid, text, _a, _p in existing_agent:
+                    lines.append(f"- {text}")
                     if text in shown_expect and shown_expect[text][1] == 'agent':
                         lines.append(f"    EXPECT: {shown_expect[text][3]}")
                 from chat.concerns import _AGENT_CONCERN_POPULATION_CAP as _cap
                 n_active = self._active_nonseed_agent_count()
                 cap_line = (f"{n_active} of {_cap} active. "
-                            + ("At the cap: close one under agent_concerns_closed "
-                               "before creating one; a new one at the cap is refused."
+                            + ("At the cap: a new one is refused."
                                if n_active >= _cap else ""))
                 user_parts.append(
                     "## Existing agent_concerns (do NOT re-emit; emit only "
-                    "NEW agent_concerns this exchange surfaced; candidates "
-                    "for agent_concerns_closed)\n" + cap_line.strip() + "\n"
+                    "NEW agent_concerns this exchange surfaced)\n" + cap_line.strip() + "\n"
                     + "\n".join(lines))
             if thoughts:
                 user_parts.append(
@@ -645,7 +612,7 @@ class ReflectionMixin:
             # was shown — byte-identical otherwise (KV-cache stability).
             return_keys = ("frame, memories, user_concerns, "
                            "user_concerns_updated, user_concerns_closed, "
-                           "agent_concerns, agent_concerns_closed")
+                           "agent_concerns")
             if pending_fires:
                 return_keys += ", fire_outcomes"
             if thoughts or near:
@@ -788,17 +755,6 @@ class ReflectionMixin:
                         f"[{self.character_name}] reflection close failed "
                         f"for {nid}: {err}")
 
-            # Agent-concern closures (retire path): the exchange showed an
-            # existing agent_concern should be dropped — e.g. the user
-            # assented to a retire proposal. Read straight off the payload
-            # like capability_gap — _parse_reflection_payload doesn't
-            # carry it. Resolved against the same top-K list the LLM was
-            # shown; seeds never close.
-            agent_cons_closed: List[str] = []
-            if isinstance(payload, dict):
-                agent_cons_closed = self._apply_agent_concern_closures(
-                    payload.get('agent_concerns_closed'), existing_agent)
-
             agent_cons_written: List[str] = []
             for c in raw_agent_concerns:
                 text = c.get('text', '')
@@ -823,8 +779,7 @@ class ReflectionMixin:
                     agent_cons_written.append(text)
 
             if (mems_written or user_cons_written or user_cons_updated
-                    or user_cons_closed or agent_cons_written
-                    or agent_cons_closed):
+                    or user_cons_closed or agent_cons_written):
                 logger.info(
                     f"[{self.character_name}] reflection wrote "
                     f"{len(mems_written)} memory(s), "
@@ -832,7 +787,7 @@ class ReflectionMixin:
                     f"(+{len(user_cons_updated)} updated, "
                     f"+{len(user_cons_closed)} closed), "
                     f"{len(agent_cons_written)} agent_concern(s) "
-                    f"(+{len(agent_cons_closed)} closed) from {source}")
+                    f"from {source}")
             return (mems_written, user_cons_written, agent_cons_written)
         except Exception as e:
             logger.warning(f"[{self.character_name}] _reflect_and_remember failed: {e}")

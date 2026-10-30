@@ -629,55 +629,6 @@ def test_render_wip_review_block(loop):
     assert "- [0.40] topic B" in block
 
 
-# ── agent-concern closures (reflection retire path) ────────────────────
-
-def test_agent_concern_closure_abandons_and_logs(loop, tmp_path):
-    _inject_agent_collection(loop)
-    nid = make_concern(loop, activation=0.6)
-    _add_to_agent_collection(loop, nid)
-    shown = [(nid, "concern text", 0.6, {})]
-
-    closed = loop._apply_agent_concern_closures(["Concern Text"], shown)
-
-    assert closed == ["Concern Text"]  # case-insensitive exact match
-    props = loop.resource_manager.get_resource(nid)["properties"]
-    assert props["status"] == "abandoned"
-    recs = [json.loads(l) for l in
-            (tmp_path / "autonomy.jsonl").read_text().strip().splitlines()]
-    assert recs[-1]["event"] == "concern_abandoned"
-    assert recs[-1]["concern_id"] == nid
-    assert recs[-1]["via"] == "reflection"
-
-
-def test_agent_concern_closure_refuses_seed(loop, tmp_path):
-    _inject_agent_collection(loop)
-    nid = make_concern(loop, activation=0.6, extra={"seed": True})
-    _add_to_agent_collection(loop, nid)
-    shown = [(nid, "concern text", 0.6, {})]
-
-    closed = loop._apply_agent_concern_closures(["concern text"], shown)
-
-    assert closed == []
-    props = loop.resource_manager.get_resource(nid)["properties"]
-    assert props["status"] == "active"
-    p = tmp_path / "autonomy.jsonl"
-    assert not p.exists() or not p.read_text().strip()
-
-
-def test_agent_concern_closure_skips_unmatched_and_bad_input(loop):
-    _inject_agent_collection(loop)
-    nid = make_concern(loop, activation=0.6)
-    _add_to_agent_collection(loop, nid)
-    shown = [(nid, "concern text", 0.6, {})]
-
-    assert loop._apply_agent_concern_closures(
-        ["something never shown"], shown) == []
-    assert loop._apply_agent_concern_closures(None, shown) == []
-    assert loop._apply_agent_concern_closures("not a list", shown) == []
-    props = loop.resource_manager.get_resource(nid)["properties"]
-    assert props["status"] == "active"
-
-
 # ── seed instruction sync from YAML ────────────────────────────────────
 
 def test_seed_instruction_syncs_from_yaml(loop):
@@ -793,16 +744,16 @@ def test_user_yield_spawns_fresh_concern(loop):
     assert loop._root_concern_id(nid) == nid
 
 
-def test_reflection_cannot_abandon_a_yield_continuation(loop):
-    """Reflection must not retire continuation work.
+def test_retire_cannot_abandon_a_yield_continuation(loop):
+    """The agent must not retire continuation work.
 
     Observed live 2026-08-16 in an isolated single-agent world: a
     user-turn yield spawned Note_4 at 16:29:11, triage fired it at
     16:29:34 reflection abandoned it — 20s into the fire. The work
     survived only because dispatch had already won the race; a slower
-    tick would have lost the continuation silently. `_apply_agent_concern_
-    closures` already refuses seeds and system-spawned claim audits on
-    exactly this reasoning, so both yield spawn paths now carry the flag.
+    tick would have lost the continuation silently. Both yield spawn
+    paths carry `system_spawned`, and `retire` (which replaced the
+    reflection close path 2026-10-30) refuses it.
     """
     _mute_indexer(loop)
 
@@ -815,9 +766,7 @@ def test_reflection_cannot_abandon_a_yield_continuation(loop):
         props = loop.resource_manager.get_resource(nid)['properties']
         assert props['system_spawned'] is True, label
 
-        text = props['content']
-        shown = [(nid, text, props['activation'], props)]
-        assert loop._apply_agent_concern_closures([text], shown) == [], label
+        assert loop._run_retire(nid, 'done with it').startswith('ERROR'), label
         assert loop.resource_manager.get_resource(
             nid)['properties']['status'] == 'active', label
 

@@ -681,67 +681,6 @@ class ConcernsMixin:
         })
         return True
 
-    def _apply_agent_concern_closures(
-            self, raw: Any,
-            shown: List[Tuple[str, str, float, Dict[str, Any]]]
-    ) -> List[str]:
-        """Retire agent_concerns reflection says the user agreed to drop
-        (the WIP reviewer's escalate-or-retire loop closes here). Each
-        emitted text resolves against the list the LLM was shown; seeds
-        are architectural baseline and never close; misses are skipped.
-        Status → 'abandoned', not 'satisfied': a drop decision blocks
-        recurrence revival (_find_similar_concern excludes abandoned).
-        Returns the closed texts."""
-        if not isinstance(raw, list):
-            return []
-        closed: List[str] = []
-        for item in raw:
-            if isinstance(item, str):
-                text = item.strip()
-            elif isinstance(item, dict):
-                text = str(item.get('text', '') or '').strip()
-            else:
-                continue
-            if not text:
-                continue
-            nid = self._resolve_concern_by_text(
-                text, shown, self._agent_concerns_collection_id)
-            if not nid:
-                logger.info(
-                    f"[{self.character_name}] agent-concern close skipped — "
-                    f"no match for {text[:80]!r}")
-                continue
-            note = self.resource_manager.get_resource(nid) or {}
-            props = note.get('properties') or {}
-            if props.get('seed'):
-                logger.info(
-                    f"[{self.character_name}] agent-concern close refused — "
-                    f"{nid} is a seed (architectural baseline)")
-                continue
-            if props.get('system_spawned'):
-                # Machine-scheduled follow-up work (e.g. suspect-claim
-                # verification). The exchange that triggers it can never
-                # contain assent to drop it, so any close here is the
-                # model retiring its own audit.
-                logger.info(
-                    f"[{self.character_name}] agent-concern close refused — "
-                    f"{nid} is system-spawned (not reflection's to close)")
-                continue
-            ok, err = self._set_concern_status(nid, 'abandoned')
-            if ok:
-                closed.append(text)
-                self._write_autonomy_event({
-                    'event': 'concern_abandoned',
-                    'concern_id': nid,
-                    'concern_text': text,
-                    'via': 'reflection',
-                })
-            else:
-                logger.warning(
-                    f"[{self.character_name}] agent-concern close failed "
-                    f"for {nid}: {err}")
-        return closed
-
     def _bump_existing_user_concern(self, note_id: str,
                                     context: Optional[str] = None) -> str:
         """Recurrence: bump strength on a near-twin user_concern rather
@@ -2233,6 +2172,48 @@ class ConcernsMixin:
                     f"of {_AGENT_CONCERN_POPULATION_CAP}; it will take a slot when one is satisfied or closed")
         return f"OK: concern {nid} created{note}, rhythm {rhythm}h; it fires on its own rhythm from now"
 
+    def _run_retire(self, concern_id: Any, reason: Any) -> str:
+        """The `retire` action (2026-10-30, agreed with Jill, Bruce's go):
+        abandon one active agent concern by id. Replaces reflection's
+        text-matched close path, which closed the wrong concern on
+        2026-10-30. Seeds and system-spawned concerns are refused. Whether
+        the user agreed is the agent's judgement, stated in the tool
+        description; the code cannot see it. The observation echoes the
+        retired concern so a wrong id is caught in the same turn."""
+        nid = str(concern_id or '').strip()
+        reason = str(reason or '').strip()
+        if not nid or not reason:
+            return "ERROR: retire needs `concern_id` (a Note id from concern-state) and `reason`"
+        note = self.resource_manager.get_resource(nid)
+        props = (note or {}).get('properties') or {}
+        if props.get('kind') != 'agent_concern':
+            return f"ERROR: {nid} is not one of your concerns; read the ids with concern-state"
+        text = str(props.get('content', '') or '').strip()
+        if props.get('seed'):
+            return f"ERROR: {nid} is a seed concern and cannot be retired: {text[:140]}"
+        if props.get('system_spawned'):
+            return (f"ERROR: {nid} is system-spawned follow-up work; it closes itself "
+                    f"when the work completes: {text[:140]}")
+        if props.get('status') != 'active':
+            return f"ERROR: {nid} is already {props.get('status')}: {text[:140]}"
+        activation = float(props.get('activation', 0.0) or 0.0)
+        ok, err = self._set_concern_status(nid, 'abandoned')
+        if not ok:
+            return f"ERROR: {err}"
+        props['retire_reason'] = reason[:600]
+        self._write_autonomy_event({
+            'event': 'concern_abandoned',
+            'concern_id': nid,
+            'concern_text': text[:140],
+            'via': 'retire',
+            'reason': reason[:600],
+            'self_minted': bool(props.get('self_minted')),
+        })
+        return (f"OK: retired {nid} (act={activation:.2f}, "
+                f"{'self-minted' if props.get('self_minted') else 'not self-minted'}): {text[:200]}\n"
+                f"It no longer fires or revives, and is deleted after "
+                f"{_DEAD_CONCERN_GRACE_DAYS} days. If this is the wrong concern, tell the user now.")
+
     def _collect_concern_wip(self, exclude_id: Optional[str] = None
                              ) -> List[Tuple[str, str, float, str]]:
         """WIP inventory for a wip_reviewer fire: every active
@@ -2919,13 +2900,12 @@ class ConcernsMixin:
                 # otherwise — 'system_spawned' below was dropped for its
                 # whole life until the allowlist was fixed 2026-08-16).
                 'activation': _AGENT_CONCERN_FIRE_THRESHOLD,
-                # Same argument _close_agent_concerns already makes for
-                # claim audits: the exchange that spawned this cannot
-                # contain assent to drop it — the user said nothing at
-                # all. Observed 2026-08-16: reflection abandoned a yield
-                # continuation 20s after triage fired it, and the work
-                # survived only by winning the race. It closes on
-                # satisfaction, not on reflection's read of the room.
+                # Same argument as for claim audits: the exchange that
+                # spawned this cannot contain assent to drop it — the user
+                # said nothing at all. Observed 2026-08-16: reflection
+                # abandoned a yield continuation 20s after triage fired it,
+                # and the work survived only by winning the race. It closes
+                # on satisfaction; `retire` refuses it.
                 'system_spawned': True,
                 # The live continuation. Retired by the NEXT yield; see the
                 # supersession loop above for why this needs its own flag
@@ -3031,7 +3011,7 @@ class ConcernsMixin:
                 # appear in that same tick's batch.
                 'activation': _AGENT_CONCERN_FIRE_THRESHOLD,
                 # See _spawn_concern_from_user_yield: continuation work is
-                # machine-scheduled, so reflection must not retire it.
+                # machine-scheduled, so `retire` refuses it.
                 'system_spawned': True,
             },
         )

@@ -503,6 +503,19 @@ class ToolsMixin:
             "Every argument is optional; the default is the active agent concerns, highest "
             "activation first. Read-only: it changes nothing. Non-terminal — the loop "
             "continues."))
+        # Retire by id (2026-10-30, agreed with Jill): the only way an agent
+        # concern is abandoned from inside the loop.
+        tools.append(("retire",
+            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"retire\", "
+            "\"concern_id\": <Note_N>, \"reason\": <one sentence>}` — stop one of your "
+            "active concerns for good: it no longer fires or revives, and is deleted "
+            "after a week. Take the id from `concern-state`, never from memory. A "
+            "concern you made with `mint` (`self_minted: True` in concern-state by_id) "
+            "you may retire on your own judgement. Any other concern only after the user "
+            "has agreed to drop it: propose it in words first. Seed and system-spawned "
+            "concerns are refused; user concerns are not yours to retire. The "
+            "observation names the concern retired; check it is the one you meant. "
+            "Non-terminal — the loop continues."))
         # Background work (2026-10-01, agreed with Jill): an existing tool run
         # on a thread, its result delivered into the next turn.
         tools.append(("dispatch",

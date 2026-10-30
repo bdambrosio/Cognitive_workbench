@@ -114,9 +114,9 @@ has happened.
 
 ## Flags, and what each one prevents
 
-- **`seed`** — architectural baseline. Never closed by reflection, never swept,
-  never deleted.
-- **`system_spawned`** — machine-scheduled work. Reflection may not close it;
+- **`seed`** — architectural baseline. Never retired, never swept, never
+  deleted.
+- **`system_spawned`** — machine-scheduled work. The `retire` action refuses it;
   closing a claim-verification concern would be the agent cancelling an audit
   of its own claims. Was silently dropped by `create_note`'s allowlist for its
   whole life until 2026-08-16, so the guard never fired.
@@ -141,8 +141,8 @@ has happened.
 
 **Satisfied** (`_satisfy_agent_concern`), with the reason recorded: `completed`,
 `superseded`, `depth_cap`, `synth_complete`, `stale_sweep`.
-**Abandoned** — a deliberate drop, only from reflection, refused for seeds and
-`system_spawned`.
+**Abandoned** — a deliberate drop by the agent's `retire` action, by id, refused
+for seeds and `system_spawned`; or from the resource browser.
 
 `_delete_dead_agent_concerns` then tombstones each dead concern **verbatim to
 `<memory>/concerns_graveyard.jsonl` before deleting it** — an unwritable

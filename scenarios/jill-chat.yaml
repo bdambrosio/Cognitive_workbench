@@ -508,8 +508,8 @@ characters:
       # 2026-07-13): periodic escalate-or-retire pass over the
       # work-in-progress accumulated across agent_concerns. The
       # wip_reviewer flag makes this concern's fires see every active
-      # concern's WIP in context. Retirement executes via reflection's
-      # agent_concerns_closed when the user assents. Remove this entry
+      # concern's WIP in context. Retirement executes via her retire
+      # action once the user assents. Remove this entry
       # to disable.
       - text: "Periodically review the work-in-progress across my concerns and judge whether any half-done arc deserves further effort or should be retired."
         name: wip-reviewer
