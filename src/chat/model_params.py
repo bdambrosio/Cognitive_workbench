@@ -197,6 +197,23 @@ MODEL_TEMPERATURE: Dict[str, float] = {
     "mimo-v2.6-flash": 1.0,
 }
 
+# ---------------------------------------------------------------------------
+# NON-THINKING TEMPERATURE. Used only by a caller that turns thinking off and
+# says so: resolve_temperature(model_id, thinking=False). Matching is the same
+# as MODEL_TEMPERATURE. A model with no entry here raises for a non-thinking
+# call rather than borrowing its thinking value.
+#
+# No existing caller passes thinking=False, so every current call, including
+# the chat backend's per-request thinking-off calls, still resolves through
+# MODEL_TEMPERATURE as before.
+# ---------------------------------------------------------------------------
+NONTHINKING_TEMPERATURE: Dict[str, float] = {
+    # Qwen's Qwen3.8-Flash-Next open-weights card publishes 0.7 for
+    # non-thinking mode (the 1.0 in MODEL_TEMPERATURE is its thinking value).
+    # Bruce confirmed 2026-10-31, for the holiday door greeter.
+    "qwen3.8-flash-next": 0.7,
+}
+
 # Retired deliberately, so a stale config naming one fails with a reason
 # rather than a bare "unknown model".
 RETIRED: Dict[str, str] = {
@@ -223,20 +240,23 @@ class UnknownModel(RuntimeError):
     """
 
 
-def _candidates(model_id: str) -> List[str]:
+def _candidates(model_id: str, table: Dict[str, float]) -> List[str]:
     m = (model_id or "").strip()
     if not m:
         return []
-    if m in MODEL_TEMPERATURE:
+    if m in table:
         return [m]
     low = m.lower()
     # Longest key first so a specific key beats a general one.
-    return [k for k in sorted(MODEL_TEMPERATURE, key=len, reverse=True)
+    return [k for k in sorted(table, key=len, reverse=True)
             if k.lower() in low]
 
 
-def resolve_temperature(model_id: str) -> float:
+def resolve_temperature(model_id: str, thinking: bool = True) -> float:
     """Temperature for `model_id`. Raises UnknownModel if it is not configured.
+
+    `thinking=False` looks the model up in NONTHINKING_TEMPERATURE instead of
+    MODEL_TEMPERATURE, and raises if it has no entry there.
 
     `model_id` must be a real identity — the configured model for a cloud
     endpoint, or the id the local server reports for `model: ""`. Passing the
@@ -252,19 +272,25 @@ def resolve_temperature(model_id: str) -> float:
     for retired, why in RETIRED.items():
         if retired.lower() in m.lower():
             raise UnknownModel(f"{m!r} is retired — {why}")
-    hits = _candidates(m)
+    table = MODEL_TEMPERATURE if thinking else NONTHINKING_TEMPERATURE
+    hits = _candidates(m, table)
     if not hits:
+        if not thinking:
+            raise UnknownModel(
+                f"no non-thinking temperature configured for {m!r}. Add one to "
+                f"NONTHINKING_TEMPERATURE (publisher value + Bruce's "
+                f"confirmation). Known: {sorted(NONTHINKING_TEMPERATURE)}")
         raise UnknownModel(
             f"no temperature configured for {m!r}. Adding one requires the "
             f"publisher's recommended agentic temperature and Bruce's "
             f"confirmation — see src/chat/model_params.py and "
             f"docs/model-settings.md. Known: {sorted(MODEL_TEMPERATURE)}")
-    if len(hits) > 1 and len({MODEL_TEMPERATURE[h] for h in hits}) > 1:
+    if len(hits) > 1 and len({table[h] for h in hits}) > 1:
         raise UnknownModel(
             f"{m!r} matches several keys with different temperatures "
-            f"({ {h: MODEL_TEMPERATURE[h] for h in hits} }). Make the key "
+            f"({ {h: table[h] for h in hits} }). Make the key "
             f"unambiguous rather than letting match order decide.")
-    return MODEL_TEMPERATURE[hits[0]]
+    return table[hits[0]]
 
 
 def is_configured(model_id: str) -> bool:
