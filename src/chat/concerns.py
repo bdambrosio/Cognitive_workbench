@@ -2452,10 +2452,23 @@ class ConcernsMixin:
             # this is headroom for the long-WIP case, not a fix for an
             # observed break. Non-thinking backends emit the same ~60-token
             # envelope either way — it is a cap, not a target.
+            #
+            # Thinking off, stated. Triage does not request a thinking
+            # channel: tried 2026-08-17, cost ~5x and bought nothing
+            # (tests/test_reasoning_effort_routing.py). That decision was
+            # expressed by omitting the field, which was off on the server
+            # of the day. Jill's vLLM container treats an omitted field as
+            # its maximum ("xhigh (default)" in its own 400 message,
+            # 2026-11-05). Omitted, this call used all 4096 tokens on
+            # reasoning 27 times between 2026-11-02 and 11-05 and each time
+            # failed open to fire. 'none' sends enable_thinking=false
+            # locally; on a cloud route with a baseline the backend sends
+            # 'low'.
             raw = self.backend.chat(
                 [{'role': 'system', 'content': sys_msg},
                  {'role': 'user', 'content': user_msg}],
-                max_tokens=4096, cot_profile='none')
+                max_tokens=4096, cot_profile='none',
+                reasoning_effort='none')
             data = repair_json_string(raw or '')
             if isinstance(data, dict) and data.get('verdict') in ('fire', 'defer', 'reset'):
                 verdict = data['verdict']
@@ -2696,10 +2709,17 @@ class ConcernsMixin:
             "  {\"complete\": false, \"next_slice\": \"<imperative>\"}  ← real work remains"
         )
         try:
+            # Thinking off, stated, as for the triage verdict above: a
+            # judgment over a fixed log, and an omitted field is the
+            # server's maximum on Jill's container (2026-11-05). 'none'
+            # rather than a literal level because on a cloud route with no
+            # declared baseline the backend forwards a literal verbatim,
+            # and such a model may not accept the field.
             raw = self.backend.chat(
                 [{'role': 'system', 'content': sys_msg},
                  {'role': 'user', 'content': user_msg}],
-                max_tokens=4096, cot_profile='none')
+                max_tokens=4096, cot_profile='none',
+                reasoning_effort='none')
         except Exception as e:
             logger.warning(f"[{self.character_name}] successor synth LLM failed: {e}")
             return ('error', None)
@@ -3180,17 +3200,20 @@ class ConcernsMixin:
                 f"Working log (last entries):\n{summary}\n\n"
                 f"Final output of this fire:\n{(reply or '').strip()[:1000]}"
             )
-            # Inherits the model file's baseline, deliberately: concerns run
-            # inside workflows too, and on a cloud route a per-call 'none'
-            # cannot mean off — it omits the field, which is the provider's
-            # default (more reasoning than `medium` on GLM at Fireworks).
-            # The local case is handled at the server: the container must
-            # default enable_thinking to false (2026-09-07, when it did not,
-            # this call spent its 1,024 tokens on reasoning and returned "").
+            # Thinking off, stated. This is a rewrite of a 200-word note
+            # from material already in the prompt. On a local server
+            # reasoning_effort='none' sends enable_thinking=false; on a
+            # cloud route with a declared baseline the backend sends 'low'
+            # instead, the smallest value the route accepts. This used to
+            # rely on the container defaulting thinking off. Jill's
+            # container does not: with the field omitted this call spent
+            # all 1,024 tokens on reasoning and returned "" in 100 of 134
+            # calls between 2026-11-02 and 2026-11-05.
             new_wip = self.backend.chat(
                 [{'role': 'system', 'content': sys_msg},
                  {'role': 'user', 'content': user_msg}],
-                max_tokens=1024, cot_profile='none')
+                max_tokens=1024, cot_profile='none',
+                reasoning_effort='none')
             new_wip = (new_wip or '').strip()
             if not new_wip:
                 logger.warning(

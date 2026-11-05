@@ -151,6 +151,12 @@ def test_fire_triage_does_not_request_reasoning(loop):
 
     The real repair is a measured-now signal for tool health, the same
     shape as _world_position_line. Until that exists, triage pays nothing.
+
+    2026-11-05: "does not request" used to be expressed by omitting the
+    field, which was off on the server of the day. Jill's vLLM container
+    treats an omitted field as its maximum, and triage spent all 4096
+    tokens on reasoning 27 times in three days, failing open to fire each
+    time. The decline is now positive: 'none', whatever the baseline.
     """
     nid = make_concern(loop)
     loop._reasoning_effort = 'low'
@@ -158,7 +164,7 @@ def test_fire_triage_does_not_request_reasoning(loop):
 
     loop._triage_fire_candidate(nid, 'c', 'do the thing')
 
-    assert 'reasoning_effort' not in loop.backend.kwargs
+    assert loop.backend.kwargs['reasoning_effort'] == 'none'
 
 
 def test_declining_asserts_thinking_off_rather_than_omitting():
@@ -190,14 +196,9 @@ def test_the_reflection_passes_and_attribution_decline_a_baseline():
     attribution = inspect.getsource(claims)
     i = attribution.index("def llm_chat(messages):")
     assert "reasoning_effort='none'" in attribution[i:i + 900]
-    from chat import reflection, concerns
+    from chat import reflection
     r = inspect.getsource(reflection.ReflectionMixin._reflect_and_remember)
     assert "reasoning_effort='none'" in r
-    # The concern passes run inside workflows, on cloud routes where 'none'
-    # would mean the provider default: they inherit the model file's baseline.
-    w = inspect.getsource(concerns)
-    j = w.index("def _update_concern_wip(")
-    assert "reasoning_effort" not in w[j:w.index("new_wip = (new_wip or '').strip()", j)]
 
     # and the callable forwards it: the body asserts thinking off
     inst = object.__new__(ChatLoop)
@@ -211,3 +212,20 @@ def test_the_reflection_passes_and_attribution_decline_a_baseline():
     assert res.success and inst.backend.kwargs['reasoning_effort'] == 'none'
     rec = Recorder(baseline='medium')
     assert rec._effective('none') is None
+
+
+def test_the_wip_rewrite_declines_a_baseline(loop):
+    """The WIP rewrite used to inherit the baseline so that a cloud route in
+    a workflow kept its effort. On Jill's container an omitted field is the
+    maximum, and the rewrite returned "" in 100 of 134 calls between
+    2026-11-02 and 2026-11-05. It now declines positively; the backend turns
+    'none' into 'low' on a cloud route that declares a baseline."""
+    nid = make_concern(loop)
+    loop._reasoning_effort = 'medium'
+    loop.backend = KwargRecorder('updated WIP\nEXPECT: the same')
+
+    loop._update_concern_wip(nid, 'do the thing', [('ACTION', 'did it')],
+                             'done', 'respond')
+
+    assert loop.backend.kwargs['reasoning_effort'] == 'none'
+    assert loop.backend.kwargs['max_tokens'] == 1024

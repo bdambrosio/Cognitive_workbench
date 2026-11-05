@@ -347,10 +347,15 @@ class ReactMixin:
                 "document whole.",
                 self.character_name, est_in, _PROCESS_TEXT_MAX_TOKENS)
         try:
+            # Thinking off, stated: a transformation of material already
+            # in the prompt. An omitted field is the server's maximum on
+            # Jill's container (2026-11-05), and reasoning shares this
+            # ceiling with the output.
             result = self.backend.chat(
                 [{'role': 'system', 'content': sys_msg},
                  {'role': 'user', 'content': user_msg}],
                 max_tokens=_PROCESS_TEXT_MAX_TOKENS, cot_profile='none',
+                reasoning_effort='none',
             )
         except Exception as e:
             logger.warning(f"[{self.character_name}] process_text failed: {e}")
@@ -1178,9 +1183,13 @@ class ReactMixin:
                     + (f"\n\n(Failure: {fail_reason})" if fail_reason else "")
                     + "\n\nWrite the response now. No preamble.")
         try:
+            # Thinking off, stated: this writes a reply from a log already
+            # in the prompt. An omitted field is the server's maximum on
+            # Jill's container (2026-11-05).
             result = self.backend.chat(
                 [{'role': 'system', 'content': sys_msg}, {'role': 'user', 'content': user_msg}],
-                max_tokens=4096, cot_profile='none')
+                max_tokens=4096, cot_profile='none',
+                reasoning_effort='none')
             text = (result or '').strip() or "(could not synthesize)"
         except Exception as e:
             text = f"(trouble formulating a response: {e})"

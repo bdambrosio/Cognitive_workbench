@@ -709,7 +709,7 @@ def main():
                              'when off, the tick handler is a no-op so benchmarks and chat '
                              'scenarios behave identically regardless of active concerns).')
     parser.add_argument('--reasoning', action='store_true',
-                        help='Request reasoning_effort=low on the two call sites that '
+                        help='Request reasoning_effort=medium on the two call sites that '
                              'benefit (ReAct action selection, orientation/triage). Off by '
                              'default so non-reasoning backends (e.g. Gemma4, whose chat '
                              'template defaults enable_thinking false) are unaffected — the '

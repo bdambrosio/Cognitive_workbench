@@ -712,11 +712,12 @@ class _ChatBackend:
         # enable_thinking=false stay off everywhere except these calls.
         effective = (reasoning_effort if reasoning_effort is not None
                      else self.reasoning_effort)
-        # 'none' suppresses rather than being forwarded: the deployment
-        # pattern here is a server launched with enable_thinking=false that
-        # individual calls opt into, so omitting the field IS off. Sending
-        # the literal would also risk a 400 from engines whose schema only
-        # knows low|medium|high.
+        # 'none' is not forwarded as a literal: engines whose schema only
+        # knows low|medium|high would return 400. Locally it is expressed
+        # as chat_template_kwargs enable_thinking=false below. Omitting
+        # the field is NOT off: it means the server's default, and on
+        # Jill's vLLM container that default is "xhigh" (its own 400
+        # message, 2026-11-05). A call that wants no thinking must say so.
         #
         # ON A CLOUD ROUTE, OFF IS NOT AVAILABLE. chat_template_kwargs is
         # local-only, and omitting the field there means the provider's
@@ -763,9 +764,10 @@ class _ChatBackend:
             # directives don't work on Qwen3.6 — only this template kwarg does.
             # reasoning_effort='none' means the call declined a baseline,
             # so say so positively rather than by omission. Omitting only
-            # falls back to the server default, which happens to be off on
-            # both engines here — a pin that depends on how someone
-            # launched vllm is not a pin. Measured 2026-08-17 against
+            # falls back to the server default, which was off on both
+            # engines on 2026-08-17 and is the maximum on Jill's container
+            # on 2026-11-05 — a pin that depends on how someone launched
+            # vllm is not a pin. Measured 2026-08-17 against
             # Qwen3.8-27B served with enable_thinking=false: nothing sent →
             # 0 reasoning chars, reasoning_effort=low alone → 256, so the
             # request kwarg does beat --default-chat-template-kwargs in
