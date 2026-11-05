@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -177,7 +178,8 @@ class _ChatBackend:
         # ReAct loop can tell a token-limit truncation (finish='length' /
         # stop_reason='max_tokens') apart from genuinely malformed output
         # when an emission fails to parse. Set on every chat() return path.
-        self.last_finish_reason: Optional[str] = None
+        # Per thread: see the last_finish_reason property.
+        self._finish_by_thread = threading.local()
         # EVERY truncated completion on this backend, from any caller. It lives
         # here rather than on the loop because the subagents share this object
         # and do not hold a reference to the loop: counting in the ReAct loop
@@ -322,6 +324,30 @@ class _ChatBackend:
             self._resolved_temperature = resolve_temperature(
                 self.resolved_model())
         return self._resolved_temperature
+
+    @property
+    def last_finish_reason(self) -> Optional[str]:
+        """finish_reason of the last call made on the calling thread.
+
+        Per thread, not per backend: the post-turn pass shares this backend
+        with the turn loop, and a reader that checked a shared attribute
+        after its own call could see another thread's result. The companion
+        update guards on this value to refuse a model cut off at the token
+        ceiling (2026-11-05); with a shared attribute that guard could have
+        stored the runaway it exists to refuse."""
+        return getattr(self._finish_store(), 'value', None)
+
+    @last_finish_reason.setter
+    def last_finish_reason(self, value: Optional[str]) -> None:
+        self._finish_store().value = value
+
+    def _finish_store(self) -> threading.local:
+        # Created on first use as well as in __init__: test doubles subclass
+        # this class without calling __init__.
+        store = self.__dict__.get('_finish_by_thread')
+        if store is None:
+            store = self.__dict__['_finish_by_thread'] = threading.local()
+        return store
 
     def _clamp_max_tokens(self, messages: List[Dict[str, Any]],
                           max_tokens: int) -> int:

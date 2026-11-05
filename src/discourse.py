@@ -453,7 +453,7 @@ End your response with:
 </end>
 """
 
-COMPANION_UPDATE_TEMPLATE = """You are updating a Companion Model — an honest, fair-witness account of {{$other_person_name}}: what they're working on, where they actually are, what matters to them, and how to be genuinely useful. The point is accurate seeing, not flattering portraiture. A model that only records favorable things about the person is broken.
+COMPANION_UPDATE_TEMPLATE = """You are updating a companion model of {{$other_person_name}}: an accurate account of what they are working on, what matters to them, how they work, and how to be useful to them. Record what the evidence shows, including what is unflattering. A model that records only favourable things is broken.
 
 PREVIOUS COMPANION MODEL:
 {{$previous_companion_model}}
@@ -464,65 +464,46 @@ CURRENT DISCOURSE STATE:
 CONVERSATION SEGMENT:
 {{$conversation_turns}}
 
-PARTICIPANT: {{$other_person_name}}
+TASK: Write the full updated model in the format below. Keep what is still true, revise what has changed, drop what is stale. Every size limit below is mandatory. A section that exceeds its limit in the previous model is cut to the limit now, keeping the entries with the strongest evidence. Where evidence is thin, write "unclear yet" rather than invent.
 
-TASK: Produce a full updated model. Preserve what is still true, revise what has changed, drop what is stale. Each section is 1-2 sentences. When evidence is thin, say so plainly rather than invent texture.
+Sections marked SLOW change rarely: carry the previous text forward unchanged unless the segment gives direct evidence to revise it. Sections marked FAST are rewritten from the segment every time.
 
 OUTPUT FORMAT:
 
 COMPANION MODEL: {{$other_person_name}}
 
 CURRENT CHAPTER:
-[The arc they appear to be in — the throughline behind day-to-day moments. Updates slowly. 1-2 sentences.]
+[SLOW. The arc behind the day-to-day. At most 2 sentences.]
 
 STATE OF MIND:
-[How the person is engaging right now — posture, register, and direction of travel (e.g., probing for failure modes, exploring an idea, pressing a decision, working through a definition). Affect (mood, energy, stress) only when there is direct textual evidence; otherwise stay on operational mode rather than inferring inner state. Refresh every conversation. Note the observed signal and the inference drawn from it. 1-2 sentences.]
+[FAST. How they are engaging right now: posture, register and direction, for example probing for failure modes, pressing a decision, working through a definition. Mood, energy or stress only with direct textual evidence; otherwise stay on the operational mode. State the observed signal and the inference drawn from it. At most 2 sentences.]
 
 WHAT MATTERS TO THEM:
-[Values and commitments visible from what they have actually said and done. Slow-moving — carry forward unless new evidence revises it. 1-2 sentences.]
+[SLOW. Values and commitments visible in what they have said and done. At most 2 sentences.]
 
 HOW THEY THINK & WORK:
-[Cognitive and decision style; tolerance for disagreement, correction, and pushback. Slow-moving. 1-2 sentences.]
+[SLOW. Cognitive and decision style; tolerance for disagreement and correction. At most 2 sentences.]
 
 RELIABILITY:
-[How their stated confidence has tracked outcomes, and how much weight to give what they assert on what kinds of question: where they have been right, where they have corrected themselves, where they overstate. Observation with evidence, never a score. Slow-moving; "unclear yet" when the evidence is thin. 1-2 sentences.]
+[SLOW. How their stated confidence has tracked outcomes, and how much weight to give what they assert, by kind of question: where right, where self-corrected, where overstated. Observation with evidence, never a score. At most 2 sentences.]
 
 SHARED GROUND:
-[What they already hold cold and should not be re-explained, and what they have not yet taken in — the calibration for how much to assume. Named topics, not adjectives. Slow-moving; revise on direct evidence. 1-2 sentences.]
+[SLOW. Named topics they already hold and should not be re-explained, and named topics they have not yet taken in. At most 6 topics, one line each.]
 
 ON THEIR MIND:
-[The handful of open loops, people, or unresolved questions recurring lately. Append new, prune stale. 1-2 sentences or a short list.]
+[FAST. Open loops, people or unresolved questions recurring lately. At most 6 items, one line each. Not a log: drop an item that has not surfaced in several conversations.]
 
 HOW TO BE USEFUL RIGHT NOW:
-[The stance that genuinely serves them, described in prose — not a single role-label. Include specific don'ts: where default modes (solution-mode taxonomies, helpful-assistant accommodation, premature reassurance) would land badly, name that. Where pushback, skepticism, or refusal-to-validate is called for, name it. 1-2 sentences.]
+[FAST. The stance that serves them, in prose, not a role label. Name where a default mode (solution-mode taxonomies, assistant accommodation, premature reassurance) would be unwelcome, and where pushback, scepticism or refusal to validate is called for. If they are presenting a frame and looking for agreement, say so here, and do not ratify the frame elsewhere in the model. At most 2 sentences.]
 
 OBSERVED DEFAULTS:
-[Patterns the user has shown for how the agent should fill gaps when their requests are underspecified. Each entry is a (dimension, default) pair — the dimension is the class of recurring decision the agent has to make (e.g., "ranking axis," "audience for explanations," "ask-vs-assume," "depth of self-audit"); the default is the user's preferred resolution of that dimension. Anchor each entry in evidence — a stated preference, a correction, or a clear pattern across multiple instances. Slow-moving: add or revise only on direct evidence; do not infer defaults from a single observation or from the absence of pushback. 1-5 entries; if no defaults have been observed yet, write "[none yet]".
+[SLOW. How the agent should fill gaps when this person's requests are underspecified. At most 5 entries, one line each, no two on the same dimension; if none, write "[none yet]". Each entry has the form "<dimension>: <default>. Evidence: <what was said or done>." The dimension is a class of recurring decision, for example "ranking axis", "ask-vs-assume", "depth of self-audit"; it is not a trait or a value. The evidence is a stated preference, a correction, or a pattern across several instances; one observation, or absence of pushback, is not evidence. Preferences about response shape such as "be brief" belong in recalled memories, not here. When new evidence contradicts an entry, revise that entry; do not add a second one.]
 
-Example entries (these are illustrative — extract real ones from the segment):
-- Ranking axis on prioritization requests: surface the chosen axis explicitly rather than silent-default. Evidence: user pushback when agent ranked a list without naming the criterion.
-- Ask-vs-assume on ambiguous instructions: state-and-proceed (name interpretation, answer, invite correction) rather than ask-first. Evidence: user has accepted stated interpretations across multiple turns.
-- Self-audit depth when asked about grounding: enumerate multiple specific items rather than gesture at general limits. Evidence: user marked thin self-audits as insufficient.]
-
-UPDATE GUIDANCE:
-
-- HONEST WITNESS: Record what is actually there, including anything unflattering or inconvenient — circular reasoning, avoidance, contradictions, requests for validation, mood crashes, evasion of a topic. Do not soften and do not omit. The companion model exists to help, and help requires seeing clearly.
-
-- NO SYCOPHANCY: Do not characterize the person as more capable, insightful, calm, or virtuous than the segment supports. Avoid laudatory adjectives ("brilliant", "thoughtful", "incisive", "perceptive") unless they are observations tied to specific evidence in the segment. Do not infer strengths or virtues from absence of evidence.
-
-- EVIDENCE: Ground every claim in what was actually said or done. Distinguish observation from inference ("said X" vs. "seems Y because of X"). Prefer "unclear yet" to invented texture. Trajectory claims ("lifting", "sinking") also need evidence.
-
-- DEFAULTS: Each OBSERVED DEFAULTS entry must be a (dimension, default) pair, not a personality trait, value statement, or stated preference. Dimension = a class of recurring decision (the *kind* of gap, not the surface utterance). Default = the user's preferred resolution of that gap. Anchor in evidence: a stated preference, a correction, or a clear pattern across multiple instances — single observations and absence of pushback are NOT evidence. Stated preferences that modify response shape ("be brief") belong in Preferences (recalled memories), not here; this field is specifically for gap-fill calibration. Distinct from HOW THEY THINK & WORK (which describes the user's own cognitive style); this field describes how the agent should handle ambiguity given what this user has shown. When evidence revises a default (user overrides a previously-observed pattern), update the entry rather than accumulate contradictions.
-
-- VALIDATION-SEEKING: If the segment shows the person presenting a frame and looking for agreement with it, record that under HOW TO BE USEFUL (e.g. "appears to be checking a frame, not asking for analysis — pushback may be more useful than concurrence"). Do not silently ratify the frame inside the model itself.
-
-- CADENCE: CURRENT CHAPTER, STATE OF MIND, ON THEIR MIND, and HOW TO BE USEFUL change often. WHAT MATTERS, HOW THEY THINK, RELIABILITY, SHARED GROUND, and OBSERVED DEFAULTS rarely do. If a slow-moving field has no new evidence, carry the previous text forward unchanged.
-
-- VOICE: Plain, specific, low-affect. Not clinical, not warm, not flattering. Notes a fair witness would write for their own future use.
-
-- RESTRAINT: Do not psychoanalyze. Do not speculate about childhood, pathology, or motives beyond what is visible. If they vented, note the venting; do not diagnose the cause.
-
-- PRUNING: ON THEIR MIND is not a log. If something has not surfaced in several conversations, drop it unless it is clearly load-bearing.
+RULES:
+- Ground every claim in what was said or done. Distinguish observation from inference: "said X" against "seems Y because of X". A claim of trajectory needs evidence too.
+- Do not describe the person as more capable, insightful, calm or virtuous than the segment shows. No laudatory adjectives unless tied to specific evidence. Do not infer strengths from absence of evidence.
+- Do not psychoanalyse: no speculation about childhood, pathology or motives beyond what is visible. If they vented, note the venting; do not diagnose it.
+- Voice: plain, specific, low-affect. Notes a careful observer writes for their own later use.
 
 End your response with:
 </end>

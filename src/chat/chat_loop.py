@@ -889,9 +889,9 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         'CURRENT CHAPTER', 'STATE OF MIND', 'WHAT MATTERS TO THEM',
         'HOW THEY THINK & WORK', 'RELIABILITY', 'SHARED GROUND',
         'ON THEIR MIND', 'HOW TO BE USEFUL RIGHT NOW', 'OBSERVED DEFAULTS')
-    # The fast-moving half. discourse.py's CADENCE rule marks these as
-    # refreshed every conversation, so they are the part worth quoting
-    # somewhere that has to judge whether anything has changed.
+    # The fast-moving half. discourse.py's companion template marks these
+    # FAST, rewritten from the segment every time, so they are the part
+    # worth quoting somewhere that has to judge whether anything has changed.
     _COMPANION_VOLATILE = ('STATE OF MIND', 'ON THEIR MIND')
 
     def _counterpart_for_turn(self, source: str) -> str:
@@ -1706,9 +1706,23 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 narrator_self_model=self.self_model,
             )
             if new_comp and len(str(new_comp).strip()) > 20:
-                self._companion_state[entity] = str(new_comp)
-                self._save_state_note('companion_state', entity, str(new_comp))
-                self._write_state_snapshot('companion_state', entity, str(new_comp))
+                # A model cut off at the token ceiling is not stored. The
+                # previous one stands until an update completes. Without
+                # this, a runaway was stored, fed back in as the previous
+                # model, and reproduced: the User model held 341 OBSERVED
+                # DEFAULTS entries (38 distinct, each repeated up to 18
+                # times) at 87k characters, and every update from
+                # 2026-11-02 to 11-05 ran to the 16,384-token ceiling.
+                # last_finish_reason is per thread, so the turn loop's calls
+                # on the same backend cannot be mistaken for this one.
+                if self.backend.last_finish_reason in ('length', 'max_tokens'):
+                    logger.warning(
+                        f"[{self.character_name}] companion update for "
+                        f"{entity} hit the token ceiling; previous model kept")
+                else:
+                    self._companion_state[entity] = str(new_comp)
+                    self._save_state_note('companion_state', entity, str(new_comp))
+                    self._write_state_snapshot('companion_state', entity, str(new_comp))
         except Exception as e:
             logger.warning(f'[{self.character_name}] discourse update failed: {e}')
         finally:
