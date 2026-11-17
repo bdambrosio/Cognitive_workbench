@@ -409,6 +409,17 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # /triage pass request it; both have token budgets (8192 / 16384)
         # with room for a thinking channel.
         self._reasoning_effort = character_config.get('reasoning_effort') or None
+        # With reasoning_levels: model, a call that names no effort already
+        # gets the served model's main level, so --reasoning has nothing to
+        # add, and its fixed `medium` is a value GLM's template would turn
+        # into max (refused by the backend; 2026-11-13, Jill's first GLM run).
+        if self._reasoning_effort and getattr(self.backend, 'reasoning_levels', None):
+            logger.warning(
+                f"[{self.character_name}] reasoning_effort "
+                f"{self._reasoning_effort!r} (launcher --reasoning) ignored: "
+                f"this config takes effort from the served model's "
+                f"reasoning levels")
+            self._reasoning_effort = None
         # Co-resident agents this character can message (agent-say tool +
         # reply routing). Injected by the launcher from the scenario's
         # character list; empty for single-character scenarios, which
@@ -933,6 +944,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             reasoning_effort=llm_cfg.get('reasoning_effort'),
             extra_body=llm_cfg.get('extra_body'),
             session_affinity=f"{world}/{self.character_name}",
+            reasoning_levels=llm_cfg.get('reasoning_levels'),
         )
 
     def _finish_interrupted_turn(self, source: str, text: str,

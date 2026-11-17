@@ -50,6 +50,11 @@ characters:
       # grammar attach) is kept for possible future use with different
       # models, but `false` here makes resolve_profile() unreachable.
       is_reasoning_model: false
+      # Reasoning effort per call comes from the served model's entry in
+      # src/chat/model_params.py REASONING_LEVELS (GLM: low/high; Qwen:
+      # thinking off/medium), so swapping the port-5000 server needs no
+      # edit here. Bruce, 2026-11-13.
+      reasoning_levels: model
 
     # On by default per project decision.
     discourse:
@@ -708,6 +713,7 @@ characters:
       model: ""
       vllm_url: http://127.0.0.1:5000
       is_reasoning_model: false
+      reasoning_levels: model
 
     # Patrol turns are mostly autonomous; skip the per-turn discourse/
     # orientation passes to keep them lean.
@@ -1003,6 +1009,7 @@ characters:
       model: ""
       vllm_url: http://127.0.0.1:5000
       is_reasoning_model: false
+      reasoning_levels: model
 
     character: |
       Jack is direct, practical, and plain-spoken. He reasons out loud

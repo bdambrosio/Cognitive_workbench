@@ -21,7 +21,8 @@ if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
 from cot_profiles import is_reasoning_model, resolve_profile  # noqa: E402
-from chat.model_params import (TOP_P, resolve_temperature)  # noqa: E402
+from chat.model_params import (TOP_P, resolve_reasoning_levels,  # noqa: E402
+                               resolve_temperature)
 
 logger = logging.getLogger('chat_loop')
 #: One line per completed OpenAI-compatible call: wall time and the token
@@ -99,7 +100,8 @@ class _ChatBackend:
                  api_key: Optional[str] = None,
                  reasoning_effort: Optional[str] = None,
                  extra_body: Optional[Dict[str, Any]] = None,
-                 session_affinity: Optional[str] = None):
+                 session_affinity: Optional[str] = None,
+                 reasoning_levels: Optional[str] = None):
         # Sent as `x-session-affinity` on the OpenAI-compatible route. Fireworks
         # keeps its prompt cache per replica and routes a session to one
         # replica only when the request names it; without it, a ReAct turn's
@@ -131,6 +133,21 @@ class _ChatBackend:
                 f"_ChatBackend: reasoning_effort must be low|medium|high, "
                 f"got {reasoning_effort!r}")
         self.reasoning_effort = eff
+        # `reasoning_levels: model` takes each call's reasoning effort from
+        # the served model's entry in model_params.REASONING_LEVELS instead of
+        # from the config (Jill's scenario, 2026-11-13). Local route only. A
+        # baseline in the same config would be a second source, so it raises.
+        levels = (reasoning_levels or '').strip().lower() or None
+        if levels not in (None, 'model'):
+            raise RuntimeError(
+                f"_ChatBackend: reasoning_levels must be 'model' or unset, "
+                f"got {reasoning_levels!r}")
+        if levels and eff is not None:
+            raise RuntimeError(
+                "_ChatBackend: reasoning_levels: model and reasoning_effort "
+                "are both set; the levels come from the served model, so "
+                "remove reasoning_effort.")
+        self.reasoning_levels = levels
         # Learned per-endpoint parameter adaptations (see _post_adapting).
         self._param_renames: Dict[str, str] = {}
         self._param_drops: set = set()
@@ -170,6 +187,10 @@ class _ChatBackend:
         self.is_cloud = (self._api_key_value is not None
                          or self._cloud_llm is not None
                          or self.server == 'anthropic')
+        if self.reasoning_levels and self.is_cloud:
+            raise RuntimeError(
+                "_ChatBackend: reasoning_levels: model applies to a local "
+                "server only; a cloud config sets reasoning_effort instead.")
         if is_reasoning is None:
             self.is_reasoning = is_reasoning_model(self.model)
         else:
@@ -324,6 +345,22 @@ class _ChatBackend:
             self._resolved_temperature = resolve_temperature(
                 self.resolved_model())
         return self._resolved_temperature
+
+    def _model_levels(self) -> Optional[Dict[str, Any]]:
+        """The served model's REASONING_LEVELS entry, or None when this
+        config does not use them. Raises for a served model with no entry."""
+        # Read through __dict__ because test doubles built with
+        # object.__new__ (tests/test_reasoning_effort_routing.py) have no
+        # such attribute; they use no levels.
+        if self.__dict__.get('reasoning_levels') != 'model':
+            return None
+        return resolve_reasoning_levels(self.resolved_model())
+
+    def main_reasoning_effort(self) -> Optional[str]:
+        """Effort a call gets when it names none, or None when the config
+        does not use model levels. Subagents clamp this to their ceiling."""
+        levels = self._model_levels()
+        return levels['main'] if levels else None
 
     @property
     def last_finish_reason(self) -> Optional[str]:
@@ -617,6 +654,29 @@ class _ChatBackend:
                     f"low|medium|high|none, got {reasoning_effort!r}")
             reasoning_effort = eff
         stops = stops or []
+        # Model levels: 'none' means "the model's reduced level" and None
+        # means its main level, both resolved here, so what reaches the wire
+        # below is always a value the served model's template accepts. On
+        # GLM 'none' is therefore sent as `low`, never as thinking off.
+        wire_stop = True
+        levels = self._model_levels()
+        if levels:
+            # enable_thinking=False is the older way a caller asks for no
+            # thinking (voice address check, assess); it is a reduced call.
+            reduced = (reasoning_effort == 'none'
+                       or (reasoning_effort is None and enable_thinking is False))
+            if reduced:
+                reasoning_effort = levels['reduced']
+                max_tokens += int(levels['reduced_headroom'])
+            elif reasoning_effort is None:
+                reasoning_effort = levels['main']
+            if reasoning_effort not in levels['allowed']:
+                raise RuntimeError(
+                    f"_ChatBackend.chat: reasoning_effort {reasoning_effort!r} "
+                    f"is not allowed for {self.resolved_model()!r} "
+                    f"(allowed: {levels['allowed']}); this server would treat "
+                    f"it as its most expensive setting.")
+            wire_stop = bool(levels['wire_stop'])
         if self._cloud_llm is not None:
             from Messages import SystemMessage, UserMessage, AssistantMessage
             cls_by_role = {'system': SystemMessage, 'user': UserMessage, 'assistant': AssistantMessage}
@@ -728,7 +788,7 @@ class _ChatBackend:
         # truncation just before return below, which replicates the
         # server-side cutoff for any model whose compliance slips.
         # Local engines (llama-server, SGLang) keep the safety belt.
-        if stops and not self.is_cloud:
+        if stops and not self.is_cloud and wire_stop:
             body['stop'] = stops
         # Reasoning effort: scenario-declared baseline, optionally
         # overridden per call. Sent whenever either is set, so a call site
@@ -744,6 +804,8 @@ class _ChatBackend:
         # the field is NOT off: it means the server's default, and on
         # Jill's vLLM container that default is "xhigh" (its own 400
         # message, 2026-11-05). A call that wants no thinking must say so.
+        # Under reasoning_levels: model the value was resolved above and is
+        # never None here.
         #
         # ON A CLOUD ROUTE, OFF IS NOT AVAILABLE. chat_template_kwargs is
         # local-only, and omitting the field there means the provider's

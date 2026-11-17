@@ -214,6 +214,44 @@ NONTHINKING_TEMPERATURE: Dict[str, float] = {
     "qwen3.8-flash-next": 0.7,
 }
 
+# ---------------------------------------------------------------------------
+# REASONING LEVELS. Used only by a local config that sets
+# `reasoning_levels: model` (Jill's scenario, 2026-11-13). Every other config
+# keeps sending what it declares, so nothing here changes the claims review.
+#
+# A call site asks for one of two things: its default (reasoning_effort None),
+# which resolves to `main`, or less reasoning (reasoning_effort 'none'), which
+# resolves to `reduced`. An explicit level is kept. A resolved value not in
+# `allowed` raises, because on these servers an unknown value does not fail:
+# it becomes the most expensive setting. `wire_stop` False means stop strings
+# are applied only client-side, never sent in the request. `reduced_headroom`
+# is added to max_tokens on a reduced call: callers budget those calls for no
+# thinking (some for 8 tokens), and a model whose reduced level still thinks
+# spends that budget before it answers.
+#
+# Matching is the same as MODEL_TEMPERATURE. A served model with no entry
+# raises when the flag is set. Provenance in docs/model-settings.md.
+# ---------------------------------------------------------------------------
+REASONING_LEVELS: Dict[str, Dict[str, object]] = {
+    # GLM-5.3-Flash, any local quant (first: TabbyAPI, EXL3 sc_2.10bpw,
+    # 2026-11-13). Its chat template accepts only low and high; any other
+    # value, and sending nothing, become "max". It has no enable_thinking
+    # switch, so thinking cannot be turned off. TabbyAPI matches stop strings
+    # inside the thinking, so stops are not sent. Bruce chose low/high on
+    # 2026-11-13. Headroom: an 8-token probe at low returned empty with
+    # finish=length 5 of 5 times (34-47 reasoning chars), 2026-11-13.
+    "glm-5.3-flash": {"reduced": "low", "main": "high",
+                      "allowed": ("low", "high"), "wire_stop": False,
+                      "reduced_headroom": 1024},
+    # Qwen3.8-Flash-Next on vLLM. The server rejects high ("Supported types
+    # are xhigh (default), medium, and low"), and sending nothing is xhigh.
+    # 'none' is sent as enable_thinking false (thinking off). Bruce chose off
+    # and medium on 2026-11-13.
+    "qwen3.8-flash-next": {"reduced": "none", "main": "medium",
+                           "allowed": ("none", "low", "medium"),
+                           "wire_stop": True, "reduced_headroom": 0},
+}
+
 # Retired deliberately, so a stale config naming one fails with a reason
 # rather than a bare "unknown model".
 RETIRED: Dict[str, str] = {
@@ -291,6 +329,19 @@ def resolve_temperature(model_id: str, thinking: bool = True) -> float:
             f"({ {h: table[h] for h in hits} }). Make the key "
             f"unambiguous rather than letting match order decide.")
     return table[hits[0]]
+
+
+def resolve_reasoning_levels(model_id: str) -> Dict[str, object]:
+    """REASONING_LEVELS entry for `model_id`. Raises UnknownModel if absent."""
+    m = (model_id or "").strip()
+    hits = _candidates(m, REASONING_LEVELS)
+    if len(hits) != 1:
+        raise UnknownModel(
+            f"no single reasoning-levels entry for {m!r} (matches: {hits}). "
+            f"A config with reasoning_levels: model needs one; add it to "
+            f"REASONING_LEVELS with Bruce's confirmation. "
+            f"Known: {sorted(REASONING_LEVELS)}")
+    return REASONING_LEVELS[hits[0]]
 
 
 def is_configured(model_id: str) -> bool:

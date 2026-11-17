@@ -133,6 +133,12 @@ class Subagent:
                  deadline: Optional[float] = None):
         self.llm_backend = llm_backend
         self.trace_dir = Path(trace_dir)
+        # A backend using model reasoning levels gives a call that names no
+        # effort the model's main level, so the ceiling is applied to that
+        # level too; otherwise a subagent on GLM would run at high.
+        if reasoning_effort is None:
+            main = getattr(llm_backend, 'main_reasoning_effort', None)
+            reasoning_effort = main() if callable(main) else None
         self.reasoning_effort = self._clamp_effort(reasoning_effort)
         if self.reasoning_effort != reasoning_effort:
             logger.info(
