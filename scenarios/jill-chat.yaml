@@ -681,18 +681,15 @@ characters:
       # Reports from background jobs she did not start (2026-10-03, agreed
       # with Jill). A job leaves one file in the inbox when it ends
       # (src/utils/job_report.py); each is one turn, and a report written
-      # while she was down is delivered when she starts. `expected` lists
-      # the reports that should arrive each day; one not there by its time
-      # is reported once. The outreach run starts at 08:30 from a user
-      # systemd timer (workflowsv2/outreach/systemd/) and takes 15 to 45
-      # minutes.
+      # while she was down is delivered when she starts. An `expected` list
+      # (`{job: <name>, by: "HH:MM"}`) names reports that should arrive each
+      # day; one not there by its time is reported once. No report is
+      # expected now: the outreach daily run was turned off and its entry
+      # removed on 2026-11-17.
       - name: job-reports
         schedule: "5m"
         parameters:
           inbox: scenarios/jill_chat/Jill/inbox
-          expected:
-            - job: outreach-daily
-              by: "10:00"
 
   # Desktop security agent (2026-08-08). Second character so Bruce can
   # talk to it directly (/char Sentinel in the CLI); the launcher's peer
