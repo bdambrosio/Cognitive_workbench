@@ -27,6 +27,11 @@
 #     enumeration call on 2026-10-17 wrote 23,935 spaces after `"lines":` until
 #     it reached its token cap. vLLM accepts disable_any_whitespace only with
 #     an explicit xgrammar or guidance backend.
+#   - MTP speculation depth 1 (profile default 3) and GPU memory 0.95 (profile
+#     0.96), 2026-11-09: the server hung in a GPU kernel about once per 3,000
+#     requests (driver Xid 8, "launch timed out"; 10 crashes since 10-17).
+#     vLLM warns that depth > 1 re-runs the same MTP layer. Tried together with
+#     host driver 615 (the image is built against 615.65; the host had 595.99).
 set -euo pipefail
 
 IMAGE=ghcr.io/local-inference-lab/vllm:release-10152026
@@ -42,5 +47,6 @@ docker run -d --name qwen38-fp4local --init \
   -e HF_HUB_OFFLINE=1 \
   -e PROFILE=qwen38-flash-next -e HARDWARE=rtx-pro-6000-pcie -e PORT=5000 \
   -e CHECKPOINT=original -e MODEL="$MODEL" -e SERVED_MODEL_NAME="$MODEL" \
+  -e NUM_SPECULATIVE_TOKENS=1 -e GPU_MEMORY_UTILIZATION=0.95 \
   "$IMAGE" \
   --structured-outputs-config '{"backend":"xgrammar","disable_any_whitespace":true}'
