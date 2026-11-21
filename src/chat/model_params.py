@@ -104,6 +104,12 @@ MODEL_TEMPERATURE: Dict[str, float] = {
     # matches the 1017 snapshot (deepseek-v4p1-flash-1017); Bruce confirmed
     # on 2026-10-21 that it covers that snapshot too.
     "deepseek-v4p1-flash": 1.0,
+    # The same 1017 weights served locally by QuixiInfer (port 5000, unsloth
+    # UD-IQ2_XXS GGUF), which reports the id `deepseek-v4.1-flash-1017`; the
+    # Fireworks key above does not match it (`p1` is not `.1`). Publisher
+    # value as above. Bruce confirmed 1.0 on 2026-11-20. The recommendation
+    # was made for full precision, not a 2-bit quant.
+    "deepseek-v4.1-flash": 1.0,
     # Ember-1 on Fireworks (accounts/fireworks/models/ember-1), Fireworks'
     # retraining of Kimi K3 for shorter reasoning. NO PUBLISHER RECOMMENDATION
     # EXISTS: the Fireworks announcement and model page give none (checked
@@ -250,6 +256,18 @@ REASONING_LEVELS: Dict[str, Dict[str, object]] = {
     "qwen3.8-flash-next": {"reduced": "none", "main": "medium",
                            "allowed": ("none", "low", "medium"),
                            "wire_stop": True, "reduced_headroom": 0},
+    # DeepSeek-V4.1-Flash-1017 on QuixiInfer. Thinking is on or off only:
+    # reasoning_effort 'none' or 'minimal' is off, any other value is on, and
+    # sending nothing is on. QuixiInfer matches stop strings against all
+    # generated text, so stops are not sent. An 8-token probe at 'none'
+    # answered in 1 token, finish=stop, 2026-11-20. Bruce confirmed off and
+    # on ('high') on 2026-11-20. 'low' is allowed because subagents are capped
+    # at 'low' (Subagent.max_reasoning_effort); here it is the same as 'high'.
+    # Bruce added it 2026-11-20 after every subagent call was refused.
+    "deepseek-v4.1-flash": {"reduced": "none", "main": "high",
+                            "allowed": ("none", "low", "high"),
+                            "wire_stop": False,
+                            "reduced_headroom": 0},
 }
 
 # Retired deliberately, so a stale config naming one fails with a reason

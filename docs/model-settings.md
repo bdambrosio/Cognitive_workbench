@@ -42,6 +42,7 @@ numbers are trusted.**
 | `gemma-4-31B` | 0.25 | Bruce, 2026-08-24 |
 | `DeepSeek-V4-Flash` | 1.0 | publisher, for agentic scenarios |
 | `deepseek-v4p1-flash` | 1.0 | publisher (V4.1 model card: agentic evals at 1.0 / top_p 0.95), confirmed by Bruce 2026-09-12. The key also matches the 1017 snapshot `deepseek-v4p1-flash-1017`; Bruce confirmed 2026-10-21 that it covers it. Routes `measure/models/fw_deepseek_v41flash_low.yaml`, `fw_deepseek_v41flash1017_low.yaml` |
+| `deepseek-v4.1-flash` (local, QuixiInfer) | 1.0 | Publisher value as for `deepseek-v4p1-flash`; the same 1017 weights at unsloth's UD-IQ2_XXS quant, served id `deepseek-v4.1-flash-1017`. Bruce confirmed 2026-11-20. The recommendation was made for full precision, not a 2-bit quant |
 | `ember-1` | 1.0 | Bruce, 2026-09-27. **Fireworks publishes no recommendation** — checked the Ember-1 announcement and model page. Its base model's card (Kimi K3) reports evaluations at 1.0, with top_p 1.0 for agentic tasks; Bruce kept the global top_p 0.95. Route `measure/models/fw_ember1_low.yaml` |
 | `muse-spark-open` | 1.0 | publisher (model card: 1.0, top_p 1.0, top_k off, for all uses), confirmed by Bruce 2026-10-21 with the global top_p 0.95. Route `measure/models/fw_musesparkopen_low.yaml` |
 | `nemotron-3-ultra` | 1.0 | publisher (NVIDIA examples run 1.0 / 0.95) |
@@ -82,6 +83,7 @@ configs still send exactly what they declare.
 |---|---|---|---|---|---|---|
 | `glm-5.3-flash` | `low` | `high` | low, high | no | 1024 | Bruce, 2026-11-13. The chat template (read 2026-11-13) maps any value other than low/high, and a request with none, to "max", and has no `enable_thinking` switch, so thinking cannot be off. `high` sent as top-level `reasoning_effort` reached the template (thinking about 5x longer than low). TabbyAPI matches stop strings inside thinking (reported by the AllTheWorldAPlay session; 0 of 18 here), so stops are cut client-side only. Headroom: an 8-token verdict probe at `low` returned empty 5 of 5 (finish=length); with 1024 added, 15 of 15 answered, 2026-11-13 |
 | `qwen3.8-flash-next` | `none` (thinking off) | `medium` | none, low, medium | yes | 0 | Bruce, 2026-11-13. vLLM rejects `high` ("Supported types are xhigh (default), medium, and low"); sending nothing is xhigh, which was unbounded on 2026-08-28 (7,976 tokens for a one-line answer). See `measure/models/local_qwen38flashnext.yaml` |
+| `deepseek-v4.1-flash` (QuixiInfer) | `none` (thinking off) | `high` | none, low, high | no | 0 | Bruce, 2026-11-20. `low` added the same day because subagents are capped at `low` and every subagent call was refused; on this server `low` is the same as `high`. QuixiInfer's thinking is on/off only: `none` or `minimal` is off, any other value, and sending nothing, is on. It matches stop strings against all generated text, so stops are cut client-side only. Probe: 8 tokens at `none` answered in 1 token, finish=stop; at `high` it spent the 8 on reasoning, 2026-11-20 |
 
 Subagents keep their `low` ceiling: a subagent whose caller names no effort
 clamps the backend's `main` level, so it runs at `low` on both models. A call that
