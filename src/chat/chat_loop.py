@@ -442,6 +442,9 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         self._omitted_tools: List[str] = list(
             (character_config.get('chat') or {}).get('omitted_tools') or []
         )
+        # The tools a scheduled turn is limited to, set for that turn only
+        # by a schedule item's `tools` (chat/background.py). None: no limit.
+        self._turn_allowed_tools: Optional[frozenset] = None
         # Auto-discovered tools from src/tools/. Each entry exposes
         # `react_invoke`; the catalog and dispatch path read from this
         # registry rather than hardcoded if/elif chains. Adding a tool =

@@ -608,6 +608,9 @@ class ToolsMixin:
             dropped = [name for name, _ in tools if name in omitted]
             logger.info(f"[{self.character_name}] _build_react_tool_catalog: omitted_tools active, dropped={dropped}")
             tools = kept
+        # A schedule item's tool limit for this turn (chat/background.py).
+        tools = [(name, descr) for name, descr in tools
+                 if not self._turn_refuses_tool(name)]
 
         numbered = "\n".join(f"{i}. {descr}" for i, (_, descr) in enumerate(tools, start=1))
         return "Tools (each emission picks ONE):\n" + numbered + "\n"

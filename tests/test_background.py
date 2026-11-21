@@ -213,3 +213,11 @@ def test_a_quiet_period_item_waits_for_quiet_and_stops_once_she_has_spoken(tmp_p
     assert host._fire_due_schedule() is True                # he spoke, then an hour of quiet
     assert len(host.turns) == 3
     assert "when no person has spoken to me for 1h" in host._render_schedule_block()
+
+
+def test_an_item_whose_tools_cannot_be_read_does_not_run_without_a_limit(tmp_path):
+    past = (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+    (tmp_path / "schedule.yaml").write_text(
+        f"- text: Morning summary\n  at: '{past}'\n  tools: check-email\n")
+    host = _Host(tmp_path)
+    assert host._fire_due_schedule() is False and host.turns == []

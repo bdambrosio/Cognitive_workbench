@@ -416,6 +416,25 @@ class ReactMixin:
         except Exception:
             pass
 
+    def _turn_is_limited(self) -> bool:
+        """True when this turn runs under a schedule item's tool limit
+        (chat/background.py)."""
+        return getattr(self, '_turn_allowed_tools', None) is not None
+
+    def _turn_refuses_tool(self, tool: Any) -> bool:
+        """True when this turn is limited and may not use `tool`. `respond`
+        is always allowed. `yield` and `dispatch` are always refused, listed
+        or not: each hands work to something that runs after the turn, where
+        the limit no longer holds. A name is matched in either spelling, `-`
+        or `_`. An emission with no tool name is not refused here; it gets
+        the unknown-tool error."""
+        if not self._turn_is_limited() or tool == 'respond' or not isinstance(tool, str):
+            return False
+        if tool in ('yield', 'dispatch'):
+            return True
+        return not ({tool, tool.replace('_', '-'), tool.replace('-', '_')}
+                    & self._turn_allowed_tools)
+
     def _run_react_loop(self, source: str, user_text: str, orientation: str,
                         recall: Optional[List[Tuple[str, str, str, Optional[str], Optional[str]]]] = None,
                         agent_concerns: Optional[List[Tuple[str, str, float, Dict[str, Any]]]] = None,
@@ -530,7 +549,14 @@ class ReactMixin:
             # ago. Surface it in the working log while there is still
             # room to hand off cleanly (observed: cut-off max_iters turns
             # with zero yields ever emitted, 2026-07-15).
-            if i == REACT_MAX_ITERS - 3:
+            if i == REACT_MAX_ITERS - 3 and self._turn_is_limited():
+                _append_log(
+                    'NOTE',
+                    f"iteration {i + 1} of {REACT_MAX_ITERS} — the action "
+                    "budget is nearly exhausted. `yield` is not available in "
+                    "this turn. Do not start anything new: `respond` now with "
+                    "what you have, and say what you did not get to.")
+            elif i == REACT_MAX_ITERS - 3:
                 _append_log(
                     'NOTE',
                     f"iteration {i + 1} of {REACT_MAX_ITERS} — the action "
@@ -665,7 +691,12 @@ class ReactMixin:
                 # via `display` this turn, render the respond text on the
                 # canvas as markdown. Keeps the surface in sync with the
                 # latest reply for free.
-                if not did_display and text and text.strip():
+                # Not in a tool-limited turn: the canvas renders markdown
+                # and HTML, and an image tag in the reply would make the
+                # canvas page request a URL chosen by whoever wrote the
+                # mail the turn read.
+                if (not did_display and text and text.strip()
+                        and not self._turn_is_limited()):
                     try:
                         self._canvas.set_content(text, fmt='markdown')
                     except Exception as e:
@@ -682,7 +713,7 @@ class ReactMixin:
             # route. Validation failures fall through to the
             # dispatch chain below, which emits the ERROR observation and
             # lets the loop continue.
-            if tool == 'yield':
+            if tool == 'yield' and not self._turn_refuses_tool(tool):
                 next_slice = self._resolve_react_value(
                     action.get('next', ''), log).strip()
                 if next_slice:
@@ -729,7 +760,15 @@ class ReactMixin:
             # New tools must follow the same convention. See src/chat/
             # CLAUDE.md for the author-facing rule.
             # ----------------------------------------------------------
-            if tool == 'process_text':
+            if self._turn_refuses_tool(tool):
+                # A schedule item limited this turn's tools
+                # (chat/background.py). Checked before every branch below,
+                # so the limit holds for built-in and discovered tools alike.
+                avail = ", ".join(sorted(self._turn_allowed_tools
+                                         - {'yield', 'dispatch'}) + ['respond'])
+                obs = (f"ERROR: {tool!r} is not available in this turn. Bruce's "
+                       f"schedule item limits this turn to: {avail}")
+            elif tool == 'process_text':
                 raw_src = action.get('source', '')
                 ins = action.get('instruction', '')
                 src = self._resolve_react_value(raw_src, log)

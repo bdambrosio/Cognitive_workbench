@@ -45,6 +45,27 @@ quiet period later. Once she speaks in one of its turns, the item gives no
 further turns until a person speaks to her. "Spoken to her" is a turn from a
 person; activity elsewhere on the machine is not seen. The time of its last
 turn and of her last remark in one are kept in `schedule_fired.json`.
+
+A TOOL LIMIT (Bruce, 2026-11-19). An item of either kind may carry `tools`,
+a list of tool names:
+
+    - text: Morning summary
+      at: 2026-10-04 07:00
+      every_hours: 24
+      tools: [check-email, check-calendar]
+      instruction: ...
+
+The turn that item fires can use only the tools listed, and `respond`. Every
+other tool, built-in or discovered, is left out of that turn's catalog and
+refused if she emits it. `yield` and `dispatch` are refused even when listed,
+because each hands work to something that runs after the turn. Her reply in a
+limited turn is not copied to the canvas, which would render an image tag in
+it. An item without `tools` is not limited. An item whose `tools` is not a list of names is left out, not
+run without a limit. The limit is for a turn that reads content written by
+strangers, such as mail: it removes the tools that could carry what was read
+to anyone but Bruce. It does not cover later turns. Her reply in a limited
+turn, and that turn's working log, are in the prompts of later turns, which
+are not limited.
 """
 from __future__ import annotations
 
@@ -87,6 +108,18 @@ def _parse_at(value: Any) -> Optional[datetime]:
         return datetime.fromisoformat(str(value).strip())
     except ValueError:
         return None
+
+
+def _parse_tools(value: Any) -> Tuple[bool, Optional[Tuple[str, ...]]]:
+    """An item's `tools` value as (readable, names). Absent is readable and
+    means no limit (None). Anything but a list of non-empty strings is not
+    readable."""
+    if value is None:
+        return True, None
+    if not isinstance(value, list) or not all(
+            isinstance(t, str) and t.strip() for t in value):
+        return False, None
+    return True, tuple(t.strip() for t in value)
 
 
 def occurrence_due(at: datetime, every_hours: Optional[float],
@@ -278,6 +311,11 @@ class BackgroundMixin:
             except (TypeError, ValueError):
                 every = -1
             quiet = (it or {}).get('after_quiet_hours') if isinstance(it, dict) else None
+            tools_ok, tools = _parse_tools(it.get('tools') if isinstance(it, dict) else None)
+            if not tools_ok:
+                logger.warning(f"[{self.character_name}] {SCHEDULE_FILE} item {n} left out: "
+                               f"`tools` must be a list of tool names")
+                continue
             if quiet not in (None, ''):
                 try:
                     quiet = float(quiet)
@@ -289,7 +327,7 @@ class BackgroundMixin:
                                    f"`after_quiet_hours`, and no `at` or `every_hours`")
                     continue
                 items.append({'text': text, 'at': None, 'every_hours': None,
-                              'after_quiet_hours': quiet,
+                              'after_quiet_hours': quiet, 'tools': tools,
                               'instruction': str(it.get('instruction') or '').strip()})
                 continue
             if at is None or not text or (every is not None and every <= 0):
@@ -298,7 +336,7 @@ class BackgroundMixin:
                                f"`every_hours` if any")
                 continue
             items.append({'text': text, 'at': at, 'every_hours': every,
-                          'after_quiet_hours': None,
+                          'after_quiet_hours': None, 'tools': tools,
                           'instruction': str(it.get('instruction') or '').strip()})
         return items
 
@@ -384,6 +422,24 @@ class BackgroundMixin:
         return (head + f"{latest:%Y-%m-%d %H:%M}"
                 + ("." if latest.date() == now.date() else "; none today."))
 
+    def _run_scheduled_turn(self, item: Dict[str, Any], text: str) -> None:
+        """Run the item's turn. With `tools` on the item, the turn is told
+        its limit and runs under it; the limit is lifted when the turn ends,
+        however it ends."""
+        tools = item.get('tools')
+        if tools is not None:
+            text += ("\n\nBruce limited this turn's tools to: "
+                     + ", ".join(tuple(t for t in tools if t not in ('yield', 'dispatch'))
+                                 + ('respond',))
+                     + ". No other tool is available in this turn.")
+        self._turn_allowed_tools = None if tools is None else frozenset(tools)
+        try:
+            self._process_user_turn(source=self.character_name, text=text, close=False,
+                                    autonomous=True,
+                                    trigger=f"schedule: {item['text']}")
+        finally:
+            self._turn_allowed_tools = None
+
     def _fire_due_schedule(self) -> bool:
         """Fire one due scheduled item as an autonomous turn. Returns True
         when one fired. The occurrence is recorded before the turn runs, so a
@@ -407,9 +463,7 @@ class BackgroundMixin:
                 f"output. If the procedure specifies silence under some condition, "
                 f"stay silent.\n\n{item['instruction'] or item['text']}")
         logger.info(f"[{self.character_name}] scheduled item fired: {item['text']!r} ({when})")
-        self._process_user_turn(source=self.character_name, text=text, close=False,
-                                autonomous=True,
-                                trigger=f"schedule: {item['text']}")
+        self._run_scheduled_turn(item, text)
         return True
 
     def _fire_due_quiet_item(self) -> bool:
@@ -434,9 +488,7 @@ class BackgroundMixin:
                 f"stay silent.\n\n{item['instruction'] or item['text']}")
         logger.info(f"[{self.character_name}] quiet-period item fired: {item['text']!r}")
         self._turn_spoke = False
-        self._process_user_turn(source=self.character_name, text=text, close=False,
-                                autonomous=True,
-                                trigger=f"schedule: {item['text']}")
+        self._run_scheduled_turn(item, text)
         if self._turn_spoke:
             fired = self._schedule_fired()
             fired[self._quiet_key(item, 'spoke')] = _now().isoformat(timespec='seconds')
