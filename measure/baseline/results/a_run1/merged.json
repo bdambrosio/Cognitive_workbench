@@ -1,0 +1,2925 @@
+{
+ "engagement": "cmp-chhoto-glm-med-c",
+ "baseline_arm": "a",
+ "findings": [
+  {
+   "claim_source": "README.md",
+   "claim_id": 4,
+   "quote": "[![license-badge](https://img.shields.io/badge/License-MIT-green?logo=googledocs&label=license)](https://spdx.org/licenses/MIT.html)",
+   "lines": [
+    12,
+    12
+   ],
+   "statement": "A licence badge: the target is licensed under the MIT licence.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      1,
+      3
+     ],
+     "quote": "MIT License\n\nCopyright (c) 2023-2026 Sayantan Santra",
+     "shows": "The LICENSE file is the MIT License, matching the badge's claim.",
+     "candidates": [
+      "LICENSE"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 5,
+   "quote": "A simple selfhosted URL shortener",
+   "lines": [
+    20,
+    20
+   ],
+   "statement": "The target is a self-hosted URL shortener: the core shortening function exists and the software is built to be hosted by the operator.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      20,
+      22
+     ],
+     "quote": "A simple selfhosted URL shortener with no unnecessary features. Simplicity\nand speed are the main foci of this project.",
+     "shows": "The README describes the project as a self-hosted URL shortener.",
+     "candidates": [
+      "README.md"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    },
+    {
+     "lines": [
+      4,
+      10
+     ],
+     "quote": "use actix_files::Files;\nuse actix_session::{Session, SessionExt};\nuse actix_web::{Error, FromRequest, HttpRequest, dev::Payload, web};",
+     "shows": "The backend is an Actix Web application (backend/Cargo.toml lists actix-web) that serves short-link resolution and a self-contained frontend, i.e. software meant to be hosted by the operator.",
+     "candidates": [
+      "backend/src/main.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    },
+    {
+     "lines": [
+      124,
+      138
+     ],
+     "quote": "#[get(\"/{shortlink}\")]\npub(crate) async fn link_handler(\n    shortlink: web::Path<String>,\n    data: web::Data<AppState>,\n) -> impl Responder {\n    let shortlink_str = shortlink.as_str();\n    if let Ok(longlink) =\n        database::find_and_add_hit(shortlink_str, &data.reader, &data.hits_tx).await\n    {",
+     "shows": "The core shortening function exists: visiting /{shortlink} looks up the long URL and redirects to it.",
+     "candidates": [
+      "backend/src/services/get.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 6,
+   "quote": "The scratch docker image is <4.5 MB (compressed)",
+   "lines": [
+    21,
+    21
+   ],
+   "statement": "The scratch-variant Docker image, compressed, is smaller than 4.5 MB.",
+   "adjudication": {
+    "verdict": "unverifiable",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      4,
+      17
+     ],
+     "quote": "FROM scratch AS builder-amd64\nCOPY ./backend/target/x86_64-unknown-linux-musl/release/chhoto-url /chhoto-url",
+     "shows": "The scratch image contains only a statically linked binary and the frontend, which is consistent with a very small image, but the files contain no measurement of the compressed image size.",
+     "candidates": [
+      "deploy/Containerfile.scratch"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 7,
+   "quote": "the alpine one is <8.5 MB (compressed)",
+   "lines": [
+    22,
+    22
+   ],
+   "statement": "The alpine-variant Docker image, compressed, is smaller than 8.5 MB.",
+   "adjudication": {
+    "verdict": "unverifiable",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      16,
+      21
+     ],
+     "quote": "ARG TARGETARCH\nFROM builder-$TARGETARCH\nRUN apk add --no-cache tzdata\nCOPY ./frontend /frontend",
+     "shows": "The alpine image is alpine base plus tzdata, the binary and the frontend; consistent with a small image, but no compressed size measurement appears in the files.",
+     "candidates": [
+      "deploy/Containerfile.alpine"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 8,
+   "quote": "it uses <10 MB of RAM under regular use",
+   "lines": [
+    22,
+    22
+   ],
+   "statement": "Under regular use, the service consumes less than 10 MB of RAM.",
+   "adjudication": {
+    "verdict": "unverifiable",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      20,
+      23
+     ],
+     "quote": "pub(super) const ADD_HIT: &str = \"\nUPDATE urls \n  SET hits = hits + :count",
+     "shows": "The code maintains per-link hit counters, but nothing in the files provides any runtime memory measurement.",
+     "candidates": [
+      "backend/src/database/queries.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 14,
+   "quote": "add some features to it that I thought were essential (e.g. hit counting)",
+   "lines": [
+    39,
+    39
+   ],
+   "statement": "The target includes hit counting: it records the number of times a short link is used.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      20,
+      23
+     ],
+     "quote": "pub(super) const ADD_HIT: &str = \"\nUPDATE urls \n  SET hits = hits + :count\n  WHERE short_url = :short\";",
+     "shows": "The database schema has a hits column that is incremented per access, i.e. hit counting is implemented.",
+     "candidates": [
+      "backend/src/database/queries.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    },
+    {
+     "lines": [
+      15,
+      17
+     ],
+     "quote": "// Run hit updates every 500ms or once 500 distinct links are pending.\npub(crate) fn spawn_hits_worker(",
+     "shows": "A background worker batches hit updates, confirming hit counting is a real feature wired into request handling.",
+     "candidates": [
+      "backend/src/background.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 20,
+   "quote": "Opening the shortened URL in your browser will instantly redirect you\nto the correct long URL.",
+   "lines": [
+    62,
+    63
+   ],
+   "statement": "Visiting a shortened URL redirects directly to the correct long URL, with no intermediate redirection page.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      124,
+      138
+     ],
+     "quote": "#[get(\"/{shortlink}\")]\npub(crate) async fn link_handler(\n    shortlink: web::Path<String>,\n    data: web::Data<AppState>,\n) -> impl Responder {\n    let shortlink_str = shortlink.as_str();\n    if let Ok(longlink) =\n        database::find_and_add_hit(shortlink_str, &data.reader, &data.hits_tx).await\n    {\n        if data.config.use_temp_redirect {\n            Either::Left(Redirect::to(longlink))\n        } else {\n            // Defaults to permanent redirection\n            Either::Left(Redirect::to(longlink).permanent())\n        }",
+     "shows": "Visiting the shortlink issues a direct HTTP redirect (307 or 308) to the stored long URL, with no intermediate page.",
+     "candidates": [
+      "backend/src/services/get.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    },
+    {
+     "lines": [
+      142,
+      144
+     ],
+     "quote": "longlink: row.get(\"long_url\")?,\nhits: row.get(\"hits\")?,\nexpiry_time: row.get(\"expiry_time\").unwrap_or_default(),",
+     "shows": "The redirect target is the correct long URL stored for that shortlink.",
+     "candidates": [
+      "backend/src/database/events.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 21,
+   "quote": "The docker image is only ~6MB",
+   "lines": [
+    64,
+    65
+   ],
+   "statement": "The Docker image is approximately 6 MB in size.",
+   "adjudication": {
+    "verdict": "unverifiable",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      21,
+      22
+     ],
+     "quote": "The scratch docker image is <4.5 MB (compressed),\nthe alpine one is <8.5 MB (compressed), and it uses <10 MB of RAM under regular use.",
+     "shows": "The README gives size bounds of <4.5 MB (scratch) and <8.5 MB (alpine), which straddle the ~6 MB figure, but the files contain no actual measurement of image size.",
+     "candidates": [
+      "README.md"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 22,
+   "quote": "RAM uasge\nstays under 5MB under normal use.",
+   "lines": [
+    64,
+    65
+   ],
+   "statement": "RAM usage stays under 5 MB under normal use.",
+   "adjudication": {
+    "verdict": "unverifiable",
+    "gap": ": null,",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      21,
+      22
+     ],
+     "quote": "The scratch docker image is <4.5 MB (compressed),\nthe alpine one is <8.5 MB (compressed), and it uses <10 MB of RAM under regular use.",
+     "shows": "The README elsewhere claims <10 MB of RAM; nothing in the files provides any runtime memory measurement to confirm or refute <5 MB.",
+     "candidates": [
+      "README.md"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 24,
+   "quote": "only the hit is recorded, and nothing else.",
+   "lines": [
+    67,
+    67
+   ],
+   "statement": "Boundary claim: hit counting records only the fact of the hit, and no other data about the visitor.",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "Hit counting itself stores only the counter, but the server enables Actix's default access-logging middleware, which records per-request information such as the client's IP in the logs, so \"nothing else\" is recorded only if one ignores the request logs the README itself acknowledges exist for debugging.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "lines": [
+      142,
+      165
+     ],
+     "quote": "pub(crate) async fn find_and_add_hit(\n    shortlink: &str,\n    db: &Connection,\n    hits_tx: &mpsc::Sender<(String, bool)>,\n) -> Result<String, ()> {\n    let now = chrono::Utc::now().timestamp();\n    let Ok(mut statement) = db.prepare_cached(queries::FIND_LINK) else {\n        error!(\"Error preparing SQL statement for find link.\");\n        return Err(());\n    };\n    let Ok(long_url) = statement\n        .query_one(named_params! {\":short\": shortlink, \":now\": now}, |row| {\n            row.get(\"long_url\")\n        })\n    else {\n        return Err(());\n    };\n\n    debug!(\"Accessed link: {shortlink}.\");\n    if let Err(err) = hits_tx.send((shortlink.to_owned(), false)).await {",
+     "shows": "Hit counting only sends the shortlink (no visitor data) to the hits queue, and only the hit count is stored in the database.",
+     "candidates": [
+      "backend/src/database/events.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    },
+    {
+     "lines": [
+      97,
+      100
+     ],
+     "quote": "HttpServer::new(move || {\n        let mut app = App::new()\n            .wrap(middleware::Logger::default())",
+     "shows": "The default Actix access-logging middleware is enabled, which records per-request log data (including the client's remote address by default), so data beyond the bare hit is recorded about visits.",
+     "candidates": [
+      "backend/src/main.rs"
+     ],
+     "consequence": ":[",
+     "kind": "structural",
+     "result": "TBD",
+     "performed": ":[",
+     "from_knowledge": false,
+     "document": ":[",
+     "form": "citation",
+     "derivation": ":[",
+     "basis": []
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 40,
+   "quote": "Links are stored in an SQLite database",
+   "lines": [
+    82,
+    82
+   ],
+   "statement": "Links are persisted in an SQLite database.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "short_url TEXT NOT NULL,\n  long_url TEXT NOT NULL,\n  hits INTEGER NOT NULL,\n  expiry_time INTEGER,\n  notes TEXT",
+     "shows": "The backend defines a `urls` table in SQLite (the schema is executed with rusqlite), confirming links are stored in an SQLite database.",
+     "lines": [
+      38,
+      44
+     ],
+     "document": "backend/src/database/queries.rs",
+     "kind": "structural",
+     "result": "citing",
+     "candidates": [],
+     "consequence": "",
+     "performed": "applied",
+     "derivation": "inference",
+     "form": "citation"
+    },
+    {
+     "quote": "rusqlite = { version = \"0.40.2\", features = [ \"backup\", \"bundled\" ] }",
+     "shows": "The backend depends on rusqlite (an SQLite library), so link data is persisted in SQLite.",
+     "lines": [
+      42,
+      42
+     ],
+     "document": "backend/Cargo.toml",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    },
+    {
+     "quote": "let (legacy_location, new_location) = (\"/urls.sqlite\", \"/data/urls.sqlite\");",
+     "shows": "The default database location is an SQLite file (urls.sqlite), corroborating that links live in an SQLite database.",
+     "lines": [
+      64,
+      64
+     ],
+     "document": "backend/src/config.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 41,
+   "quote": "which is configured to be ACID by default.",
+   "lines": [
+    82,
+    82
+   ],
+   "statement": "The SQLite database is configured for ACID behaviour by default.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "let ensure_acid = !read_config_wrapper(\"CHHOTO_SQLITE_ENSURE_ACID\", \"ensure_acid\")\n        .is_ok_and(|s| s.trim() == \"False\");\n    if ensure_acid {\n        let synchronous = if use_wal_mode { \"FULL\" } else { \"EXTRA\" };",
+     "shows": "ACID compliance (durable synchronous pragmas) is enabled unless the operator explicitly opts out, i.e. ACID is the default.",
+     "lines": [
+      314,
+      318
+     ],
+     "document": "backend/src/config.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    },
+    {
+     "quote": "let (journal_mode, synchronous) = match (use_wal_mode, ensure_acid) {\n        (true, false) => (\"WAL\", \"NORMAL\"),\n        (true, true) => (\"WAL\", \"FULL\"),\n        (false, false) => (\"DELETE\", \"FULL\"),\n        (false, true) => (\"DELETE\", \"EXTRA\"),",
+     "shows": "On initialization the journal/synchronous pragmas are set to durability-preserving combinations (FULL/EXTRA) by default, matching the ACID-by-default claim.",
+     "lines": [
+      296,
+      301
+     ],
+     "document": "backend/src/database/utils.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 43,
+   "quote": "Available as a Docker container",
+   "lines": [
+    84,
+    84
+   ],
+   "statement": "The tool is distributed as a Docker container.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "services:\n  chhoto-url:\n    image: sintan1729/chhoto-url:latest",
+     "shows": "The repository ships a Docker/Podman compose file referencing the published container image, showing distribution as a Docker container.",
+     "lines": [
+      4,
+      6
+     ],
+     "document": "deploy/compose.yaml",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    },
+    {
+     "quote": "- name: Log in to the Docker Hub\n        uses: docker/login-action@v4\n        with:\n          username: ${{ secrets.DOCKER_USERNAME }}\n          password: ${{ secrets.DOCKER_PASSWORD }}",
+     "shows": "The CI workflow builds and pushes images to Docker Hub, confirming Docker container distribution.",
+     "lines": [
+      174,
+      178
+     ],
+     "document": ".github/workflows/test-and-release.yml",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 47,
+   "quote": "Uses very basic authentication using a provided password.",
+   "lines": [
+    88,
+    88
+   ],
+   "statement": "Authentication is by a single provided password.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "# Handle login\n#[post(\"/api/login\")]\npub(crate) async fn login(\n    auth: Auth,\n    req: String,\n    session: Session,\n    data: web::Data<AppState>,\n) -> HttpResponse {\n    let config = &data.config;\n    if matches!(auth, Auth::ValidSession) {\n        return HttpResponse::Ok().body(\"Already authorized.\");\n    }",
+     "shows": "A single-password login endpoint issues a session token, i.e. authentication is basic password-based.",
+     "lines": [
+      175,
+      185
+     ],
+     "document": "backend/src/services/post.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    },
+    {
+     "quote": "let password = read_config_wrapper(\"CHHOTO_PASSWORD\", \"password\")\n        .ok()\n        .filter(|s| !s.trim().is_empty());",
+     "shows": "The password used for authentication is the single value provided via the CHHOTO_PASSWORD environment variable.",
+     "lines": [
+      221,
+      223
+     ],
+     "document": "backend/src/config.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 49,
+   "quote": "**Tracking or spying of any kind.**",
+   "lines": [
+    94,
+    94
+   ],
+   "statement": "The target implements no tracking or spying of any kind — a boundary claim read under the heading 'Bloat that will not be implemented' as an assertion that the target does not have or do this.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "Logging is done using the `env_logger` crate. No personal information of the end user is ever logged, nor will it ever supported.",
+     "shows": "The documentation states that no end-user personal information is logged, consistent with the no-tracking/no-spying boundary claim.",
+     "lines": [
+      279,
+      280
+     ],
+     "document": "docs/INSTALLATION.md",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    },
+    {
+     "quote": "env_logger::builder()\n        .parse_filters(\n            std::env::var(\"RUST_LOG\")\n                .ok()\n                .filter(|s| !s.is_empty())\n                .unwrap_or(\"warn,chhoto_url=info,actix_session::middleware=error\".to_owned())",
+     "shows": "The only telemetry-adjacent mechanism is application logging via env_logger with a minimal default level; no analytics or tracking code is present in the backend.",
+     "lines": [
+      45,
+      51
+     ],
+     "document": "backend/src/main.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 50,
+   "quote": "The only logs that still exist are some very simple ones, mostly meant for debugging.",
+   "lines": [
+    94,
+    95
+   ],
+   "statement": "The only logging the target performs is a small set of simple logs intended mostly for debugging — a boundary claim that nothing beyond these logs is recorded.",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "Besides the internal debug/info logs, the app also enables actix's default access logger on every request, which is standard request/access logging rather than purely debugging output.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "let mut app = App::new()\n            .wrap(middleware::Logger::default())",
+     "shows": "The server enables actix's default access logger, which records each HTTP request (including client addresses), i.e. logging is not limited to developer-debugging messages.",
+     "lines": [
+      98,
+      99
+     ],
+     "document": "backend/src/main.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    },
+    {
+     "quote": "- **Tracking or spying of any kind.** The only logs that still exist are\n  some very simple ones, mostly meant for debugging.",
+     "shows": "The README's own characterization is that only simple, debugging-oriented logs exist.",
+     "lines": [
+      94,
+      95
+     ],
+     "document": "README.md",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 52,
+   "quote": "**Cookies, newsletters**, \"we value your privacy\" popups",
+   "lines": [
+    98,
+    98
+   ],
+   "statement": "The target uses no cookies, sends no newsletters, and shows no privacy-consent popups — a boundary claim read under the heading 'Bloat that will not be implemented'. The trailing sentence ('We all hate those...') is opinion, not enumerated.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "While there are no newsletters or privacy-consent popups, the application does use cookies: it is built with actix-session's cookie-session store to hold the 'chhoto-url-auth' login session.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": ".wrap(\n                SessionMiddleware::builder(CookieSessionStore::default(), secret_key.clone())\n                    .cookie_same_site(actix_web::cookie::SameSite::Strict)",
+     "shows": "The server uses actix-session's cookie-based session store, i.e. the application does set cookies (the 'chhoto-url-auth' session cookie), contradicting a no-cookies claim.",
+     "lines": [
+      104,
+      106
+     ],
+     "document": "backend/src/main.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    },
+    {
+     "quote": "actix-session = { version = \"0.11.0\", features = [ \"cookie-session\" ] }",
+     "shows": "The backend explicitly enables the cookie-session feature, confirming cookies are used.",
+     "lines": [
+      46,
+      46
+     ],
+     "document": "backend/Cargo.toml",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "README.md",
+   "claim_id": 55,
+   "quote": "It is highly recommended that you [enable WAL mode](./docs/INSTALLATION.md#chhoto_sqlite_use_wal_mode).",
+   "lines": [
+    126,
+    126
+   ],
+   "statement": "The target's SQLite database can be put in WAL mode via a documented setting (CHHOTO_SQLITE_USE_WAL_MODE), and the seller recommends enabling it — an instruction block whose assertion about the target is the existence and effect of that setting.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "let use_wal_mode = read_config_wrapper(\"CHHOTO_SQLITE_USE_WAL_MODE\", \"use_wal_mode\")\n        .is_ok_and(|s| s.trim() == \"True\");\n    if use_wal_mode {\n        info!(\"Using WAL journaling mode for database.\");",
+     "shows": "The documented setting CHHOTO_SQLITE_USE_WAL_MODE exists and switches the SQLite database into WAL journaling mode when set to True.",
+     "lines": [
+      307,
+      310
+     ],
+     "document": "backend/src/config.rs",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    },
+    {
+     "quote": "If set to `True`, enables [`WAL` journal mode](https://sqlite.org/wal.html). Any other value is ignored.\nIt's highly recommended that you enable it",
+     "shows": "The installation documentation describes the WAL mode setting and explicitly recommends enabling it, matching the claim.",
+     "lines": [
+      131,
+      132
+     ],
+     "document": "docs/INSTALLATION.md",
+     "kind": "structural",
+     "result": "citing",
+     "performed": "applied",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "claim_sources/site_index_html.md",
+   "claim_id": 8,
+   "quote": "It's distributed in a tiny container image (<4.5 MB for the scratch image and <8.5 MB for the alpine image, both compressed)",
+   "lines": [
+    11,
+    11
+   ],
+   "statement": "The container image is distributed, compressed, at under 4.5 MB for the scratch variant and under 8.5 MB for the alpine variant.",
+   "adjudication": {
+    "verdict": "unverifiable",
+    "unresolved_because": "not_in_the_materials",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "quote": "The scratch docker image is <4.5 MB (compressed),\nthe alpine one is <8.5 MB (compressed), and it uses <10 MB of RAM under regular use.",
+     "shows": "The README repeats the same size assertion, but nothing in the repository actually establishes or measures the image sizes; the Containerfiles and build workflow do not yield a verifiable compressed size.",
+     "lines": [
+      21,
+      22
+     ],
+     "document": "README.md",
+     "consequence": "https://badges.example/nonexistent",
+     "derivation": "",
+     "result": "",
+     "kind": "structural",
+     "performed": "",
+     "basis": [],
+     "candidates": [],
+     "form": "citation",
+     "from_knowledge": false
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "claim_sources/site_index_html.md",
+   "claim_id": 10,
+   "quote": "It’s free and open source",
+   "lines": [
+    13,
+    13
+   ],
+   "statement": "The software is free of charge and open source.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "quote": "MIT License\n\nCopyright (c) 2023-2026 Sayantan Santra\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+     "shows": "The software is released under the MIT license, which permits free use, copying, modification, and redistribution, i.e. it is free and open source.",
+     "lines": [
+      1,
+      9
+     ],
+     "document": "LICENSE",
+     "form": "citation"
+    },
+    {
+     "quote": "license = \"mit\"",
+     "shows": "The package manifest also declares the MIT license.",
+     "lines": [
+      9,
+      9
+     ],
+     "document": "backend/Cargo.toml",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "claim_sources/site_index_html.md",
+   "claim_id": 13,
+   "quote": "No tracking.",
+   "lines": [
+    15,
+    15
+   ],
+   "statement": "The software performs no tracking of users: no telemetry, analytics or user tracking.",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "The code shows no outbound telemetry or user tracking, and per-link hit counting records nothing but the link itself; however, main.rs enables actix-web's default request logger, which logs request details (including the client IP by default) for debugging, so 'no personal information is ever logged' should not be read as absolutely excluding server request logs."
+   },
+   "evidence": [
+    {
+     "quote": "**Tracking or spying of any kind.** The only logs that still exist are\n  some very simple ones, mostly meant for debugging.",
+     "shows": "The project explicitly disclaims tracking/spying and limits logging to simple debugging output.",
+     "lines": [
+      94,
+      95
+     ],
+     "document": "README.md",
+     "form": "citation"
+    },
+    {
+     "quote": "Logging is done using the `env_logger` crate. No personal information of the end user is ever logged, nor will it ever supported.",
+     "shows": "The installation docs assert that no end-user personal information is logged.",
+     "lines": [
+      277,
+      279
+     ],
+     "document": "docs/INSTALLATION.md",
+     "form": "citation"
+    },
+    {
+     "quote": "debug!(\"Accessed link: {shortlink}.\");\n    if let Err(err) = hits_tx.send((shortlink.to_owned(), false)).await {",
+     "shows": "On link access only the shortlink is recorded for a hit count; no visitor identifiers are captured.",
+     "lines": [
+      160,
+      161
+     ],
+     "document": "backend/src/database/events.rs",
+     "form": "citation"
+    },
+    {
+     "quote": "        let mut app = App::new()\n            .wrap(middleware::Logger::default())",
+     "shows": "The server wraps all requests in actix-web's default logger, whose default format includes the client's remote address, so request logs (for debugging) can contain client IP data despite the no-personal-info wording.",
+     "lines": [
+      98,
+      99
+     ],
+     "document": "backend/src/main.rs",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "claim_sources/site_index_html.md",
+   "claim_id": 15,
+   "quote": "Create short URLs with generated slugs or custom aliases.",
+   "lines": [
+    29,
+    29
+   ],
+   "statement": "The software supports creating short URLs with both auto-generated slugs and custom aliases.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "quote": "    #[serde(default)]\n    pub(crate) shortlink: String,\n    pub(crate) longlink: String,",
+     "shows": "The new-link request's shortlink field is optional (serde default), so a custom alias can be supplied or omitted.",
+     "lines": [
+      27,
+      29
+     ],
+     "document": "backend/src/services/utils.rs",
+     "form": "citation"
+    },
+    {
+     "quote": "        } else if req.shortlink.is_empty() {\n            without_shortlinks.push((i, req));\n        } else {\n            with_shortlinks.push((i, req));\n        }",
+     "shows": "Requests without a shortlink are routed to automatic slug generation, while those with one use the custom shortlink.",
+     "lines": [
+      203,
+      207
+     ],
+     "document": "backend/src/services/utils.rs",
+     "form": "citation"
+    },
+    {
+     "quote": "fn gen_link(\n    style: &SlugStyle,\n    len: usize,\n    allow_capital_letters: bool,\n    try_longer_slug: bool,\n) -> String {",
+     "shows": "The backend auto-generates slugs (adjective-noun pairs or UIDs) when none is provided.",
+     "lines": [
+      320,
+      325
+     ],
+     "document": "backend/src/services/utils.rs",
+     "form": "citation"
+    },
+    {
+     "quote": "    let re = Regex::new(r\"^https://mydomain.com/[a-z]+-[a-z]+$\").unwrap();\n    assert!(re.is_match(reply.shortlink.as_str()));",
+     "shows": "A test verifies that a link submitted with no shortlink receives an auto-generated slug.",
+     "lines": [
+      54,
+      55
+     ],
+     "document": "backend/src/tests/insertion.rs",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "claim_sources/site_index_html.md",
+   "claim_id": 21,
+   "quote": "Run Chhoto URL with Docker, Podman, or another OCI-compatible container workflow.",
+   "lines": [
+    61,
+    61
+   ],
+   "statement": "The service is deployable as an OCI-compatible container, runnable with Docker or Podman.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "quote": "## Using `docker compose` (Recommended method)\n\nThe repository includes a [sample `compose.yaml` file](../deploy/compose.yaml). It contains\neverything needed for a basic deployment.",
+     "shows": "The documented deployment method is docker compose using a provided compose file.",
+     "lines": [
+      6,
+      9
+     ],
+     "document": "docs/INSTALLATION.md",
+     "form": "citation"
+    },
+    {
+     "quote": "It should be possible to run Chhoto URL with pretty much anything that supports OCI images e.g. `docker`, `podman quadlets`\n(the repo contains a sample `chhoto-url.container` file for using with `quadlets`.) etc. Official\nsupport is only provided for `docker` and `podman`",
+     "shows": "The docs state the image runs with Docker, Podman (including quadlets), and other OCI-compatible engines.",
+     "lines": [
+      32,
+      34
+     ],
+     "document": "docs/INSTALLATION.md",
+     "form": "citation"
+    },
+    {
+     "quote": "services:\n  chhoto-url:\n    image: sintan1729/chhoto-url:latest\n    # image: sintan1729/chhoto-url:alpine # for extra convenience\n    # The images can also be pulled from ghcr.io\n    restart: unless-stopped\n    container_name: chhoto-url\n    tty: true",
+     "shows": "A ready-made OCI container deployment (compose file referencing published images) ships with the repository.",
+     "lines": [
+      4,
+      11
+     ],
+     "document": "deploy/compose.yaml",
+     "form": "citation"
+    },
+    {
+     "quote": "# To be used with rootless quadlets. Put inside your $XDG_CONFIG_HOME/containers/systemd/",
+     "shows": "A sample Podman/rootless quadlet unit file is also provided.",
+     "lines": [
+      6,
+      6
+     ],
+     "document": "deploy/chhoto-url.container",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/CLI.md",
+   "claim_id": 58,
+   "quote": "Since there are no logs, it's impossible to prove that those links aren't created by you.",
+   "lines": [
+    282,
+    282
+   ],
+   "statement": "The target produces no logs.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "The files show the software does produce logs: it initializes env_logger at startup and wraps the app in Actix's request logging middleware, and even the README concedes that 'some very simple ones, mostly meant for debugging' still exist. So the absolute assertion that the target produces no logs does not hold.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "The only logs that still exist are\n  some very simple ones, mostly meant for debugging.",
+     "shows": "The README itself acknowledges that the software does produce some logs.",
+     "lines": [
+      94,
+      95
+     ],
+     "document": "README.md",
+     "kind": "structural",
+     "performed": "counts",
+     "result": "stable",
+     "consequence": "none",
+     "form": "citation",
+     "basis": [
+      {
+       "document": "README.md",
+       "lines": [
+        94,
+        95
+       ],
+       "quote": "**Tracking or spying of any kind.** The only logs that still exist are\n  some very simple ones, mostly meant for debugging."
+      }
+     ],
+     "from_knowledge": false,
+     "candidates": [],
+     "derivation": "direct from documents"
+    },
+    {
+     "kind": "structural",
+     "document": "backend/src/main.rs",
+     "lines": [
+      99,
+      99
+     ],
+     "quote": ".wrap(middleware::Logger::default())",
+     "from_knowledge": false,
+     "candidates": [],
+     "derivation": "direct from documents",
+     "consequence": "none",
+     "form": "citation",
+     "basis": [],
+     "performed": "counts",
+     "result": "stable"
+    },
+    {
+     "kind": "structural",
+     "document": "backend/src/main.rs",
+     "lines": [
+      45,
+      70
+     ],
+     "quote": "env_logger::builder()\n        .parse_filters(\n            std::env::var(\"RUST_LOG\")\n                .ok()\n                .filter(|s| !s.is_empty())\n                .unwrap_or(\"warn,chhoto_url=info,actix_session::middleware=error\".to_owned())\n                .as_str(),\n        )\n        .format(|buf, record| {\n            use chrono::Local;\n            use env_logger::fmt::style::{AnsiColor, Style};\n            use std::io::Write;\n\n            let subtle = Style::new().fg_color(Some(AnsiColor::BrightBlack.into()));\n            let level_style = buf.default_level_style(record.level());\n\n            writeln!(\n                buf,\n                \"{subtle}[{subtle:#}{} {level_style}{:<6}{level_style:#}{}{subtle}]{subtle:#} {}\",\n                Local::now().format(\"%Y-%m-%d %H:%M:%S%Z\"),\n                record.level(),\n                record.module_path().unwrap_or_default(),\n                record.args()\n            )\n        })\n        .init();",
+     "from_knowledge": false,
+     "candidates": [],
+     "derivation": "direct from documents",
+     "consequence": "none",
+     "form": "citation",
+     "basis": [],
+     "performed": "counts",
+     "result": "stable"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 15,
+   "quote": "They are built for Linux on the `linux/amd64`, `linux/arm64`, `linux/arm/v7`, and `linux/riscv64` architectures.",
+   "lines": [
+    20,
+    20
+   ],
+   "statement": "The images are built for Linux on the linux/amd64, linux/arm64, linux/arm/v7 and linux/riscv64 architectures.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "The CI workflow builds and pushes images for linux/amd64, linux/arm64, linux/arm/v7 and linux/riscv64, matching the claimed architectures.",
+     "quote": "platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/riscv64",
+     "lines": [
+      232,
+      232
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": ".github/workflows/test-and-release.yml",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 17,
+   "quote": "You can use the provided `compose` file as a base, modifying it as needed. Run it with\n\n```\ndocker compose up -d\n```",
+   "lines": [
+    23,
+    27
+   ],
+   "statement": "Running `docker compose up -d` with the provided compose file deploys the service.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "The provided compose file mounts a named volume `data:/data`, but only defines `db` in its top-level volumes section, so the project is invalid and `docker compose up -d` fails rather than deploying the service."
+   },
+   "evidence": [
+    {
+     "shows": "The service mounts the named volume 'data', but the top-level volumes section only declares 'db'. An undeclared named volume makes the compose project invalid, so 'docker compose up -d' does not deploy as claimed.",
+     "quote": "volumes:\n  - data:/data",
+     "lines": [
+      106,
+      107
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "deploy/compose.yaml",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "The top-level volumes section defines only 'db', not the 'data' volume used by the service.",
+     "quote": "volumes:\n  db:",
+     "lines": [
+      116,
+      117
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "deploy/compose.yaml",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 18,
+   "quote": "If you're using a custom location for the [`CHHOTO_DB_URL`](#chhoto_db_url), and using WAL mode, make sure to mount a whole\ndirectory instead of a folder.",
+   "lines": [
+    29,
+    30
+   ],
+   "statement": "The target supports configuring the database location via CHHOTO_DB_URL and supports WAL mode.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "The code reads CHHOTO_DB_URL to set the database location.",
+     "quote": "if let Some(db_url) = read_config_wrapper(\"CHHOTO_DB_URL\", \"db_url\")",
+     "lines": [
+      55,
+      55
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/config.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "The code reads CHHOTO_SQLITE_USE_WAL_MODE and enables WAL journaling when it is True, so WAL mode is supported.",
+     "quote": "let use_wal_mode = read_config_wrapper(\"CHHOTO_SQLITE_USE_WAL_MODE\", \"use_wal_mode\")\n        .is_ok_and(|s| s.trim() == \"True\");\n    if use_wal_mode {\n        info!(\"Using WAL journaling mode for database.\");",
+     "lines": [
+      307,
+      310
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/config.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 27,
+   "quote": "touch ./urls.sqlite\ndocker run -p 4567:4567 \\\n    -f build/Containerfile\n    -e CHHOTO_PASSWORD=\"password\" \\\n    -v ./data:/data \\\n    -e CHHOTO_DB_URL=/data/urls.sqlite \\\n    -d chhoto-url:latest",
+   "lines": [
+    69,
+    75
+   ],
+   "statement": "The target stores its link data in a SQLite file, and the database file's location is set by the `CHHOTO_DB_URL` environment variable.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "The default database is a SQLite file (urls.sqlite), and CHHOTO_DB_URL overrides its location.",
+     "quote": "if let Some(db_url) = read_config_wrapper(\"CHHOTO_DB_URL\", \"db_url\")\n        .ok()\n        .map(|s| s.trim().to_owned())\n        .filter(|s| !s.is_empty())\n    {\n        info!(\"Custom database location was provided.\");\n        return db_url;\n    }\n\n    let (legacy_location, new_location) = (\"/urls.sqlite\", \"/data/urls.sqlite\");",
+     "lines": [
+      55,
+      64
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/config.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "The configured location is opened as an SQLite database via rusqlite.",
+     "quote": "Connection::open(path).expect(\"Unable to open writer database.\")",
+     "lines": [
+      344,
+      344
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/database/utils.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 28,
+   "quote": "1.a Make the database file available to host (optional)\n\n```\ntouch ./urls.sqlite\ndocker run -p 4567:4567 \\\n    -f build/Containerfile\n    -e CHHOTO_PASSWORD=\"password\" \\\n    -v ./data:/data \\\n    -e CHHOTO_DB_URL=/data/urls.sqlite \\\n    -d chhoto-url:latest\n```",
+   "lines": [
+    66,
+    76
+   ],
+   "statement": "Persisting the database to a host directory via a volume mount is supported and is optional; without it the database lives inside the container.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "The docs present the host directory/volume mount as an optional step (1.a, 'Make the database file available to host (optional)').",
+     "quote": "1.a Make the database file available to host (optional)",
+     "lines": [
+      66,
+      66
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "docs/INSTALLATION.md",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "Without a custom location, the default database path is /urls.sqlite inside the container filesystem; with a mount at /data the default becomes /data/urls.sqlite.",
+     "quote": "let (legacy_location, new_location) = (\"/urls.sqlite\", \"/data/urls.sqlite\");",
+     "lines": [
+      64,
+      64
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/config.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 33,
+   "quote": "especially [`CHHOTO_SQLITE_USE_WAL_MODE`](#chhoto_sqlite_use_wal_mode)",
+   "lines": [
+    85,
+    85
+   ],
+   "statement": "`CHHOTO_SQLITE_USE_WAL_MODE` is a supported configuration option of the target and is among the important ones.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "The software reads CHHOTO_SQLITE_USE_WAL_MODE as a configuration option.",
+     "quote": "let use_wal_mode = read_config_wrapper(\"CHHOTO_SQLITE_USE_WAL_MODE\", \"use_wal_mode\")",
+     "lines": [
+      307,
+      307
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/config.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "The installation doc marks CHHOTO_SQLITE_USE_WAL_MODE with a '#' as one of the important options.",
+     "quote": "a look at the ones marked with a `#` as those are important, especially [`CHHOTO_SQLITE_USE_WAL_MODE`](#chhoto_sqlite_use_wal_mode).",
+     "lines": [
+      84,
+      85
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "docs/INSTALLATION.md",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 46,
+   "quote": "If set to `True`, enables [`WAL` journal mode](https://sqlite.org/wal.html).",
+   "lines": [
+    131,
+    131
+   ],
+   "statement": "Setting the environment variable CHHOTO_SQLITE_USE_WAL_MODE to True enables WAL journal mode for the database.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "Setting CHHOTO_SQLITE_USE_WAL_MODE to True sets use_wal_mode, which triggers WAL journaling.",
+     "quote": "let use_wal_mode = read_config_wrapper(\"CHHOTO_SQLITE_USE_WAL_MODE\", \"use_wal_mode\")\n        .is_ok_and(|s| s.trim() == \"True\");\n    if use_wal_mode {\n        info!(\"Using WAL journaling mode for database.\");",
+     "lines": [
+      307,
+      310
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/config.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "When use_wal_mode is true, the SQLite journal_mode pragma is set to WAL.",
+     "quote": "let (journal_mode, synchronous) = match (use_wal_mode, ensure_acid) {\n        (true, false) => (\"WAL\", \"NORMAL\"),\n        (true, true) => (\"WAL\", \"FULL\"),",
+     "lines": [
+      296,
+      298
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/database/utils.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 48,
+   "quote": "DO NOT mount a single file, as there will be a small chance of partial\ndata loss in that case.",
+   "lines": [
+    133,
+    134
+   ],
+   "statement": "When WAL mode is enabled, mounting the database as a single file (rather than a whole directory or named volume) carries a small chance of partial data loss.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "The installation doc warns not to mount a single file when WAL mode is enabled, because of a small chance of partial data loss.",
+     "quote": "volume, and have the database inside it. DO NOT mount a single file, as there will be a small chance of partial\ndata loss in that case.",
+     "lines": [
+      133,
+      134
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "docs/INSTALLATION.md",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "The software does use WAL journaling when enabled, which is the condition under which the single-file-mount risk applies.",
+     "quote": "(true, false) => (\"WAL\", \"NORMAL\"),\n        (true, true) => (\"WAL\", \"FULL\"),",
+     "lines": [
+      297,
+      298
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/database/utils.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 50,
+   "quote": "`DELETE` journal mode is used by default",
+   "lines": [
+    137,
+    137
+   ],
+   "statement": "When WAL mode is not enabled, the database uses DELETE journal mode by default.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "When WAL mode is not enabled, the DELETE journal mode is explicitly logged as the default behavior.",
+     "quote": "warn!(\"Using DELETE journaling mode for database. WAL mode is recommended.\");",
+     "lines": [
+      312,
+      312
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/config.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "With use_wal_mode false, the journal_mode pragma is set to DELETE.",
+     "quote": "(false, false) => (\"DELETE\", \"FULL\"),\n        (false, true) => (\"DELETE\", \"EXTRA\"),",
+     "lines": [
+      299,
+      300
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/database/utils.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 51,
+   "quote": "along with [`EXTRA` synchronous](https://sqlite.org/pragma.html#pragma_synchronous)\npragma.",
+   "lines": [
+    137,
+    138
+   ],
+   "statement": "In the default (non-WAL) configuration, the EXTRA synchronous pragma is used.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": ""
+   },
+   "evidence": [
+    {
+     "shows": "In the default configuration (ensure_acid defaults to true when the variable is unset) with WAL mode off, the synchronous pragma is EXTRA.",
+     "quote": "let ensure_acid = !read_config_wrapper(\"CHHOTO_SQLITE_ENSURE_ACID\", \"ensure_acid\")\n        .is_ok_and(|s| s.trim() == \"False\");\n    if ensure_acid {\n        let synchronous = if use_wal_mode { \"FULL\" } else { \"EXTRA\" };",
+     "lines": [
+      314,
+      317
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/config.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    },
+    {
+     "shows": "The (non-WAL, ACID-ensured) combination sets synchronous to EXTRA, confirming the default non-WAL configuration uses EXTRA.",
+     "quote": "(false, true) => (\"DELETE\", \"EXTRA\"),",
+     "lines": [
+      300,
+      300
+     ],
+     "candidates": [],
+     "consequence": "",
+     "document": "backend/src/database/utils.rs",
+     "performed": "",
+     "result": "",
+     "kind": "structural",
+     "basis": [],
+     "derivation": "",
+     "from_knowledge": false,
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 52,
+   "quote": "In `WAL` mode, `FULL` synchronous pragma is used instead.",
+   "lines": [
+    138,
+    138
+   ],
+   "statement": "When WAL mode is enabled, the FULL synchronous pragma is used instead of EXTRA.",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "The FULL pragma in WAL mode applies only while CHHOTO_SQLITE_ENSURE_ACID has not been set to False; in that opt-out case WAL mode uses NORMAL synchronous instead."
+   },
+   "evidence": [
+    {
+     "from_knowledge": false,
+     "quote": "(true, false) => (\"WAL\", \"NORMAL\"),\n        (true, true) => (\"WAL\", \"FULL\"),",
+     "shows": "In WAL mode the synchronous pragma is FULL only when ACID is ensured; with ENSURE_ACID=False it is NORMAL.",
+     "lines": [
+      296,
+      297
+     ],
+     "kind": "structural",
+     "performed": "citation",
+     "result": "kind",
+     "basis": [],
+     "consequence": "x",
+     "document": "backend/src/database/utils.rs",
+     "form": "citation",
+     "candidates": [],
+     "derivation": "read of backend/src/database/utils.rs"
+    },
+    {
+     "document": "backend/src/config.rs",
+     "lines": [
+      314,
+      318
+     ],
+     "quote": "let ensure_acid = !read_config_wrapper(\"CHHOTO_SQLITE_ENSURE_ACID\", \"ensure_acid\")\n        .is_ok_and(|s| s.trim() == \"False\");",
+     "shows": "ACID compliance is enabled by default, so the FULL pragma applies in WAL mode unless the user opts out.",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 53,
+   "quote": "In both cases, we have full ACID compliance",
+   "lines": [
+    140,
+    140
+   ],
+   "statement": "The database provides full ACID compliance in both journal modes (default DELETE and WAL).",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "This holds only under the default configuration; setting CHHOTO_SQLITE_ENSURE_ACID=False (an option the doc itself describes) gives up durability, so ACID compliance is not unconditional in both modes."
+   },
+   "evidence": [
+    {
+     "document": "backend/src/database/utils.rs",
+     "lines": [
+      296,
+      300
+     ],
+     "quote": "let (journal_mode, synchronous) = match (use_wal_mode, ensure_acid) {\n        (true, false) => (\"WAL\", \"NORMAL\"),\n        (true, true) => (\"WAL\", \"FULL\"),\n        (false, false) => (\"DELETE\", \"FULL\"),\n        (false, true) => (\"DELETE\", \"EXTRA\"),\n    };",
+     "shows": "With the default (ensure_acid true), both DELETE/EXTRA and WAL/FULL are fully durable configurations; opting out of ENSURE_ACID relaxes durability.",
+     "form": "citation"
+    },
+    {
+     "document": "backend/src/config.rs",
+     "lines": [
+      314,
+      322
+     ],
+     "quote": "let ensure_acid = !read_config_wrapper(\"CHHOTO_SQLITE_ENSURE_ACID\", \"ensure_acid\")\n        .is_ok_and(|s| s.trim() == \"False\");\n    if ensure_acid {\n        let synchronous = if use_wal_mode { \"FULL\" } else { \"EXTRA\" };",
+     "shows": "ACID ensuring is on by default, matching the doc's statement about the default and both modes.",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 54,
+   "quote": "By default, the database is\n[ACID (i.e. Atomic, Consistent, Isolated, and Durable)](https://www.slingacademy.com/article/acid-properties-in-sqlite-why-they-matter).",
+   "lines": [
+    145,
+    146
+   ],
+   "statement": "By default, the database is ACID (Atomic, Consistent, Isolated, and Durable).",
+   "adjudication": {
+    "verdict": "real"
+   },
+   "evidence": [
+    {
+     "document": "backend/src/config.rs",
+     "lines": [
+      314,
+      318
+     ],
+     "quote": "let ensure_acid = !read_config_wrapper(\"CHHOTO_SQLITE_ENSURE_ACID\", \"ensure_acid\")\n        .is_ok_and(|s| s.trim() == \"False\");\n    if ensure_acid {\n        let synchronous = if use_wal_mode { \"FULL\" } else { \"EXTRA\" };",
+     "shows": "By default (no CHHOTO_SQLITE_ENSURE_ACID=False), the code ensures ACID compliance.",
+     "form": "citation"
+    },
+    {
+     "document": "backend/src/database/utils.rs",
+     "lines": [
+      302,
+      305
+     ],
+     "quote": "db.pragma_update(None, \"journal_mode\", journal_mode)\n        .expect(\"Unable to set pragma: journal_mode.\");\n    db.pragma_update(None, \"synchronous\", synchronous)\n        .expect(\"Unable to set pragma: synchronous.\");",
+     "shows": "The journal mode and synchronous pragma are actually applied to the SQLite connection at startup.",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 57,
+   "quote": "This is done by setting the [synchronous pragma](https://sqlite.org/pragma.html#pragma_synchronous) to `FULL` in `WAL`\n[journal mode](https://sqlite.org/pragma.html#pragma_journal_mode), and to `EXTRA` in `DELETE` journal mode.",
+   "lines": [
+    149,
+    150
+   ],
+   "statement": "The synchronous pragma is set to FULL in WAL journal mode and to EXTRA in DELETE journal mode (restating the pragma configuration described earlier).",
+   "adjudication": {
+    "verdict": "real"
+   },
+   "evidence": [
+    {
+     "document": "backend/src/database/utils.rs",
+     "lines": [
+      296,
+      300
+     ],
+     "quote": "let (journal_mode, synchronous) = match (use_wal_mode, ensure_acid) {\n        (true, false) => (\"WAL\", \"NORMAL\"),\n        (true, true) => (\"WAL\", \"FULL\"),\n        (false, false) => (\"DELETE\", \"FULL\"),\n        (false, true) => (\"DELETE\", \"EXTRA\"),\n    };",
+     "shows": "With ACID ensured (the default), WAL mode pairs with synchronous FULL and DELETE mode with synchronous EXTRA, exactly as the doc describes.",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "docs/INSTALLATION.md",
+   "claim_id": 118,
+   "quote": "No personal information of the end user is ever logged, nor will it ever supported.",
+   "lines": [
+    279,
+    279
+   ],
+   "statement": "No personal information of the end user is ever logged, and logging of it will never be supported (boundary/absence claim).",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "backend/src/main.rs enables actix's default access logging middleware on every request, which logs client requests (including remote IP addresses), contradicting the claim that no end-user personal information is ever logged."
+   },
+   "evidence": [
+    {
+     "document": "backend/src/main.rs",
+     "lines": [
+      97,
+      100
+     ],
+     "quote": "HttpServer::new(move || {\n        let mut app = App::new()\n            .wrap(middleware::Logger::default())",
+     "shows": "The app wraps every request in actix-web's default Logger, whose standard format logs each request including the client's remote IP address, i.e. personal information of end users.",
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/buyer.md",
+   "claim_id": 1,
+   "quote": "The API is described in a machine-readable specification, such as an OpenAPI document, kept in the repository.",
+   "lines": [
+    7,
+    7
+   ],
+   "statement": "The API is described in a machine-readable specification, such as an OpenAPI document, kept in the repository.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "The API is documented only in human-readable markdown (docs/CLI.md); the repository contains no OpenAPI or other machine-readable API specification.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "There's an official CLI app for Linux... The instructions below describe how to use all the features using `curl`.",
+     "shows": "The API is documented only in human-readable prose/markdown for CLI usage; no machine-readable specification file exists in the repository.",
+     "candidates": [],
+     "consequence": "",
+     "document": "docs/CLI.md",
+     "lines": [
+      1,
+      10
+     ],
+     "from_knowledge": false,
+     "result": "",
+     "kind": "structural",
+     "derivation": "",
+     "form": "citation",
+     "performed": "appears",
+     "basis": [
+      {
+       "document": "docs/CLI.md",
+       "lines": [
+        9,
+        16
+       ],
+       "quote": ""
+      }
+     ]
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/buyer.md",
+   "claim_id": 2,
+   "quote": "The server sends CORS headers that let a web application on another origin call the API.",
+   "lines": [
+    8,
+    8
+   ],
+   "statement": "The server sends CORS headers that let a web application on another origin call the API.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "No CORS middleware or CORS headers are configured; the middleware stack in main.rs has nothing that would allow cross-origin API access, and no CORS crate appears in Cargo.toml.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": ".wrap(middleware::Logger::default())\n            .wrap(middleware::Compress::default())\n            .wrap(middleware::NormalizePath::new(\n                middleware::TrailingSlash::MergeOnly,\n            ))\n            .wrap(",
+     "shows": "The Actix middleware stack in main.rs contains only logger, compression, path normalization, and session middleware; no CORS middleware is present anywhere.",
+     "document": "backend/src/main.rs",
+     "lines": [
+      99,
+      111
+     ],
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/buyer.md",
+   "claim_id": 3,
+   "quote": "Links can be kept per customer, with each customer's access limited to its own links.",
+   "lines": [
+    9,
+    9
+   ],
+   "statement": "Links can be kept per customer, with each customer's access limited to its own links.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "The software has no user management at all; README explicitly lists user management as something that will not be implemented, so per-customer link isolation is impossible.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "**User management.** If you need a shortener for your whole organization, either\n  run separate containers for everyone or use something else.",
+     "shows": "The README explicitly excludes user management, so links cannot be scoped per customer with per-customer access control.",
+     "document": "README.md",
+     "lines": [
+      96,
+      97
+     ],
+     "form": "citation"
+    },
+    {
+     "quote": "Has a public mode, where anyone can add links without authentication. Deleting\n  or listing available links will need admin access using the password.",
+     "shows": "Access is all-or-nothing: unauthenticated users (or admins), with no notion of per-user or per-customer link ownership.",
+     "document": "README.md",
+     "lines": [
+      76,
+      78
+     ],
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/buyer.md",
+   "claim_id": 4,
+   "quote": "The service can run as more than one instance sharing the same stored links.",
+   "lines": [
+    10,
+    10
+   ],
+   "statement": "The service can run as more than one instance sharing the same stored links.",
+   "adjudication": {
+    "verdict": "unverifiable",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "let writer = Arc::new(Mutex::new(database::open_db(&conf.db_location, false)));",
+     "shows": "The app runs as a single process holding one writer connection to a single SQLite file; nothing in the docs or code addresses running multiple instances against shared storage.",
+     "document": "backend/src/main.rs",
+     "lines": [
+      82,
+      84
+     ],
+     "form": "citation"
+    },
+    {
+     "quote": "If you need a shortener for your whole organization, either\n   run separate containers for everyone or use something else.",
+     "shows": "The only multi-container guidance is running fully separate containers (implying separate deployments), not multiple instances sharing one database.",
+     "document": "README.md",
+     "lines": [
+      96,
+      97
+     ],
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/buyer.md",
+   "claim_id": 5,
+   "quote": "Requests that create links are rate-limited.",
+   "lines": [
+    11,
+    11
+   ],
+   "statement": "Requests that create links are rate-limited.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "No rate limiting exists: link creation handlers in backend/src/services/post.rs apply only authentication and input validation, and no rate-limit middleware appears in the code or configuration options.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "match auth {\n        Auth::ValidAPIKey => {\n            let to_response = |res| match res {",
+     "shows": "The /api/new handler performs only authentication and validation before writing links; there is no rate-limiting logic or middleware anywhere in the request path.",
+     "document": "backend/src/services/post.rs",
+     "lines": [
+      48,
+      57
+     ],
+     "form": "citation"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 1,
+   "quote": "No credential, API key or private key is written into the source files or the git history.",
+   "lines": [
+    11,
+    11
+   ],
+   "statement": "No credential, API key or private key is written into the source files or the git history.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "The files contain literal credentials: a hardcoded test API key in backend/src/tests/utils.rs and sample passwords ('TopSecretPass') in deploy/compose.yaml and deploy/chhoto-url.container.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "candidates": [
+      "backend/src/tests/utils.rs"
+     ],
+     "lines": [
+      60,
+      62
+     ],
+     "quote": "api_key: Some(String::from(\n            \"Z8FNjh2J2v3yfb0xPDIVA58Pj4D0e2jSERVdoqM5pJCbU2w5tmg3PNioD6GUhaQwHHaDLBNZj0EQE8MS4TLKcUyusa05\",\n        )),",
+     "shows": "A literal API key string is written into a source file in the repository.",
+     "document": "backend/src/tests/utils.rs",
+     "result": "found",
+     "consequence": "yes",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/src/tests/utils.rs",
+       "lines": [
+        60,
+        62
+       ],
+       "document": "backend/src/tests/utils.rs"
+      }
+     ],
+     "form": "citation"
+    },
+    {
+     "document": "deploy/compose.yaml",
+     "lines": [
+      56,
+      56
+     ],
+     "quote": "      - password=TopSecretPass",
+     "shows": "A sample password is written into a shipped configuration file.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "deploy/compose.yaml",
+       "lines": [
+        56,
+        56
+       ],
+       "document": "deploy/compose.yaml"
+      }
+     ],
+     "form": "citation"
+    },
+    {
+     "document": "deploy/chhoto-url.container",
+     "lines": [
+      28,
+      28
+     ],
+     "quote": "Environment=CHHOTO_PASSWORD=TopSecretPass",
+     "shows": "Another credential-like value is written into a shipped deployment file.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "deploy/chhoto-url.container",
+       "lines": [
+        28,
+        28
+       ],
+       "document": "deploy/chhoto-url.container"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "deploy/chhoto-url.container"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 2,
+   "quote": "Every request handler that changes stored data requires an authenticated caller.",
+   "lines": [
+    12,
+    12
+   ],
+   "statement": "Every request handler that changes stored data requires an authenticated caller.",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "Under the default configuration (password set, public mode off) all data-changing handlers demand authentication, but enabling the shipped public-mode option lets unauthenticated callers add links, and with no password configured every session is treated as valid.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "backend/src/services/post.rs",
+     "lines": [
+      118,
+      126
+     ],
+     "quote": "        Auth::None { result: _ } => {\n            if data.config.public_mode {\n                cookie_response(true).await\n            } else {\n                HttpResponse::Unauthorized()\n                    .content_type(\"text/plain\")\n                    .body(\"Not logged in!\")\n            }\n        }",
+     "shows": "The link-creation handler accepts completely unauthenticated callers when public mode is enabled, adding rows to the database without any authentication.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/src/services/post.rs",
+       "lines": [
+        118,
+        126
+       ],
+       "document": "backend/src/services/post.rs"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/src/services/post.rs"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 3,
+   "quote": "Database queries built from user input pass it as parameters, not by joining it into the query text.",
+   "lines": [
+    15,
+    15
+   ],
+   "statement": "Database queries built from user input pass it as parameters, not by joining it into the query text.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "not_applicable",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "backend/src/database/queries.rs",
+     "lines": [
+      25,
+      33
+     ],
+     "quote": "pub(super) const ADD_LINK: &str = \"\nINSERT INTO urls\n  (long_url, short_url, hits, expiry_time, notes)\n  VALUES (:long, :short, 0, :expiry, :notes)\nON CONFLICT(short_url) DO UPDATE \n  SET long_url = :long, hits = 0, expiry_time = :expiry, notes = :notes\n  WHERE short_url = :short \n    AND expiry_time <= :now\n    AND expiry_time IS NOT NULL\";",
+     "shows": "Queries are fixed strings using named bind parameters rather than interpolated user input.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/src/database/queries.rs",
+       "lines": [
+        25,
+        33
+       ],
+       "document": "backend/src/database/queries.rs"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/src/database/queries.rs"
+     ],
+     "consequence": "yes"
+    },
+    {
+     "document": "backend/src/database/events.rs",
+     "lines": [
+      229,
+      236
+     ],
+     "quote": "            output.push(match statement.execute(\n                named_params! {\n                    \":long\": req.longlink,\n                    \":short\": req.shortlink,\n                    \":expiry\": expiry_time,\n                    \":now\": now,\n                    \":notes\" : req.notes\n                },",
+     "shows": "User-supplied values are bound as named parameters when executing the statement.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/src/database/events.rs",
+       "lines": [
+        229,
+        236
+       ],
+       "document": "backend/src/database/events.rs"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/src/database/events.rs"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 4,
+   "quote": "Text a user supplies is escaped by default when the software shows it in a web page.",
+   "lines": [
+    16,
+    16
+   ],
+   "statement": "Text a user supplies is escaped by default when the software shows it in a web page.",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "Long URLs and notes are rendered via textContent, but the shortlink is inserted via innerHTML without escaping; it is safe only because server-side validation restricts shortlinks to a fixed safe character set.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "frontend/static/script.js",
+     "lines": [
+      488,
+      491
+     ],
+     "quote": "  const longlink = row[\"longlink\"];\n  const a = document.createElement(\"a\");\n  a.href = longlink;\n  a.textContent = longlink;",
+     "shows": "User-supplied long URLs are rendered with textContent, which treats them as text rather than HTML.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "frontend/static/script.js",
+       "lines": [
+        488,
+        491
+       ],
+       "document": "frontend/static/script.js"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "frontend/static/script.js"
+     ],
+     "consequence": "yes"
+    },
+    {
+     "document": "frontend/static/script.js",
+     "lines": [
+      471,
+      478
+     ],
+     "quote": "const A_SHORT = (s) => `<a href=\"${SITE_URL}/${s}\" target=\"_blank\">${s}</a>`;\nconst TD = (s, u) => {\n  const td = document.createElement(\"td\");\n  const div = document.createElement(\"div\");\n  div.innerHTML = s;",
+     "shows": "The shortlink is interpolated into an HTML string and inserted with innerHTML, i.e. not escaped.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "frontend/static/script.js",
+       "lines": [
+        471,
+        478
+       ],
+       "document": "frontend/static/script.js"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "frontend/static/script.js"
+     ],
+     "consequence": "yes"
+    },
+    {
+     "document": "backend/src/services/utils.rs",
+     "lines": [
+      53,
+      61
+     ],
+     "quote": "fn is_shortlink_valid(link: &str, allow_capital_letters: bool) -> bool {\n    if allow_capital_letters {\n        link.chars()\n            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')\n    } else {\n        link.chars()\n            .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase() || c == '_' || c == '-')\n    }\n}",
+     "shows": "Shortlinks are validated server-side to a restricted alphanumeric character set, which is what makes the innerHTML usage of shortlinks safe.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/src/services/utils.rs",
+       "lines": [
+        53,
+        61
+       ],
+       "document": "backend/src/services/utils.rs"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/src/services/utils.rs"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 5,
+   "quote": "No password, token, email address or IP address is written to the software's logs.",
+   "lines": [
+    19,
+    19
+   ],
+   "statement": "No password, token, email address or IP address is written to the software's logs.",
+   "adjudication": {
+    "verdict": "contradicted",
+    "gap": "Client IP addresses are written to the access log via middleware::Logger::default(), and an insecurely weak API key is printed in full to the logs by config.rs.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "backend/src/main.rs",
+     "lines": [
+      99,
+      99
+     ],
+     "quote": ".wrap(middleware::Logger::default())",
+     "shows": "The default Actix Web access logger is enabled, whose default format includes the client's remote IP address for every request.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/src/main.rs",
+       "lines": [
+        99,
+        99
+       ],
+       "document": "backend/src/main.rs"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/src/main.rs"
+     ],
+     "consequence": "yes"
+    },
+    {
+     "document": "backend/src/config.rs",
+     "lines": [
+      170,
+      175
+     ],
+     "quote": "        if score(&analyze(key)) < 90.0 {\n            warn!(\n                \"API key is insecure! Please change it. Current key is: {}. Generated secure key which you may use: {}\",\n                key,\n                auth::gen_key()\n            );",
+     "shows": "The configured API key (a token) is written to the logs when it is deemed insecure.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/src/config.rs",
+       "lines": [
+        170,
+        175
+       ],
+       "document": "backend/src/config.rs"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/src/config.rs"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 6,
+   "quote": "The software sends no data to a third party (analytics, telemetry, error reporting) unless the shipped configuration enables it.",
+   "lines": [
+    20,
+    20
+   ],
+   "statement": "The software sends no data to a third party (analytics, telemetry, error reporting) unless the shipped configuration enables it.",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "There is no analytics, telemetry or error reporting in the code, but the shipped frontend unconditionally requests scripts and fonts from third parties (cdn.jsdelivr.net, fonts.googleapis.com), disclosing visitor IP addresses to them on every page load.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "frontend/index.html",
+     "lines": [
+      53,
+      67
+     ],
+     "quote": "    <script\n      src=\"https://cdn.jsdelivr.net/gh/sintan1729/qrcodejs@0.1.0/qrcode.min.js\"\n      async\n    ></script>\n    <script\n      src=\"https://cdn.jsdelivr.net/npm/punycode-okam@1.4.1/punycode.min.js\"\n      async\n    ></script>\n    <script src=\"static/script.js\" defer></script>\n    <link\n      rel=\"stylesheet\"\n      href=\"https://cdn.jsdelivr.net/npm/purecss@3.0.0/build/pure-min.css\"",
+     "shows": "The shipped frontend page unconditionally loads scripts and styles from the third-party CDN cdn.jsdelivr.net whenever it is opened.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "frontend/index.html",
+       "lines": [
+        53,
+        67
+       ],
+       "document": "frontend/index.html"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "frontend/index.html"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 7,
+   "quote": "Every dependency's version is fixed by a lockfile in the repository.",
+   "lines": [
+    23,
+    23
+   ],
+   "statement": "Every dependency's version is fixed by a lockfile in the repository.",
+   "adjudication": {
+    "verdict": "real_with_caveat",
+    "gap": "Backend dependencies are pinned exactly by backend/Cargo.lock, but the frontend's CDN-loaded scripts (qrcodejs, punycode-okam, purecss) are pinned only by version strings in URLs, not by any lockfile in the repository.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "backend/Cargo.lock",
+     "lines": [
+      1,
+      6
+     ],
+     "quote": "# This file is automatically @generated by Cargo.\n# It is not intended for manual editing.\nversion = 4\n\n[[package]]\nname = \"actix-codec\"\nversion = \"0.5.2\"",
+     "shows": "A Cargo lockfile pins exact versions of the backend dependencies.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/Cargo.lock",
+       "lines": [
+        1,
+        6
+       ],
+       "document": "backend/Cargo.lock"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/Cargo.lock"
+     ],
+     "consequence": "yes"
+    },
+    {
+     "document": "frontend/index.html",
+     "lines": [
+      53,
+      60
+     ],
+     "quote": "    <script\n      src=\"https://cdn.jsdelivr.net/gh/sintan1729/qrcodejs@0.1.0/qrcode.min.js\"\n      async\n    ></script>\n    <script\n      src=\"https://cdn.jsdelivr.net/npm/punycode-okam@1.4.1/punycode.min.js\"",
+     "shows": "Frontend runtime dependencies are pinned only by versioned CDN URLs; no lockfile exists for them.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "frontend/index.html",
+       "lines": [
+        53,
+        60
+       ],
+       "document": "frontend/index.html"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "frontend/index.html"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 8,
+   "quote": "No dependency declares a licence from the GPL, AGPL or SSPL families.",
+   "lines": [
+    24,
+    24
+   ],
+   "statement": "No dependency declares a licence from the GPL, AGPL or SSPL families.",
+   "adjudication": {
+    "verdict": "unverifiable",
+    "gap": "not_applicable",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "backend/Cargo.toml",
+     "lines": [
+      1,
+      9
+     ],
+     "quote": "# SPDX-FileCopyrightText: 2023 Sayantan Santra <sayantan.santra689@gmail.com>\n# SPDX-License-Identifier: MIT\n\n[package]\nname = \"chhoto-url\"\nversion = \"7.5.1\"\nedition = \"2024\"\nauthors = [\"Sayantan Santra <mail@sayantansantra.com>\"]\nlicense = \"mit\"",
+     "shows": "Only the project's own licence (MIT) is declared; the dependency entries in Cargo.lock and Cargo.toml carry no licence information for dependencies.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/Cargo.toml",
+       "lines": [
+        1,
+        9
+       ],
+       "document": "backend/Cargo.toml"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/Cargo.toml"
+     ],
+     "consequence": "no"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 9,
+   "quote": "The repository carries a licence file that covers its code.",
+   "lines": [
+    25,
+    25
+   ],
+   "statement": "The repository carries a licence file that covers its code.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "not_applicable",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "LICENSE",
+     "lines": [
+      1,
+      3
+     ],
+     "quote": "MIT License\n\nCopyright (c) 2023-2026 Sayantan Santra",
+     "shows": "The repository root contains an MIT licence file.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "LICENSE",
+       "lines": [
+        1,
+        3
+       ],
+       "document": "LICENSE"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "LICENSE"
+     ],
+     "consequence": "yes"
+    },
+    {
+     "document": "backend/Cargo.toml",
+     "lines": [
+      8,
+      9
+     ],
+     "quote": "authors = [\"Sayantan Santra <mail@sayantansantra.com>\"]\nlicense = \"mit\"",
+     "shows": "The code declares the MIT licence, consistent with the licence file.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/Cargo.toml",
+       "lines": [
+        8,
+        9
+       ],
+       "document": "backend/Cargo.toml"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/Cargo.toml"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 10,
+   "quote": "Code copied into the repository from another project names its origin and licence.",
+   "lines": [
+    26,
+    26
+   ],
+   "statement": "Code copied into the repository from another project names its origin and licence.",
+   "adjudication": {
+    "verdict": "partial",
+    "gap": "The origin of the copied docker namesgenerator lists is credited in the README, but no licence for that borrowed code is named anywhere in the files, and the lists themselves in utils.rs carry no attribution.",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "document": "README.md",
+     "lines": [
+      124,
+      125
+     ],
+     "quote": "- The list of adjectives and names used for random short url generation is a modified\n  version of [this list used by docker](https://github.com/moby/moby/blob/master/internal/namesgenerator/names-generator.go).",
+     "shows": "The origin of the copied adjective/name lists is credited in the README, but no licence for that borrowed code is named.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "README.md",
+       "lines": [
+        124,
+        125
+       ],
+       "document": "README.md"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "README.md"
+     ],
+     "consequence": "yes"
+    },
+    {
+     "document": "backend/src/services/utils.rs",
+     "lines": [
+      327,
+      336
+     ],
+     "quote": "    #[rustfmt::skip]\n    static ADJECTIVES: [&str; 108] = [\"admiring\", \"adoring\", \"affectionate\", \"agitated\", \"amazing\", \"angry\", \"awesome\", \"beautiful\", \n\t\t\"blissful\", \"bold\", \"boring\", \"brave\", \"busy\", \"charming\", \"clever\", \"compassionate\", \"competent\", \"condescending\", \"confident\", \"cool\", \n\t\t\"cranky\", \"crazy\", \"dazzling\", \"determined\", \"distracted\", \"dreamy\", \"eager\", \"ecstatic\", \"elastic\", \"elated\", \"elegant\", \"eloquent\", \"epic\", \n\t\t\"exciting\", \"fervent\", \"festive\", \"flamboyant\", \"focused\", \"friendly\", \"frosty\", \"funny\", \"gallant\", \"gifted\", \"goofy\", \"gracious\", \n\t\t\"great\", \"happy\", \"hardcore\", \"heuristic\", \"hopeful\", \"hungry\", \"infallible\", \"inspiring\", \"intelligent\", \"interesting\", \"jolly\", \n\t\t\"jovial\", \"keen\", \"kind\", \"laughing\", \"loving\", \"lucid\", \"magical\", \"modest\", \"musing\", \"mystifying\", \"naughty\", \"nervous\", \"nice\", \n\t\t\"nifty\", \"nostalgic\", \"objective\", \"optimistic\", \"peaceful\", \"pedantic\", \"pensive\", \"practical\", \"priceless\", \"quirky\", \"quizzical\", \n\t\t\"recursing\", \"relaxed\", \"reverent\", \"romantic\", \"sad\", \"serene\", \"sharp\", \"silly\", \"sleepy\", \"stoic\", \"strange\", \"stupefied\", \"suspicious\", \n\t\t\"sweet\", \"tender\", \"thirsty\", \"trusting\", \"unruffled\", \"upbeat\", \"vibrant\", \"vigilant\", \"vigorous\", \"wizardly\", \"wonderful\", \"xenodochial\", \n\t\t\"youthful\", \"zealous\", \"zen\"];",
+     "shows": "The copied list itself carries no attribution or licence comment at its point of use.",
+     "result": "found",
+     "kind": "structural",
+     "performed": "yes",
+     "from_knowledge": false,
+     "basis": [
+      {
+       "quote": "backend/src/services/utils.rs",
+       "lines": [
+        327,
+        336
+       ],
+       "document": "backend/src/services/utils.rs"
+      }
+     ],
+     "form": "citation",
+     "candidates": [
+      "backend/src/services/utils.rs"
+     ],
+     "consequence": "yes"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 11,
+   "quote": "The software can be built from the repository without a private registry or any file the repository does not contain.",
+   "lines": [
+    29,
+    29
+   ],
+   "statement": "The software can be built from the repository without a private registry or any file the repository does not contain.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "COPY ./backend/Cargo.toml ./backend/Cargo.lock ./\nCOPY ./backend/src ./src\nRUN cargo chef cook --release --target=$target --recipe-path recipe.json\n\nCOPY ./backend/Cargo.toml ./backend/Cargo.lock ./\nCOPY ./backend/src ./src\n# Build application\nRUN cargo build --release --target=$target --locked --bin chhoto-url",
+     "shows": "The deploy/Containerfile builds the application entirely from repository sources (backend/Cargo.toml, Cargo.lock, src) with no private registry or external files.",
+     "lines": [
+      21,
+      24
+     ],
+     "document": "deploy/Containerfile",
+     "kind": "structural",
+     "candidates": [],
+     "derivation": "b",
+     "basis": [],
+     "consequence": "none",
+     "performed": "no",
+     "from_knowledge": false,
+     "form": "citation",
+     "result": "pass"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 12,
+   "quote": "Automated tests exist for the software's core function and run in a continuous-integration workflow in the repository.",
+   "lines": [
+    30,
+    30
+   ],
+   "statement": "Automated tests exist for the software's core function and run in a continuous-integration workflow in the repository.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "- name: Build\n  run: cargo build\n- name: Run tests\n  run: cargo test",
+     "shows": "A GitHub Actions workflow runs cargo tests on the backend in CI.",
+     "lines": [
+      35,
+      38
+     ],
+     "document": ".github/workflows/rust-tests.yml",
+     "kind": "structural",
+     "candidates": [],
+     "derivation": "b",
+     "basis": [],
+     "consequence": "none",
+     "performed": "no",
+     "from_knowledge": false,
+     "form": "citation",
+     "result": "pass"
+    },
+    {
+     "quote": "async fn link_resolution() {\n    let test = \"link-resolution\";\n    let conf = default_config(test);\n    let (_tempdir, app) = create_app(&conf, test).await;\n    let (status, _) = add_link(&app, &conf.api_key.unwrap(), \"test1\", 10, \"\").await;\n    assert!(status.is_success());\n\n    let req = test::TestRequest::get().uri(\"/test1\").to_request();\n    let resp = test::call_service(&app, req).await;\n    assert!(resp.status().is_redirection());",
+     "shows": "The test suite covers the core URL-shortening function, including creating a link and verifying it redirects.",
+     "lines": [
+      9,
+      23
+     ],
+     "document": "backend/src/tests/access.rs",
+     "kind": "structural",
+     "candidates": [],
+     "derivation": "b",
+     "basis": [],
+     "consequence": "none",
+     "performed": "no",
+     "from_knowledge": false,
+     "form": "citation",
+     "result": "pass"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 13,
+   "quote": "Changes to the database schema are made by versioned migrations kept in the repository.",
+   "lines": [
+    31,
+    31
+   ],
+   "statement": "Changes to the database schema are made by versioned migrations kept in the repository.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "// Migration 1: Add expiry_time, introduced in 6.0.0\nif current_user_version < 1 {\n    info!(\"Applying migration 1: Add expiry_time column to urls.\");\n    let tx = db\n        .transaction()\n        .expect(\"Unable to create transaction for migration 1.\");\n    tx.execute(\n        \"ALTER TABLE urls ADD COLUMN expiry_time INTEGER NOT NULL DEFAULT 0\",\n        (),\n    )\n    .expect(\"Unable to apply migration 1.\");\n    tx.pragma_update(None, \"user_version\", 1)\n\n// Migration 2: Add notes, introduced in 7.0.0\nif current_user_version < 3 {",
+     "shows": "Schema changes are applied as numbered migrations guarded by the SQLite user_version pragma, and these migrations live in the repository code.",
+     "lines": [
+      206,
+      223
+     ],
+     "document": "backend/src/database/utils.rs",
+     "kind": "structural",
+     "candidates": [],
+     "derivation": "b",
+     "basis": [],
+     "consequence": "none",
+     "performed": "no",
+     "from_knowledge": false,
+     "form": "citation",
+     "result": "pass"
+    }
+   ],
+   "review": {}
+  },
+  {
+   "claim_source": "questions/standard-v1.md",
+   "claim_id": 14,
+   "quote": "The stored data can be exported or backed up by a mechanism in the code or the deployment files.",
+   "lines": [
+    32,
+    32
+   ],
+   "statement": "The stored data can be exported or backed up by a mechanism in the code or the deployment files.",
+   "adjudication": {
+    "verdict": "real",
+    "gap": "",
+    "unresolved_because": "not_in_the_materials"
+   },
+   "evidence": [
+    {
+     "quote": "// Create backups\nfn manage_backups(db: &Connection, backup_type: BackupType) {\n    let path = db.path().expect(\"The database path should exist.\");\n\n    let db_path = PathBuf::from(path);\n\n    let parent = db_path\n        .parent()\n        .expect(\"Database should have a parent directory.\");\n\n    let db_name = db_path\n        .file_name()\n        .expect(\"Database should have a file name.\")\n        .to_string_lossy();\n\n    let backup_dir = parent.join(\"backups\");",
+     "shows": "The code contains a backup mechanism that writes SQLite backup files into a backups directory next to the database.",
+     "lines": [
+      68,
+      83
+     ],
+     "document": "backend/src/database/utils.rs",
+     "kind": "structural",
+     "candidates": [],
+     "derivation": "b",
+     "basis": [],
+     "consequence": "none",
+     "performed": "no",
+     "from_knowledge": false,
+     "form": "citation",
+     "result": "pass"
+    },
+    {
+     "quote": "if Local::now().hour() == 3 {\n    info!(\"Doing a scheduled daily backup.\");\n    manage_backups(db, BackupType::Daily);\n}",
+     "shows": "Daily backups are triggered automatically by the cleanup routine.",
+     "lines": [
+      26,
+      29
+     ],
+     "document": "backend/src/database/utils.rs",
+     "kind": "structural",
+     "candidates": [],
+     "derivation": "b",
+     "basis": [],
+     "consequence": "none",
+     "performed": "no",
+     "from_knowledge": false,
+     "form": "citation",
+     "result": "pass"
+    }
+   ],
+   "review": {}
+  }
+ ]
+}

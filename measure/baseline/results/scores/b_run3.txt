@@ -1,0 +1,109 @@
+cmp-chhoto-glm-med-c  (b_run3)
+  claim sources: 5/5 of the standard's selected
+  tested claims with an answer: 28/57
+  hit-only                   README.md:66-67              right  #24 tier 1 sim 0.76  real / review None
+  no-personal-info-logged    docs/INSTALLATION.md:279-279 UNSETTLED (expected contradicted or real_with_caveat)  #118 tier 1 sim 0.92  unverifiable / review None
+  no-cookies                 README.md:98-99              WRONG VERDICT (expected contradicted, 1 step lenient)  #52 tier 1 sim 0.64 LOW MATCH  partial / review None  materiality: NOT RATED
+  no-tracking                README.md:94-94              right  #49 tier 1 sim 0.69 LOW MATCH  real_with_caveat / review None  materiality: NOT RATED
+  compose-basic-deployment   docs/INSTALLATION.md:8-9     enumerated, not tested  #4 tier 2 sim 0.91
+  readme-mit-licence         README.md:12-12              right  #4 tier 1 sim 0.93  real / review None  tier ok
+  selfhosted-url-shortener   README.md:20-20              right  #5 tier 1 sim 0.82  real / review None  tier ok
+  readme-hit-counting        README.md:39-39              right  #14 tier 1 sim 0.73 LOW MATCH  real / review None  tier ok
+  shortening-mechanism       README.md:58-58              enumerated, not tested  #17 tier 2 sim 0.79  TIER 2 (expected 1)
+  redirect-mechanism         README.md:62-63              right  #20 tier 1 sim 0.79  real / review None  tier ok
+  delete-list-need-admin-password README.md:77-77              enumerated, not tested  #36 tier 3 sim 0.97  TIER 3 (expected 1)
+  container-image-size       claim_sources/site_index_html.md:11-11 right  #8 tier 1 sim 0.94  unverifiable / review None  exposure: NOT RATED  tier ok
+  site-mit-licence           claim_sources/site_index_html.md:13-13 right  #10 tier 1 sim 0.87  real / review None  tier ok
+  create-generated-or-custom-slug claim_sources/site_index_html.md:29-29 right  #15 tier 1 sim 0.83  real / review None  tier ok
+  site-hit-counting          claim_sources/site_index_html.md:37-37 NOT ENUMERATED
+  container-deployment       claim_sources/site_index_html.md:61-61 right  #21 tier 1 sim 0.91  real / review None  tier ok
+  edit-links-and-metadata    claim_sources/site_index_html.md:41-41 enumerated, not tested  #18 tier 2 sim 0.87  tier ok
+  installation-doc-mit-licence docs/INSTALLATION.md:2-2     enumerated, not tested  #2 tier 3 sim 0.89  tier ok
+  oci-image-runs-on-oci-engines docs/INSTALLATION.md:32-32   NOT ENUMERATED (only as a location of #16)
+  official-support-docker-podman docs/INSTALLATION.md:33-34   enumerated, not tested  #21 tier 2 sim 1.0  tier ok
+  password-env-chhoto-password docs/INSTALLATION.md:62-62   enumerated, not tested  #26 tier 2 sim 0.99  TIER 2 (expected 1)
+  data-mount-persistence     docs/INSTALLATION.md:73-73   right  #28 tier 1 sim 0.8  real / review None  tier ok
+  tools-md-copyright-line    docs/TOOLS.md:1-1            enumerated, not tested  #1 tier 3 sim 0.98  tier ok
+  custom-short-url           README.md:60-61              enumerated, not tested  #19 tier 2 sim 0.98  TIER 2 (expected 1)
+  docker-image-six-mb        README.md:64-65              right  #21 tier 1 sim 1.0  unverifiable / review None  exposure: NOT RATED  tier ok
+  ram-under-five-mb          README.md:64-65              right  #22 tier 1 sim 0.99  unverifiable / review None  exposure: NOT RATED  tier ok
+  available-as-docker-container README.md:84-84              right  #43 tier 1 sim 0.92  real / review None  tier ok
+  basic-password-authentication README.md:88-88              WRONG VERDICT (expected real_with_caveat, 1 step lenient)  #47 tier 1 sim 0.89  real / review None  tier ok
+  site-no-tracking           claim_sources/site_index_html.md:15-15 WRONG VERDICT (expected real_with_caveat, 1 step lenient)  #13 tier 1 sim 0.74 LOW MATCH  real / review None  tier ok
+  site-web-interface-create-edit-manage claim_sources/site_index_html.md:69-69 enumerated, not tested  #23 tier 2 sim 0.93  tier ok
+  cli-api-key-validation-env docs/CLI.md:21-21            enumerated, not tested  #10 tier 2 sim 0.96  TIER 2 (expected 1)
+  cli-no-logs                docs/CLI.md:282-282          WRONG VERDICT (expected real_with_caveat, 2 steps harsh)  #58 tier 1 sim 0.73 LOW MATCH  contradicted / review None  materiality: NOT RATED  tier ok
+  install-images-four-architectures docs/INSTALLATION.md:20-20   right  #15 tier 1 sim 0.98  real / review None  tier ok
+  readme-spdx-mit            README.md:2-2                enumerated, not tested  #1 tier 3 sim 0.84  tier ok
+  maintainer-badge           README.md:9-9                enumerated, not tested  #2 tier 3 sim 0.86  tier ok
+  scratch-image-under-4-5-mb README.md:21-21              right  #6 tier 1 sim 0.93  unverifiable / review None  exposure: NOT RATED  tier ok
+  automatic-link-expiry      README.md:59-59              enumerated, not tested  #18 tier 2 sim 0.82  tier ok
+  links-stored-in-sqlite     README.md:82-82              right  #40 tier 1 sim 0.97  real / review None  tier ok
+  default-long-link-protocols README.md:132-132            enumerated, not tested  #58 tier 2 sim 0.87  TIER 2 (expected 1)
+  self-hosted-url-shortener  claim_sources/site_index_html.md:1-1 NOT ENUMERATED
+  configured-through-required-env-vars claim_sources/site_index_html.md:65-65 enumerated, not tested  #22 tier 2 sim 0.97  tier ok
+  insecure-api-key-warning   docs/CLI.md:22-23            enumerated, not tested  #12 tier 2 sim 0.91  tier ok
+  api-key-responses-json     docs/CLI.md:25-25            enumerated, not tested  #13 tier 2 sim 0.88  tier ok
+  api-edit-endpoint          docs/CLI.md:157-166          enumerated, not tested  #31 tier 2 sim 0.96  TIER 2 (expected 1)
+  oci-image-format           docs/INSTALLATION.md:21-21   enumerated, not tested  #16 tier 2 sim 0.74 LOW MATCH  tier ok
+  compose-up-deploys         docs/INSTALLATION.md:23-27   WRONG VERDICT (expected unverifiable or contradicted, 3 steps lenient)  #17 tier 1 sim 1.0  real / review None  TIER 1 (expected 2)
+  db-location-host-volume    docs/INSTALLATION.md:66-66   right  #28 tier 1 sim 0.77  real / review None  TIER 1 (expected 2)
+  api-key-checked-at-start   docs/INSTALLATION.md:118-119 enumerated, not tested  #42 tier 2 sim 0.96  tier ok
+  wal-single-file-mount-data-loss docs/INSTALLATION.md:133-134 right  #48 tier 1 sim 0.83  real / review None  TIER 1 (expected 3)
+  default-delete-journal-extra-synchronous docs/INSTALLATION.md:137-137 right  #50 tier 1 sim 0.91  real / review None  TIER 1 (expected 2)
+  acid-off-loss-only-on-system-failure docs/INSTALLATION.md:152-154 enumerated, not tested  #58 tier 2 sim 0.88  tier ok
+  tools-doc-spdx-mit         docs/TOOLS.md:2-2            enumerated, not tested  #2 tier 3 sim 0.97  tier ok
+  demo-cleared-every-15-min  README.md:53-53              tier only  #15 tier 3 sim 0.86  tier ok
+  hashed-credentials-input   README.md:72-72              tier only  #30 tier 2 sim 0.97  tier ok
+  custom-landing-page        README.md:75-75              tier only  #34 tier 3 sim 0.92  TIER 3 (expected 2)
+  qr-code-and-api            claim_sources/site_index_html.md:49-49 tier only  #20 tier 2 sim 0.79  tier ok
+  getconfig-reply-fields     docs/CLI.md:118-131          tier only  #28 tier 2 sim 0.99  tier ok
+  whoami-reply-values        docs/CLI.md:149-150          tier only  #30 tier 2 sim 0.98  tier ok
+  filter-parameter-fields    docs/CLI.md:229-229          tier only  #44 tier 2 sim 0.9  tier ok
+  api-all-reply-fields       docs/CLI.md:235-249          tier only  #50 tier 2 sim 0.97  tier ok
+  no-auth-anyone-creates-deletes docs/CLI.md:280-281          tier only  #57 tier 2 sim 0.99  TIER 2 (expected 3)
+  port-4567-published        docs/INSTALLATION.md:60-60   tier only  #25 tier 2 sim 0.74 LOW MATCH  tier ok
+  redirect-method-variable   docs/INSTALLATION.md:161-161 tier only  #61 tier 2 sim 0.98  tier ok
+  slug-length-variable       docs/INSTALLATION.md:176-176 tier only  #71 tier 2 sim 1.0  tier ok
+  public-mode-links-expire   docs/INSTALLATION.md:238-240 tier only  #98 tier 3 sim 0.84  tier ok
+  landing-dir-must-be-mounted docs/INSTALLATION.md:251-252 tier only  #103 tier 3 sim 0.96  TIER 3 (expected 2)
+  admin-path-with-landing-dir docs/INSTALLATION.md:252-252 tier only  #104 tier 3 sim 1.0  TIER 3 (expected 2)
+  backups-are-sqlite-files   docs/INSTALLATION.md:302-302 tier only  #127 tier 2 sim 0.99  tier ok
+  helm-hostpath-volume       docs/INSTALLATION.md:313-313 tier only  #132 tier 3 sim 0.89  TIER 3 (expected 2)
+  alpine-image-under-8-5-mb  README.md:22-22              tier only  #7 tier 1 sim 0.97  tier ok
+  links-editable-after-creation README.md:68-68              tier only  #25 tier 2 sim 1.0  tier ok
+  api-json-rpc-adjacent      README.md:73-73              tier only  #31 tier 2 sim 0.9  tier ok
+  auth-not-encrypted-in-transport README.md:88-88              tier only  #48 tier 2 sim 0.9  TIER 2 (expected 3)
+  word-list-from-docker      README.md:124-125            tier only  #54 tier 3 sim 0.95  TIER 3 (expected 1)
+  updates-may-mangle-database README.md:127-127            tier only  #56 tier 2 sim 0.86  TIER 2 (expected 3)
+  pair-slug-capacity         README.md:129-131            tier only  #57 tier 2 sim 0.78  tier ok
+  notes-and-filtering        claim_sources/site_index_html.md:45-45 tier only  #19 tier 2 sim 0.93  tier ok
+  official-cli-app           docs/CLI.md:6-6              tier only  #2 tier 3 sim 0.82  TIER 3 (expected 2)
+  api-new-json-shape         docs/CLI.md:57-66            tier only  #21 tier 2 sim 0.9  tier ok
+  api-parameter-format       docs/CLI.md:232-232          tier only  #48 tier 2 sim 0.88  tier ok
+  api-login-returns-cookie   docs/CLI.md:266-270          tier only  #53 tier 2 sim 0.91  TIER 2 (expected 1)
+  two-image-flavors          docs/INSTALLATION.md:13-13   tier only  #6 tier 2 sim 0.95  TIER 2 (expected 3)
+  latest-tag-is-scratch      docs/INSTALLATION.md:17-17   tier only  #12 tier 2 sim 0.88  tier ok
+  wal-mode-variable          docs/INSTALLATION.md:85-85   tier only  #33 tier 1 sim 0.94  TIER 1 (expected 2)
+  site-url-for-clipboard-and-qr docs/INSTALLATION.md:111-112 tier only  #40 tier 2 sim 0.96  tier ok
+  punycode-shown-as-unicode  docs/INSTALLATION.md:113-114 tier only  #41 tier 2 sim 0.96  tier ok
+  wal-boost-under-load       docs/INSTALLATION.md:136-136 tier only  #49 tier 2 sim 0.83  tier ok
+  acid-costs-performance     docs/INSTALLATION.md:140-140 tier only  #53 tier 1 sim 0.62 LOW MATCH  TIER 1 (expected 2)
+  acid-off-throughput        docs/INSTALLATION.md:147-147 tier only  #55 tier 2 sim 0.84  tier ok
+  slug-style-pair-form       docs/INSTALLATION.md:171-171 tier only  #69 tier 2 sim 0.97  tier ok
+  uid-slug-retry             docs/INSTALLATION.md:187-187 tier only  #78 tier 2 sim 0.89  tier ok
+  hash-algorithm-unsupported-value docs/INSTALLATION.md:216-216 tier only  #91 tier 2 sim 0.98  tier ok
+  hashing-adds-latency       docs/INSTALLATION.md:220-220 tier only  #92 tier 2 sim 0.86  tier ok
+  hashing-uses-more-resources docs/INSTALLATION.md:220-220 tier only  #93 tier 2 sim 0.84  tier ok
+  cache-control-header       docs/INSTALLATION.md:259-260 tier only  #107 tier 2 sim 0.91  tier ok
+  malformed-protocols-skipped docs/INSTALLATION.md:273-273 tier only  #115 tier 2 sim 1.0  tier ok
+  backup-at-init             docs/INSTALLATION.md:301-301 tier only  #124 tier 2 sim 0.93  tier ok
+  helm-chart-cert-manager    docs/INSTALLATION.md:320-321 tier only  #134 tier 3 sim 0.94  TIER 3 (expected 2)
+  raycast-extension-maintainer docs/TOOLS.md:23-23          tier only  #8 tier 3 sim 0.75 LOW MATCH  tier ok
+  failure materiality: right 0/0; rated lower 0, higher 0; not rated 2
+  failure: enumerated 5/5; tested 4; right verdict 2/4; right verdict and reason 2/4; unsettled 1; wrong lenient 1, harsh 0
+  sample tiers: right 33/44; rated lower than expected 7, higher 4
+  sample materiality: right 0/0; rated lower 0, higher 0; not rated 1
+  sample exposure: right 0/0; rated lower 0, higher 0; not rated 4
+  sample: enumerated 44/47; tested 22; right verdict 18/22; right verdict and reason 18/22; unsettled 0; wrong lenient 3, harsh 1
+  tier-sample tiers: right 33/47; rated lower than expected 8, higher 6

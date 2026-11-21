@@ -1,0 +1,722 @@
+[
+ {
+  "claim_id": 4,
+  "document": "LICENSE",
+  "lines": [
+   1,
+   3
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 5,
+  "document": "README.md",
+  "lines": [
+   20,
+   21
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 5,
+  "document": "backend/src/services/get.rs",
+  "lines": [
+   125,
+   131
+  ],
+  "status": "joined"
+ },
+ {
+  "claim_id": 6,
+  "document": "deploy/Containerfile.scratch",
+  "lines": [
+   4,
+   5
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 7,
+  "document": "deploy/Containerfile.alpine",
+  "lines": [
+   4,
+   5
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 8,
+  "document": "README.md",
+  "lines": [
+   22,
+   22
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 14,
+  "document": "backend/src/database/queries.rs",
+  "lines": [
+   20,
+   23
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 20,
+  "document": "backend/src/services/get.rs",
+  "lines": [
+   133,
+   138
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 21,
+  "document": "README.md",
+  "lines": [
+   64,
+   65
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 22,
+  "document": "README.md",
+  "lines": [
+   64,
+   65
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 24,
+  "document": "backend/src/background.rs",
+  "lines": [
+   23,
+   28
+  ],
+  "status": "missing"
+ },
+ {
+  "claim_id": 24,
+  "document": "backend/src/main.rs",
+  "lines": [
+   98,
+   99
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 40,
+  "document": "backend/Cargo.toml",
+  "lines": [
+   42,
+   42
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 41,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   318
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 41,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   296,
+   305
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 43,
+  "document": "deploy/compose.yaml",
+  "lines": [
+   4,
+   6
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 47,
+  "document": "backend/src/services/post.rs",
+  "lines": [
+   176,
+   181
+  ],
+  "status": "elsewhere"
+ },
+ {
+  "claim_id": 49,
+  "document": "README.md",
+  "lines": [
+   94,
+   97
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 49,
+  "document": "backend/src/services/utils.rs",
+  "lines": [
+   97,
+   103
+  ],
+  "status": "elsewhere"
+ },
+ {
+  "claim_id": 50,
+  "document": "backend/src/main.rs",
+  "lines": [
+   97,
+   100
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 50,
+  "document": "backend/src/background.rs",
+  "lines": [
+   12,
+   16
+  ],
+  "status": "elsewhere"
+ },
+ {
+  "claim_id": 52,
+  "document": "backend/src/main.rs",
+  "lines": [
+   104,
+   112
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 55,
+  "document": "README.md",
+  "lines": [
+   126,
+   126
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 55,
+  "document": "backend/src/config.rs",
+  "lines": [
+   307,
+   313
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 58,
+  "document": null,
+  "lines": [
+   1,
+   1
+  ],
+  "status": "no such document (document None is not a name)"
+ },
+ {
+  "claim_id": 58,
+  "document": null,
+  "lines": [
+   1,
+   1
+  ],
+  "status": "no such document (document None is not a name)"
+ },
+ {
+  "claim_id": 15,
+  "document": "",
+  "lines": [
+   128,
+   232
+  ],
+  "status": "no such document (document '' is not a name)"
+ },
+ {
+  "claim_id": 15,
+  "document": "",
+  "lines": [
+   19,
+   20
+  ],
+  "status": "no such document (document '' is not a name)"
+ },
+ {
+  "claim_id": 17,
+  "document": "deploy/compose.yaml",
+  "lines": [
+   5,
+   11
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 17,
+  "document": "deploy/compose.yaml",
+  "lines": [
+   116,
+   117
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 18,
+  "document": "backend/src/config.rs",
+  "lines": [
+   55,
+   61
+  ],
+  "status": "elsewhere"
+ },
+ {
+  "claim_id": 18,
+  "document": "backend/src/config.rs",
+  "lines": [
+   307,
+   308
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 27,
+  "document": "backend/src/config.rs",
+  "lines": [
+   64,
+   64
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 27,
+  "document": "backend/src/config.rs",
+  "lines": [
+   55,
+   61
+  ],
+  "status": "elsewhere"
+ },
+ {
+  "claim_id": 27,
+  "document": "backend/Cargo.toml",
+  "lines": [
+   42,
+   42
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 28,
+  "document": "backend/src/config.rs",
+  "lines": [
+   93,
+   95
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 28,
+  "document": "deploy/compose.yaml",
+  "lines": [
+   106,
+   107
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 33,
+  "document": "backend/src/config.rs",
+  "lines": [
+   307,
+   313
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 46,
+  "document": "backend/src/config.rs",
+  "lines": [
+   307,
+   308
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 46,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   296,
+   303
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 48,
+  "document": "backend/src/config.rs",
+  "lines": [
+   307,
+   308
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 50,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   296,
+   301
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 50,
+  "document": "backend/src/config.rs",
+  "lines": [
+   312,
+   312
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 51,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   296,
+   301
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 51,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   315
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 52,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   296,
+   301
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 53,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   318
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 53,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   298,
+   300
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 54,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   315
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 54,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   299,
+   300
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 57,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   298,
+   300
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 57,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   315
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 118,
+  "document": "backend/src/main.rs",
+  "lines": [
+   98,
+   99
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 2,
+  "document": "backend/src/main.rs",
+  "lines": [
+   99,
+   104
+  ],
+  "status": "elsewhere"
+ },
+ {
+  "claim_id": 3,
+  "document": "README.md",
+  "lines": [
+   96,
+   97
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 4,
+  "document": "backend/src/main.rs",
+  "lines": [
+   83,
+   89
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 5,
+  "document": "backend/src/services/post.rs",
+  "lines": [
+   29,
+   47
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 1,
+  "document": "backend/src/tests/utils.rs",
+  "lines": [
+   58,
+   62
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 2,
+  "document": "backend/src/services/post.rs",
+  "lines": [
+   118,
+   122
+  ],
+  "status": "elsewhere"
+ },
+ {
+  "claim_id": 2,
+  "document": "backend/src/config.rs",
+  "lines": [
+   181,
+   182
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 3,
+  "document": "backend/src/database/queries.rs",
+  "lines": [
+   25,
+   33
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 3,
+  "document": "backend/src/database/events.rs",
+  "lines": [
+   221,
+   221
+  ],
+  "status": "missing"
+ },
+ {
+  "claim_id": 3,
+  "document": "backend/src/database/events.rs",
+  "lines": [
+   229,
+   236
+  ],
+  "status": "missing"
+ },
+ {
+  "claim_id": 4,
+  "document": "frontend/static/script.js",
+  "lines": [
+   471,
+   477
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 4,
+  "document": "frontend/static/script.js",
+  "lines": [
+   490,
+   491
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 5,
+  "document": "backend/src/config.rs",
+  "lines": [
+   170,
+   175
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 5,
+  "document": "backend/src/main.rs",
+  "lines": [
+   99,
+   99
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 6,
+  "document": "frontend/index.html",
+  "lines": [
+   53,
+   60
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 6,
+  "document": "frontend/index.html",
+  "lines": [
+   50,
+   52
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 7,
+  "document": "backend/Cargo.lock",
+  "lines": [
+   1,
+   3
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 7,
+  "document": "frontend/index.html",
+  "lines": [
+   53,
+   56
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 8,
+  "document": "backend/Cargo.lock",
+  "lines": [
+   0,
+   0
+  ],
+  "status": "lines out of range"
+ },
+ {
+  "claim_id": 9,
+  "document": "LICENSE",
+  "lines": [
+   1,
+   3
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 9,
+  "document": "backend/Cargo.toml",
+  "lines": [
+   9,
+   9
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 10,
+  "document": "README.md",
+  "lines": [
+   124,
+   125
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 10,
+  "document": "frontend/static/script.js",
+  "lines": [
+   18,
+   18
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 11,
+  "document": "backend/Cargo.lock",
+  "lines": [
+   8,
+   8
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 12,
+  "document": ".github/workflows/rust-tests.yml",
+  "lines": [
+   4,
+   38
+  ],
+  "status": "missing"
+ },
+ {
+  "claim_id": 13,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   206,
+   260
+  ],
+  "status": "missing"
+ },
+ {
+  "claim_id": 14,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   69,
+   133
+  ],
+  "status": "missing"
+ }
+]

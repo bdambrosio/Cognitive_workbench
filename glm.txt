@@ -1,0 +1,261 @@
+play context initialized, creating characters... 
+----- lost.py loaded----- 
+Samantha: Hi, I'm Samantha. One minute I'm—somewhere, anyone?—and the next I'm standing in a sun-dappled forest with a stranger in a red shirt and no memory of how I got here. There's a mystery in these trees, I can feel it, like the hush before a storm. I want answers. Maybe I want a home. Just... don't stand too close, okay?
+
+
+ 
+Joe: Um, hi. I'm Joe. I woke up in a forest this morning with no idea how I got here—no memory, nothing. Just trees, and this stranger standing nearby. She seems... okay? I guess we're stuck together. I want answers. Also, water. Definitely water.
+
+
+ 
+Prologue: Two wary strangers wake in an unmapped forest where mystery and survival pull in opposite directions: can they learn to trust each other enough to uncover how they got here and find a way out—or will fear of the unknown, and of each other, keep them apart in a place that punishes the unprepared? Trust is the price of answers; answers are the price of escape; and neither can survive, let alone solve anything, alone.
+ 
+----- lost.py character narratives created ----- 
+
+----- ACT 1 ----- Strangers at the Mushrooms 
+ -----scene----- Two by the Mushrooms
+    Setting: the mushrooms, 2024-06-15 07:00 (morning) 
+    Samantha and Joe wake among the mushrooms with no memory of how they came there, strangers to each other and to this country. Both are thirsty, and neither knows the other's name. 
+Samantha: 'Whoa—stop right there. You want to talk, fine, but you go first: who are you, and how did either of us end up here?' 
+Joe: 'Joe. That's—yeah, that's all I've got. I woke up here maybe ten minutes ago and the last two hours are just... gone. Blank. You too, right? That's why you're staring at me like that.' 
+Samantha: 'Blank for you too, huh. Great. Okay, Joe—so what, we just both wandered in here sleepwalking? That's your honest guess, or is there something you're not saying?' 
+Joe: 'That's my honest guess, and I hate it—sleepwalking doesn't happen in pairs. I've got nothing I'm hiding. But hey, there's a spring southwest of here, maybe a few minutes' walk. I'm parched. Come with me?' 
+Samantha: 'How do you even know about that spring, Joe? You've been awake ten minutes, same as me. I'll walk that way, sure—but you stay a few paces ahead where I can see you. Deal?' 
+Joe: walks to the spring with Samantha (20 min) 
+Samantha: crouches a few paces from Joe, cups water in her hands and drinks, keeping her eyes on him between sips. She drinks until her thirst is gone, water dripping from her wet hands as she straightens slightly, her eyes never leaving Joe. 
+Joe: 'Deal—I stayed ahead the whole way, see? Now it's your turn: I gave you my name, so what's yours? And what's the last thing you actually remember?' 
+Samantha: 'Samantha. And the last thing I remember is—nothing useful, just my kitchen, then trees. That's it. So now that we're even, tell me: before the blank, did you come up here with anyone?' 
+Joe: 'Not that I know of. Kitchen, then trees—that's my whole story too, minus the kitchen. Which is weird, right? Same blank, both of us. Makes me think whatever did this hit us together.' 
+Samantha: 'Hit us together—maybe. Or maybe someone walked us both out here and we're not meant to know it. There's a trail over there and an apple tree; I'm hungry, and I'm not making plans on an empty stomach.' 
+Joe: walks to the apple tree with Samantha (25 min) 
+Joe: 'I'm starving too—apples are right here. Grab one and eat, then we plan. Deal?' 
+Samantha: 'Deal, but I'm picking my own—you take that tree, I'll take this one. And while we eat, tell me something real, Joe. Where were you before the kitchen? Anyone who'd come looking for you?' 
+Samantha: eats mushrooms from the mushrooms. Soon after, cramps and nausea hit hard. 
+Joe: 'Honestly? Probably my landlord, if rent's due. No family nearby, nobody who'd—huh, that's kind of sad to say out loud. Your turn once I've picked you an apple: anyone looking for you?' 
+Samantha: 'Not that I can find—can't miss someone you can't remember, right? And hold on, something's off with me, my stomach's cramping bad. Those mushrooms I ate, Joe—did you eat any of those?' 
+Joe: 'No—I didn't touch them, I was heading for the apples. Can you walk? We should get you somewhere to sit, and don't eat anything else till we know what's safe.' 
+Samantha: 'Yeah, I can walk—just don't make it fast. Get me to that fallen branch over there and I'll sit, and you're right, no more mystery snacks, ever.' 
+Samantha: leaves with Joe. 
+ ---- Neither walks away alone; Samantha leaves with Joe together.; Samantha drinks at the spring and her thirst is gone.; Samantha is sickened and bruised by mushrooms she ate.; Joe admits nobody would come looking for him.; Samantha admits she cannot remember anyone to miss.; Joe stays thirsty and hungry after the meal.
+ 
+ -----scene----- The Walk to Water
+    Setting: the spring, 2024-06-15 08:28 (morning) 
+    Samantha, her thirst already slaked but her stomach cramping from the mushrooms, keeps Joe company on the fifteen-minute walk to the spring, where he badly needs to drink; they trade small truths along the way. 
+    Joe and Samantha walk to the spring (25 min). 
+Joe: 'Hey—slow down. How's your stomach? Still cramping, or is it settling?' 
+Samantha: 'Cramping, but I'll live—don't hover. Just let me sit a minute and we keep moving.' 
+Samantha: lowers herself onto the mossy bank beside the spring, one hand pressed to her stomach, breathing slow through the cramps while Joe waits nearby. She sits resting on the bank, her breathing easing as the cramps dull. Nothing else changes. 
+Samantha: stays seated on the bank, letting the minute of rest pass, then pushes herself up to stand. She is on her feet again beside the spring, steady after the rest. 
+Samantha: 'Okay, walking helps cramps anyway. Truth for truth while we go: what's the one thing you'd want back from your old life?' 
+Samantha: leaves with Joe. 
+ ---- Samantha rested on the bank while her cramps eased.; Samantha stood up steady after the rest.; Samantha and Joe left the spring together.; Samantha asked Joe what he would want back from his old life.
+ 
+ -----scene----- The Bargain at the Water
+    Setting: the spring, 2024-06-15 09:14 (morning) 
+    Still at the spring where they rested, Samantha crouches by the water's edge and picks up the braided-grass knot lying there, turning it over—someone taught a child to make this. Joe, hungry and thirsty, drinks from the spring and points out the berry bush a short walk off, proposing they gather food now and walk together to the distant hut. 
+Samantha: walks to the berries with Joe (5 min) 
+Samantha: starts plucking berries from the bush, keeping her eyes on Joe as she works, letting the quiet pull an answer from him. She gathers a handful of berries and carries them. Joe's answer does not come. 
+Samantha: 'You went quiet on me. Fine—trade you: one truth for one truth. What's at that hut for you, shelter, or something you're not telling?' 
+Joe: 'Shelter, mostly—I've got nothing else. But okay, truth: I didn't go quiet because I'm hiding something. I was thinking that hut means somebody built it, and whoever built it might know what happened to us. That scares me a little. Your truth?' 
+Samantha: 'Okay, truth: I found this little braided-grass knot by the spring, and my hands knew it before my head did—like somebody taught me, or I taught a kid, I can't tell which. So whoever made that hut isn't the only mystery, is it? Maybe we made things here.' 
+Joe: 'That's a real one—muscle memory like that takes years, so maybe we've been here longer than one missing day. Which is exactly why I want that hut: answers. Here's my side of it—you keep picking, I'll pick too, we split what we get, and we walk there together. Deal?' 
+Joe: holds out his hand to Samantha, waiting for her to shake on it. His hand hangs there between them in the morning light; hers does not come to meet it. 
+Joe: lowers his hanging hand, turns to the bush, and starts plucking berries, working beside her without waiting for the answer. He gathers a handful of berries from the nearly stripped bush and carries them. 
+Joe: holds out a handful of berries to Samantha, offering her half as a down payment on the split. He keeps the berries in his outstretched hand; nothing passes from him to her. 
+Samantha: takes the handful of berries from Joe's outstretched hand, pours half into her palm, counts hers against what remains in his, and nods. The berries pass from Joe's hand into Samantha's; she holds both shares now, half poured into one palm, the remainder in her other hand, and her nod settles the count. 
+Samantha: 'Deal—hut, together. But I keep my own pace, and if anything feels off, I'm gone. Come on, let's walk.' 
+Samantha: leaves with Joe. 
+ ---- Samantha and Joe gathered berries and split them between them.; Samantha sets off toward the hut with Joe.; Samantha refuses to shake hands to seal the deal.; Samantha admits she may have taught a child here before.; Samantha warns Joe she will leave if anything feels off.
+ 
+coda: Samantha ate poisoned mushrooms and grew sick, but rested by the spring until she could stand steady again. She and Joe gathered berries, split them, traded names, and agreed to walk to the hut together, with Samantha warning she'd leave if anything felt off. 
+
+----- ACT 2 ----- The Long Walk In 
+ -----scene----- One Last Drink, One Last Apple
+    Setting: the spring, 2024-06-15 09:48 (morning) 
+    Joe and Samantha have just left the stripped berry bush together; the spring lies close at hand, and Joe, thirsty, kneels at last to drink his fill while Samantha, holding their split of berries, watches the treeline and counts the daylight left for the long walk to the hut. 
+Joe: kneels at the mossy bank of the spring, cups both hands, and drinks long and deep until his thirst is gone. He drinks his fill of the cold spring water, lowering his cupped hands when he is done, and stands no longer thirsty. 
+Samantha: 'Okay, terms before we go: I set the pace—slow if I say slow—and if anything feels off, I walk, no questions, no following. Say you get it.' 
+Joe: 'I get it. You set the pace, and if it feels off, you're gone—I won't chase you. But if you do bolt, take the berries with you, don't leave them for the birds. Deal's a deal. Ready when you are.' 
+Joe: His hand finds no berries at his shoulder—Samantha carries both shares—and he walks on anyway, setting off from the spring toward the hut. 
+Joe: Trail toward the hut. 
+Joe: Trail toward the hut. 
+Joe: Trail toward the hut. He moves a short way down the trail, the hut still far off through the forest. Samantha remains at the spring with the berries. 
+Joe: 'You set the pace—I'll fall in beside you. So how many hours of light you counting before this forest goes dark on us?' 
+Samantha: 'Call it eight hours, maybe nine—sun's still climbing, so we've got the whole day if we don't dawdle. I'll count as we go. Now hold up a second, that apple tree's right there—I'm eating before we put miles behind us.' 
+Samantha: eats from the berries. 
+Samantha: leaves with Joe. 
+ ---- Joe drinks deep at the spring until his thirst is gone.; Samantha carries the berries, including her own share.; Samantha counts the hours aloud for the journey.; Samantha's escape clause is set between them.; Samantha and Joe set off together toward the hut.; Samantha ate berries at the spring; Joe is hungry and tired.
+ 
+ -----scene----- The Trail That Isn't Empty
+    Setting: the spring, 2024-06-15 10:13 (morning) 
+    On the trail an hour out from the spring, the soft earth bears fresh adult bootprints—and beside them, child-sized ones that stop at the trail's edge as if lifted away; in Samantha's hand is the braided-grass knot she found at the spring, a child's shoelace knot of plaited grass. 
+Samantha: crouches at the soft earth on the trail, brushing leaves aside, and beckons Joe over: "Look—adult boots, and small ones right beside. They just stop.". The leaf litter comes away, revealing fresh adult bootprints with child-sized ones beside them, both ending at the trail's edge as if the child was lifted away. 
+Joe: Trail toward the hut. 
+Joe: 'Those prints back there—the small ones just stop. Weird thing, the knot's the same kind of plait. You tie anything like that before the blank?' 
+Samantha: 'I told you already—my hands knew that knot before my head did. Fine, more: I taught it to someone once, that much I'm sure of. Who, or when, I've got nothing. So we keep walking, but you watch the treeline with me, deal?' 
+Samantha: 'Straight answer, no trading this time: those small prints stopping mid-stride—do they spook you, or do we keep walking?' 
+Joe: 'Yeah, it spooks me—a kid doesn't just stop walking mid-step unless something picked them up. But stopped prints aren't a reason to turn around, they're a reason to keep going. Whoever was here walked toward that hut.' 
+Samantha: 'Agreed, we keep going—but if we get close to that hut and anything feels wrong, I'm gone, and you remember the deal. So eyes up on those treelines, and we walk.' 
+Joe: 'If the kid was lifted, whatever did it was quiet—so I want eyes on the north treeline too, and we don't stop talking while we walk.' 
+Samantha: 'Fine, I'll take north, you take south—but talking means truths, so here's one free: that knot's lying right there for the taking, and I keep looking at it like it'll tell me something. Your turn—what's the first thing you'd ask whoever lives at that hut?' 
+Joe: 'I'd ask how long we've been here. Not where the hut came from—just the number. Days, years, whatever it is. Everything else we can figure out after that.' 
+Samantha: 'Number's good, but I'd ask about the kid first—those small prints, whether the child's still out here. You can have your number after mine. And pick up the pace a little, we're losing morning light under these trees.' 
+Samantha: Trail toward the hut. 
+Samantha: nothing<end> 
+Samantha: pockets the braided-grass knot and keeps walking the trail toward the hut, staying close beside Joe. 
+ ---- Samantha admits she taught the knot to someone once; Joe keeps walking beside her toward the hut; Samantha pockets the braided-grass knot; They agree to watch the treelines as they walk
+ 
+    About 3 hours pass. 
+ -----scene----- The Hut and the Glasses
+    Setting: the hut, 2024-06-15 15:54 (afternoon) 
+    The hour or so on the trail brings them, hungry-footed and watchful, to the small hut in the clearing; inside, on the table, lie a woman's reading glasses. Samantha goes very still before them; Joe starts searching the hut for how any of this could be. 
+    Joe and Samantha walk to the hut (54 min). 
+Joe: slips inside the hut and starts rummaging—lifting the table edge, checking under the cot, running fingers along wall cracks for anything explaining how they got here. His fingers find a pair of woman's reading glasses lying on the table. 
+Samantha: steps to the table, picks up the reading glasses with both hands, turns them slowly in the light, and tries them on. The glasses come off the table and stay with her, tucked with the rest of her things. Through the lenses room blurs or sharpens oddly, and nothing inside the hut explains how they got here. 
+Samantha: tucks the glasses into her pocket and kneels to search under the cot, running her fingers along the frame and calling out anything she finds. Her fingers stop at something under the cot's edge: a bus transfer ticket, which she holds up into the afternoon light and calls out to Joe. 
+Samantha: moves to the shelves and wall cracks, running her fingers along them, and calls out to Joe to take the far corners. She comes up with empty hands, no new thing gained or lost. The cave searched carefully; nothing useful found. 
+Samantha: drops to the floorboards and peers into the dark gap beneath the hut's edge, prying at a loose board near the far corner. The board creaks loose in her hands, opening a narrow gap to the ground below, but the space beneath shows only bare dirt and shadow in the late-afternoon light. Nothing is found there. 
+Joe: 'Okay, truth for truth—you went statue when I pulled those glasses off the table. That's twice now your body remembers before you do. Who wears them?' 
+Samantha: 'That's the thing—I put them on and the world looked wrong through them, but my hands didn't flinch. Like they've sat on my nose a thousand times. And under the cot there was this bus transfer ticket, city ones, which makes no sense out here. So either they're mine, or I knew whoever wore them.' 
+Joe: 'City ticket, city glasses—so somebody got here from a city, maybe more than once. Look, hut's got a roof and it'll be dark soon. I'll sleep outside if you want the door. But we shouldn't split up tonight.' 
+Samantha: 'Okay—staying, but I take the cot side nearest the door and my boots stay on. And we search the rest of this place before dark, together, because that ticket means somebody commuted here, and commuters leave more than one thing behind.' 
+Joe: 'Deal—door side's yours. I'll take the far wall. If anything comes, you wake me first, I wake you second. Fair?' 
+Samantha: 'Fair. But I'm taking first watch too—can't sleep yet anyway, my head's still spinning from that ticket. You lie down, I'll wake you when the light's half gone.' 
+Joe: lies down against the far wall of the hut, stretching out his tired legs, and closes his eyes for her first watch. He rests a while against the wall, eyes shut through the late-afternoon light, still tired and hungry. The hut stays quiet around him and Samantha. 
+Joe: settles deeper against the far wall, pulling his arms in for warmth, and lets his breathing slow into sleep for his half of the night. Joe sleeps against the wall through the early dark, still tired and hungry. The hut stays quiet around him and Samantha. 
+Joe: lies down against the far wall and lets himself sleep through Samantha's watch, trusting her to wake him when it's his turn. He sleeps through the night dark while Samantha keeps watch. He wakes still tired, thirsty and hungry, with nothing changed in the quiet hut around him. 
+Samantha: settles onto the cot side nearest the door, boots still on, knot in her pocket, and keeps watch through the dark hours until near dawn. The hut stays dark and quiet through the night. 
+Samantha: Samantha, near dawn, slips outside quietly to scan the clearing and treelines around the hut before waking Joe for his watch. The clearing and treelines show nothing moving; the night stays quiet around her. Joe stirs awake at her touch, still tired and thirsty. 
+Samantha: wakes Joe for his watch and settles back against the wall beside him, letting herself finally sleep while he keeps the door watch till morning. Samantha dozes by the wall as Joe takes the door watch through the last dark hours till morning. The hut stays quiet. 
+Joe: crouches beside Samantha and touches her shoulder gently, whispering that dawn's here and the night stayed quiet all through. Samantha stirs awake from her doze by the wall as the first pale light of dawn comes through the hut's door. 
+Joe: settles back against the far wall, leaving the door-side watch open, and lets his eyes close to show he's handing the watch over. Samantha stirs and takes over the watch as dawn light fills the hut; Joe rests a while against the wall, still worn and thirsty. 
+Samantha: 'Hey—up. Listen. I hear water off that way, faint but real. Before we search more, we follow it—I'm cracked-dry and we need it. Deal?' 
+Samantha: leaves with Joe. 
+ ---- Joe argues that they stay the night in the hut.; Samantha finds a bus transfer ticket under the cot.; Samantha hears water and proposes they follow it.
+ 
+ -----scene----- Dawn at the Door
+    Setting: the hut, 2024-06-16 05:36 (dawn) 
+    Dawn light fills the hut where Joe and Samantha stand together, both worn, thirsty and hungry; outside the door forest waits, and somewhere in it water may be found. The choice before them is plain: bar this door and keep the shelter they've found, or walk out into the open day following the sound of water Samantha heard. 
+Samantha: 'Look, I want the water—my throat's sandpaper—but this hut is proof of my life. So say it plain: do we stay, or do we go?' 
+Joe: 'We stay. Roof, walls, one door—easier to defend than open trees.' 
+Joe: crouches at the dead fire, taps the ash, then nods at the door and the treeline beyond it. "Water's out there somewhere. Exposure's out here right now.". The ash stirs and settles; nothing else is disturbed. 
+Joe: 'Say we go chasing water and the light dies out there. No walls, no door, no fire. One more night in the open and we're done.' 
+Samantha: 'It's dawn—whole day of light ahead. We go now, drink, and be back before noon. If it feels off out there, you can bar the door behind me.' 
+Joe: picks up a charred stick and lays it back in the fire ring, then stands by the door facing the treeline, waiting on her answer. Samantha gives no answer; the forest beyond the door stays still and quiet. 
+Joe: 'Fine—dawn light's real, we go together. But we stick to the trail, and if anything feels off, we turn straight back.' 
+Samantha: 'Deal—trail only, back by noon. You lead, I'll watch our backs.' 
+Joe: walks to the spring with Samantha (55 min) 
+Joe: kneels at the spring and drinks his fill, then cups water toward Samantha, urging her to drink too. Joe drinks the cold spring water, his cracked lips and parched throat eased. The water he cups runs through his hands as he offers it, waiting to see if she'll kneel and drink too. 
+Joe: walks to the hut with Samantha (33 min) 
+Samantha: steps back inside the hut and slides the wooden bar across the door, sealing them in. The bar slides into its brackets and the door is shut fast, sealing her and Joe inside the hut. 
+Samantha: 'Sliding down against the barred door, laughing hoarsely: "It was real—all that listening, and I really heard it.' 
+Joe: 'You heard it, I heard you hearing it—we're both a little unhinged now. Stay down a minute, you've earned it. Then we search this place like you said.' 
+Samantha: rests a moment against the barred door, then rises and begins searching the hut's floorboards and shelves. The rope stays with her, the bar stays on the door. 
+Joe: crouches at the dead fire ring, raking ash over the embers to bank them, then rises and joins the search. Nothing new turns up as he searches; the hut's floorboards and shelves stay bare. 
+ ---- Samantha bars the hut door from inside; Samantha still carries the knot and glasses; Joe banks what's left of the fire; They have chosen the hut together, for now
+ 
+coda: Samantha and Joe share berries at a spring, then walk the trail toward a hut, Samantha pocketing a braided-grass knot. They stay the night, taking turns on watch; Joe rests, still thirsty, while Samantha finds reading glasses and a bus transfer ticket under the cot. She bars the door at dawn, and trust between them has deepened. 
+
+----- ACT 3 ----- Water, Apples, and the Question Said Plain 
+ -----scene----- The Water Run
+    Setting: the spring, 2024-06-16 12:01 (midday) 
+    Samantha, still desperately thirsty despite this morning's drink, admits how bad it has become again; she slides the bar off the hut door and she and Joe half-run the trail to the spring, cracked-lipped, heads pounding. 
+    Samantha and Joe are now at the spring. 
+Samantha: kneels at the spring and drinks deeply, gasping between swallows, wet-faced, letting Joe see how desperate she is. She drinks her fill of the cold spring water until her thirst is eased, water dripping from her face as she rises. 
+Joe: kneels beside Samantha at the spring, cupping water to his mouth and drinking deeply until it drips from his beard. He drinks his fill of the cold spring water, his thirst eased, water dripping from his beard as he kneels there. 
+Samantha: sits back on her heels at the spring's edge, wiping her wet face with her sleeve, breathing easy. Nothing beyond the rest itself; she stays kneeling at the water's edge, her sleeve damp, her breath settling. 
+Joe: settles back on his heels beside Samantha at the spring's edge, wipes the water from his beard with the back of his hand, and lets the quiet sit between them, breathing easy. The water dries from his beard as he rests there beside her, both of them kneeling at the spring in the midday light. 
+ ---- Samantha kneels at the running water and drinks her fill; Joe kneels beside her and drinks his fill; Both are wet-faced at the water; Samantha remains injured despite the rest; Joe is starving, worse than merely hungry
+ 
+ -----scene----- Apples and the Whole Truth
+    Setting: the apple tree, 2024-06-16 12:46 (midday) 
+    Still hungry after the spring, they walk to the apple tree at the clearing's edge; Samantha carries the child's shoelace knot of braided grass in her hand as they pick apples and eat beneath it. 
+Samantha: rises from the spring's edge, walks to the apple tree, picks an apple, and takes a bite, nodding Joe toward the branches. Samantha now carries the apple along with her other things. She eats a bite of it standing in the midday light beneath the tree. 
+Samantha: 'Here—catch. Fair trade for you hauling me to water. Eat up, then I've got something to show you that's been riding in my pocket all morning.' 
+Samantha: gives Joe the apple. 
+Joe: 'Saved you a bite of the walk, you can save me a bite of apple. Show me, then—I've been carrying questions all morning anyway, might as well hold yours too.' 
+Samantha: 'This. Braided grass, small enough for a kid's fingers—and I keep wondering if the kid braiding it learned it from me. Or if I learned it from someone bigger. It's been in my pocket all morning like it's waiting its turn.' 
+Joe: 'Then put it down between us—no pocket, no waiting. Whatever it's tied to, it happened here, and I'm not flinching. Tell me the rest while we eat.' 
+Samantha: 'Okay. Here it goes on the stone, and here's the rest: the glasses fit me, the ticket's mine or close enough, and I can't shake the thought that the kid those prints belong to might be mine. Say something, even if it's the wrong something.' 
+Joe: 'Then we find out—that's not the wrong something, that's the only lead we've got. If the kid's yours, then you're tied to this place the same as the hut is, and I'm not going anywhere. I said I'd give you my stake: I've got nobody waiting for me either, so if there's a kid out here, I want them found too.' 
+Samantha: spots the trail winding past the clearing's edge and the thickets to the southeast and west, plus the cave and hut uphill—no movement, no people, no danger anywhere along the tree line. 
+Samantha: 'Okay, so—trail's the spine of it. The prints were near the trail by the hut, right? We start there, follow them the way they pointed, toward the thickets southeast.' 
+Joe: 'Yeah, southeast—thickets and all. But we eat first, both of us, or we'll be too wobbly to track anything. There's another tree just over there, then we walk the trail while the light's still high.' 
+Samantha: moves to the apple tree, picks apples, and eats quickly beside Joe, finishing her share and brushing her hands on her pants, ready to stand. Samantha walks to the apple tree (10 min). Samantha picks an apple from the apple tree to carry. 
+Samantha: 'Okay, I can stand straight again. Light's still high—let's walk the trail before it drops and those prints go soft.' 
+Joe: 'One sec—I haven't eaten mine yet. You go ahead and set the pace, I'll chew walking. And keep that knot in your pocket, not loose, in case we need to show it around.' 
+Joe: eats his carried apple on the move, wipes his hands, pockets nothing loose, and sets off beside Samantha along the trail southeast. The apple is gone, eaten down to nothing. 
+Joe: Trail (southeast). He walks downhill along the trail toward where Samantha stands near the apple tree, closing the distance between them. 
+Joe: picks an apple from the apple tree, eats it walking, and falls in step beside Samantha on the southeast trail, matching her pace. 
+ ---- Samantha gave Joe her apple.; Samantha admitted the child's prints might be her kid's.; Joe promised to stay and help find the child.
+ 
+    About 4 hours pass. 
+ -----scene----- No Escape Clause
+    Setting: the hut, 2024-06-16 19:15 (dusk) 
+    They walk the trail together as the light fails, reaching the small hut at dusk; inside, they share the berries Samantha carries, and she sets the rope down on the table between them, no exits mapped tonight. 
+    Joe and Samantha walk to the hut (45 min). 
+Joe: steps up to the hut door and takes shelter inside, holding it open for Samantha to come in out of the failing light. The hut door stands open in his hand, the darkening sky outside its frame. Samantha steps in from the dusk, and the fading light is shut to the doorway. 
+Joe: 'Alright, hand those over before I get greedy. We'll split them even—half for the tracker, half for the one with the answers.' 
+Samantha: 'Fine, half and half—but eat them inside, they're the last sweet thing we've got. And listen, before we bar that door: no more deals with exits in them. If I stay tonight, I stay plain, rope down on the table, no bolt-hole mapped. You staying the same way?' 
+Joe: 'Same way—staying plain. And since you put yours on the table raw, here's mine: I never camped before this week. Everything I know about the outdoors I learned from books, and I've been faking it since minute one. So bar it with me.' 
+Joe: goes for the berries southeast at the berries, moving slowly, watching Samantha across the small table. The berry bushes he makes for lie farther off than he reckons, deep in the darkening forest; he does not reach them before the light fails. 
+Joe: turns back at the darkening treeline and hurries the last stretch to the hut, slipping inside beside Samantha, and reaches out his hand for her berries to split. His open hand waits for the berries she carries; nothing changes hands unless she gives them. 
+Samantha: sets the rope down on the table between them, pushing it toward Joe's side, and holds his eyes. The rope now lies on the table on Joe's side, no longer with the things lying loose nearby. The dusk darkens outside the hut doorway as she holds his gaze. 
+Samantha: 'Rope's down, no exits mapped. So say it plain—will you stay tonight, no escape clauses, just us and the berries?' 
+Joe: 'I'm staying—no clauses, no back door in my head either. Now hand over those berries before the dark eats them, and we'll bar this door together.' 
+Samantha: pours half the berries into Joe's open hand, then takes the bar and slides it home on the door herself. The hut door is barred shut against the dark. 
+Samantha: 'So we've got all night and nothing to barter with but stories. Tell me one from before—anything, a kitchen, a street, a name.' 
+Joe: 'Okay—one. My mom's kitchen, yellow tile, she had this rule that toast had to be cut in triangles. I can still hear the knife on the plate. That's most of what I've got before the blank, honestly. Your turn after this one.' 
+Samantha: 'Triangles. That's a real one—I can see the whole kitchen just off that. Mine's thinner: I keep smelling pine sap and pancake syrup together, some morning I can't place, and it hurts worse than the blank itself. Your turn comes cheap after that, so ask me anything.' 
+Joe: 'Okay—then here's mine: the syrup and sap, is it from before the blank, or could it be from here? Because if some part of you remembers mornings out here with a kid, that's not a thin memory, that's data.' 
+Samantha: 'Honestly? Could be both—I can't pull them apart, and I've stopped trying. Maybe that's the answer: whoever I was before and whoever I am here, the syrup smells the same. But if it's a kid's morning in this hut, then we're looking in the right direction tomorrow.' 
+Samantha: settles onto the bench beside Joe and begins braiding a small loop of grass, setting it on the table next to the rope. A small loop of braided grass now lies on the table beside the rope, made from grass at hand in the dark hut. 
+Joe: 'Joe nods at the little loop of braided grass on the table, voice gone quiet. "That one you just made—is it one of yours? From a morning here?' 
+Samantha: 'I don't know, and that's the honest answer—my hands made it before I decided anything. But if the kid out there is mine, she probably knows it looks like this.' 
+Joe: 'Then tomorrow we follow those prints till they end somewhere—thickets, a trail, anything. Eat your half. My brain's not doing math on an empty stomach, and tomorrow's the water problem too, but that can wait till morning.' 
+Joe: leans back against the hut wall, eats his half of the berries slowly, and settles in to rest through the dark beside her. The berries in his hand are gone, eaten. He stays settled against the wall through the night inside the barred hut. 
+Joe: settles deeper against the wall beside Samantha and lets himself sleep, trusting the barred door and her watch to hold the night. His breathing slows and evens as he rests against the wall. The barred door holds, and Samantha keeps watch beside him through the dark. 
+Samantha: settles beside Joe against the wall and rests through the dark, keeping watch, saving strength for following the prints at first light. She rests against the wall through the night, the barred door holding, the knot of braided grass still on her wrist. It is dark still, near one in the morning. 
+Samantha: 'It's near three—soon as there's light enough to see a print, I'm going. Sleep or walk with me, but the trail first, before the dew softens them.' 
+Joe: 'Then I'm walking with you—no splitting up, that's still the rule. Let me doze against this wall till the sky turns grey, you wake me and we go.' 
+Samantha: takes the apple from her pack, splits it, and sets the larger half beside Joe where he dozes against the wall for him to wake to. 
+Joe: 'Joe wakes, finds the apple half, and says between bites: "You split it while I slept—thanks. Sky's not grey yet, but I'm ready when it is.' 
+Samantha: 'Eat slow, we've got maybe half an hour of dark left. I checked the doorway while you slept—no wind, no sound but the spring. Soon as I can see a print, we move.' 
+Joe: wipes his hand on his knee, and stands, moving to the door to wait out the last of the dark. The door stays barred; he stands waiting beside it in the dark. The larger half of the apple remains lying where it was set beside the wall. 
+Samantha: stands and slides the bar off the door, pulling it open to the grey light. The door swings open on the dark outside, and the bar lies loose on the ground by the threshold. 
+Joe: takes shelter in the hut. 
+ ---- Joe answers her plainly that he is staying.; Samantha bars the door herself against the dark.; Samantha shares her apple, leaving Joe the larger half.; Samantha unbars the door and leaves at grey light, Joe staying behind.
+ 
+coda: Samantha and Joe drank their fill at the spring, shared an apple, and chose each other plainly at dusk, barring the hut door together against the dark. The knot and reading glasses stayed unexplained. Samantha unbarred the door and left before grey light, Joe staying behind. She remains injured; he is starving. 
+
+----- ACT 4 ----- First Light, Side by Side 
+ -----scene----- Provisions Before Prints
+    Setting: the hut, 2024-06-17 05:30 (dawn) 
+    Grey light through the open door, the bar loose on the threshold; both stiff, dry, hungry, and the larger half of the split apple still lying where Samantha set it beside the sleeping Joe. They eat what they have and gather what the morning allows before the dew softens the prints. 
+Samantha: 'Sky's grey enough—come on, through the door with me, both of us, before the dew takes those prints.' 
+Joe: 'Right behind you. And the spring's on the way northeast if we cut over after the first stretch—I'm dry as a bone and we'll track better with water in us. Trail together, just say the pace.' 
+Samantha: steps through the threshold first, holding the door wide, and waits on the grey-lit ground until Joe is beside her outside. She is outside the hut in the dawn light, the door held open behind her; Joe is still inside the hut, not yet beside her. 
+Samantha: reaches back through the doorway and takes Joe's hand, pulling him gently across the threshold into the grey light beside her. Joe steps out of the hut and stands beside her on the dawn-lit ground; the door hangs open behind them, the bar still loose on the ground. 
+Joe: walks to the berries with Samantha (40 min) 
+Joe: 'These are ripe—eat straight off the bush with me, no counting, no halves. Then we hit the trail before the dew wins.' 
+Samantha: 'Deal—no halves, just eat till our fingers are purple. But there's an apple tree a few minutes off, and my stomach's still growling—let's grab what's ripe there too, then the trail before the dew gives out.' 
+Joe: starts plucking ripe berries from the berries and eats them by the handful, picking twice as fast so berries keep reaching Samantha's hand as well as his own mouth. Berries from the berries end up in Joe's hand and mouth, and some reach Samantha's; the bushes have fewer berries left. 
+Samantha: walks to the apple tree (15 min). Samantha eats from the apple tree. 
+ ---- Samantha and Joe walk out of the hut together.; Samantha walks to an apple tree and eats an apple.; Both are left very thirsty.
+ 
+ -----scene----- Out of the Clearing
+    Setting: the thicket, 2024-06-17 07:12 (morning) 
+    Small prints in the dew-soft earth run southeast toward the thicket's edge; Samantha, thirsty and exhausted, and Joe, tired and bruised, come to them from the berry bushes and apple tree and stand over them together. 
+    Samantha and Joe walk to the thicket (20 min). 
+Samantha: walks to the spring with Joe (15 min) 
+Samantha: kneels at the spring beside Joe, cups the cold water in both hands and drinks her fill, then splashes her face and straightens up next to him. 
+Joe: walks to the thicket with Samantha (15 min) 
+Joe: 'There they go—small feet, heading southeast toward the ferns. I read it as a kid walking steady, not running. You seeing the same?' 
+Samantha: 'Steady, yeah—no panic in the stride, whoever they were. And they're not more than a few hours old, the dew hasn't even filled them in. So we go now, side by side, before the sun drinks them. I'll keep pace with you.' 
+Samantha: leaves with Joe. 
+    A bristling wild boar appears to the northeast. 
+ ---- Samantha carries the braided-grass knot on her wrist.; A wild boar appears threatening both of them.; Joe is very thirsty after the walk.
+ 
+coda: Samantha and Joe walk out of the hut together, gathering berries and an apple for the trail, and Samantha pulls Joe across the threshold by the hand. A wild boar appears three tiles northeast of Samantha, threatening them both. Both are left very thirsty, and the knot, glasses and bus ticket stay unexplained. 
+
+----- end of episode -----

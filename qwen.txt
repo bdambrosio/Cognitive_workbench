@@ -1,0 +1,283 @@
+play context initialized, creating characters... 
+----- lost.py loaded----- 
+Samantha: Hi, I’m Samantha. I love the wild, but my memory is a fog. I’m wary of this stranger beside me. Is he a threat or a lifeline? We are both thirsty, lost, and hunted by things we can’t see yet. Trust is a luxury; survival is the only truth. 
+ 
+Joe: Hi, I'm Joe. I’m a nerd pretending to be outdoorsy. I’m stranded here with a stranger who seems wary. I need water, food, and answers, but mostly, I just want to understand why I woke up in this forest. 
+ 
+Prologue: Two wary strangers awake stranded with no memories of how they arrived; to survive the forest's dangers and uncover the truth of their shared predicament, they must decide whether to trust each other—Samantha guarding her heart and fragmentary memories, Joe driven to decode the mystery—because neither can endure alone, and the answer lies buried in what each remembers and fears. Trust and truth are the same question here: opening up to a stranger is the only path to answers, and to survival.
+ 
+----- lost.py character narratives created ----- 
+
+----- ACT 1 ----- Strangers at Dawn 
+ -----scene----- First Words
+    Setting: the fallen branch, 2024-06-15 07:00 (morning) 
+    Two strangers stand in the clearing with the large fallen branch between them, both remembering nothing of how they came here; thirst presses on them both, and neither knows the other's name. 
+Samantha: steps around the fallen branch to position her body behind it, facing Joe across the wood. 
+Joe: 'Hey. You okay? Do you remember how you got here?' 
+Samantha: 'Don't step closer. Stay behind that wood. I don't know you.' 
+Joe: 'Okay. I'll stay here. But my mouth is sandpaper. Is yours dry too?' 
+Samantha: 'It's worse than dry. I don't know who you are.' 
+Joe: 'Fair. I'm Joe. Name's all I've got. You think you remember... anything? A sound? A smell?' 
+Samantha: 'Nothing. It’s just... green and still. Too quiet for a forest.' 
+Samantha: 'Your turn. What's the very last thing you remember?' 
+Joe: 'Red shirt. Bright sun. Then this. I was probably hiking. Or... looking for something specific.' 
+Samantha: 'Blue shirt. Cold stone. Then you. Don't guess at things you don't remember, Joe. Stay put.' 
+Joe: confirms Samantha remains stationary and alert behind the branch, her expression guarded. He detects no movement near the Southwest hut entrance, finding the area still and devoid of visible threats or structural changes. 
+Joe: ...She's guarding the branch like a fortress. If I push on the hut, she might clamp up. I need to break the tension with shared misery first.... 
+Joe: 'Right, no guessing. But that hut over there... does it feel familiar? Or just... wrong?' 
+Samantha: 'Wrong. I don't trust structures we didn't see go up. Stay where the light hits.' 
+Samantha: 'You said you were looking for something specific. What was it? Don't guess. Just tell me.' 
+Joe: 'I don't know. The blank is just... blank. No object, no place. Just the static after the red shirt.' 
+Samantha: 'Static doesn't make a map. You said red shirt. Was it yours? Or someone else's?' 
+Joe: 'Mine. The cotton's still on me. Look at the color match. Yours is blue, right? We're both just... wearing our last known data points.' 
+Samantha: 'Don't call it data. You're just a man in a red shirt who can't remember who he is. Neither am I, but I'm not wearing my confusion.' 
+Joe: 'It’s just fabric, and I’m parched. The spring's three minutes southeast. Come or don't, but I'm going.' 
+Samantha: ...He's deflecting with urgency. Is he hungry, or is he trying to lure me off this line? Keep the branch between us.... 
+Samantha: ...He uses "data" and "fabric" to distance himself. Is he reciting or recalling? Keep the branch.... 
+Samantha: 'You go. I stay here. Bring it back to this side. If you don't come back, I'm not chasing you.' 
+Joe: 'Three minutes. If I’m gone that long, assume I found the map. Or the exit. Both. I’ll be back.' 
+Joe: leaves. 
+ ---- Samantha confirms she remembers nothing.; Joe confirms he remembers nothing.; Neither moves closer; the branch stays between them.; Joe leaves Samantha alone at the branch.
+ 
+ -----scene----- The Trade
+    Setting: the fallen branch, 2024-06-15 07:15 (morning) 
+    Joe comes back through the trees to where Samantha waits behind the fallen branch, both of them dry-throated, and he proposes that before they decide anything about each other, each gives the other one true memory — thirst making the terms. 
+Joe: 'Rain on a red door. Hinges squeaking. Smelled like wet iron and old paint. That's real. I'm not guessing.' 
+Samantha: 'Wet iron. Fine. But you didn't fetch the water. You're still here. Give me a memory that isn't just a postcard. Or go get the drink.' 
+Joe: 'Okay. Trade. You give me one real thing, I give you another. That's the variable control. Then we go get the drink. Together.' 
+Samantha: 'My turn won't buy you a drink. Just give me your train platform and the water.' 
+Joe: 'There was no train platform. The door was real, the rain was cold. That’s the only data I’ve got. I’ll go get the water, but not alone.' 
+Joe: crouches low, exposing his neck to show he is not concealing anything, while maintaining eye contact to demonstrate sincerity. 
+Joe: mimics gripping a cold, wet handle, shivering slightly as if feeling the rain again. 
+Samantha: 'You offered your door first. So you give me a second one, real this time, before I say a word.' 
+Joe: 'My hands shook on the steering wheel. Knuckles white. The headlights cut through fog so thick it looked solid. That’s the second one. Now we walk.' 
+Samantha: grips the rough bark of the fallen branch, knuckles tightening as she locks her posture, refusing to yield ground. 
+Samantha: shifts her weight behind the branch, keeping it firmly between them, and gestures impatiently toward the southeast with a sharp flick of her wrist. Joe stands still in the clearing, watching her movement without responding or moving from his spot. 
+Joe: steps around the fallen branch, extending an open hand toward her to invite movement. Samantha remains behind the branch, her posture unchanged. 
+Joe: withdraws his hand slowly, keeping his palm open and visible, then gestures toward the southeast path with a nod. 
+Joe: 'Look, the steering wheel was real. Cold leather. Knuckles white. That’s the second one. Now come on, we need water.' 
+Samantha: 'Fog? You mean the fog on a windshield? That’s not a memory, that’s weather. I’m not walking to a spring on a maybe.' 
+Joe: 'It’s not weather, it’s fear. I remember the cold leather and my shaking hands. That's the data. If you won't walk, I'll go alone, but we need that spring.' 
+Samantha: 'Go. I won't follow a man who can't keep his own story straight. Come back with the water or don't come back at all.' 
+Joe: steps around the fallen branch, closing the physical distance to stand directly before her. 
+Joe: 'Fluorescent lights buzzing. The smell of bleach and old coffee. My knees felt like water. I was waiting for them to say he was dead.' 
+Samantha: 'Who died? You’re giving me hospital vibes, not hiking memories. Keep it simple or we stay thirsty.' 
+Joe: 'Doesn't matter. It’s a memory. Real. Now the spring, or we both stay dry.' 
+Samantha: 'What color was the coffee cup? Give me the color. Now.' 
+Joe: 'White. Styrofoam. It had a crack in the rim. Now walk, or I die of thirst while you audit my trauma.' 
+Joe: 'It tasted like burnt pennies and ash. Gritty on the tongue. That’s the taste. Now move.' 
+Samantha: 'Burnt pennies. Fine. But I’m not walking blind. You go first, I follow at ten paces. If you vanish, I’m staying here.' 
+Samantha: leaves with Joe. 
+ ---- Joe offers a red door in the rain as his fragment.; A trade of memories is made between them.; Trust between them is not yet established.; Samantha refuses to walk beside Joe, keeping her distance.
+ 
+ -----scene----- The Watch at the Spring
+    Setting: the spring, 2024-06-15 07:45 (morning) 
+    They walk the nine minutes together to the spring, wary but side by side. By the water lies a woman's wristwatch, stopped at dawn; neither claims it. 
+    Samantha and Joe walk to the spring (15 min). 
+Samantha: kneels at the water's edge, cupping a handful, drinking while locking eyes on Joe. The water lowers in her hands, and she lifts her wet, glistening lips from the drink. 
+    A bristling wild boar appears to the southeast. 
+Joe: kneels beside Samantha, cupping water and drinking while watching the boar. The cold water clears Joe's thirst; the boar remains bristling and threatening, undisturbed by his movement. 
+Joe: stands up from the water's edge, wiping his mouth with the back of his hand, keeping his gaze fixed on the boar. The water drips from his chin onto the grass. The boar remains bristling and threatening, unresponsive to his movement. 
+Samantha: sees the grassy bank near Joe's feet, noting the wet earth and his damp shoes, but the bristling boar remains stationary to the southeast. The scan reveals no new threats or items, confirming the immediate ground is clear while the danger persists. 
+Samantha: ...I need to look closely at the wet earth near Joe's boots. Something glinted there when he stood up, catching the morning light.... 
+Samantha: 'Don't move. Something's in the mud near your boot.' 
+Joe: 'Boar? Don't freeze. Back away slow.' 
+Joe: sees a glint of metal half-buried in the muddy bank near the water's edge. 
+Joe: 'Hey. Look at this. Someone was here before us.' 
+Samantha: 'Don't touch it. The boar is watching us.' 
+Joe: carefully digs the object from the mud with his fingers, revealing a wristwatch. Joe lifts the wet watch from the earth, water dripping from his hands onto the grass. 
+Samantha: 'Who’s hand did that fit? We go together, or we go nowhere.' 
+Joe: 'Thin wrist. Small. We go together. Watch the boar, please.' 
+Joe: 'Hut and cave. Together. Now.' 
+Samantha: 'Boar first. Then we split.' 
+Joe: ...I can't force the search while the boar is here. I need to neutralize the threat or use the watch to bind her to the hut/cave decision. She said 'together or nowhere' before the boar appeared. I'll use the watch as leverage once the boar is dealt with.... 
+Joe: holds up the wet wristwatch, dangling it between them to anchor the agreement. The watch remains in Joe's hand as he holds it out to Samantha. 
+ ---- Samantha and Joe stand at the water's edge.; Joe digs a woman's wristwatch from the mud.; Joe holds the watch out to Samantha as leverage.; A wild boar threatens them but no one is hurt.
+ 
+coda: Joe and Samantha drank at the spring, where a boar threatened them. Joe dug a woman’s wristwatch from the mud and holds it out to Samantha as leverage. They agreed to search the hut and cave together, though trust remains unestablished and Samantha keeps her distance from Joe. 
+
+----- ACT 2 ----- What the Water Remembers 
+ -----scene----- The Boar Between Us
+    Setting: the spring, 2024-06-15 08:06 (morning) 
+    The boar stands bristling three tiles off, still threatening them both at the spring's edge; Joe dangles the wet wristwatch he has just dug from the mud, and Samantha, parched and cornered between boar and man, wants to drink without turning her back on either. 
+Samantha: sees the boar’s flank rippling with tension but no forward charge, while Joe’s rigid stance confirms his fear rather than aggression. Her thirst remains unquenched, but a flicker of relief soothes her paranoia, suggesting the watch was not a weaponized trap. 
+Joe: 'West. Slow. Don't turn your back on the boar.' 
+Samantha: 'I'll drink first. Then we move. Keep the watch.' 
+Joe: walks to the berries with Samantha (15 min) 
+Joe: gestures westward past the berry bushes and steps forward, leading the way while watching the boar. The boar remains bristling and threatening southeast, undisturbed by the movement. 
+    The boar charges, its tusks catching a leg before it crashes away. It is Samantha who is hurt. 
+Samantha: walks to the spring with Joe (15 min) 
+Samantha: crouches at the spring's edge, cupping water to her lips while staring intensely at Joe and the southeast. Samantha drinks the cold water, her thirst quenched as she maintains her watchful stance. 
+Joe: scans the southeast, noting the forest remains dense downhill with visibility to 32 tiles, but sees no boar silhouette. The area is clear of the threat, leaving only scattered apple trees and thickets undisturbed in the morning light. 
+Joe: 'Southeast's clear. Move now. Stay behind me.' 
+Samantha: 'I walk beside you. I don't trust you to shield me.' 
+Samantha: leaves with Joe. 
+ ---- Samantha drinks at the water's edge.; Samantha watches both Joe and the boar while drinking.; The watch remains in Joe's keeping.; The boar wounds Samantha's leg as it charges away.; Samantha refuses to walk behind Joe, insisting on equality.
+ 
+ -----scene----- Berries and Barbs
+    Setting: the berries, 2024-06-15 09:11 (morning) 
+    They walk the short way from the spring to the berry bush, both hungry, Samantha's leg bruised from the boar's tusk. 
+    Joe and Samantha walk to the berries (15 min). 
+Joe: picks berries from the bush and eats them, watching Samantha. Joe chews the berries, his expression neutral and watchful. The bush remains intact. 
+Joe: 'So why'd you flinch? It's just gears and glass. What did it remind you of?' 
+Samantha: 'It reminded me that pockets hold things. I keep my hands in mine. Eat the berries, Joe. My leg is throbbing.' 
+Samantha: reaches into the bush, plucks a cluster of dark berries, and eats them while keeping her gaze locked on Joe. The bush yields its last few berries, leaving the branches bare. 
+Samantha: 'Gears don't mean a thing. It’s just a thing. Focus on the path, Joe. Not the object.' 
+Joe: 'Okay. It’s just a thing. But it fits us. That’s a variable. Your leg’s throbbing, so walk with me. I need to know if you’re bleeding out.' 
+Joe: leaves with Samantha. 
+ ---- Joe questions Samantha about the watch; Samantha deflects Joe's questions about the watch; Samantha eats the last berries while watching Joe; Joe insists on knowing whether Samantha is bleeding
+ 
+ -----scene----- The Ticket in the Hut
+    Setting: the hut, 2024-06-15 09:43 (morning) 
+    Samantha and Joe walk to the hut (9 min). 
+Samantha: crouches near the hut entrance, scanning the floorboards for a torn piece of paper. She finds a torn train ticket lying among the dust and debris on the floor. 
+Joe: lunges forward, snatching the torn ticket from Samantha's hand. Joe holds the torn train ticket, adding it to the wristwatch in his possession. 
+Samantha: lunges, extending her right hand sharply toward Joe's chest to reclaim the paper. Her fingers brush his shirt but fail to grasp the torn train ticket, which remains in Joe's grip. 
+Joe: holds the wristwatch and torn ticket up to Samantha's face, blocking her retreat. The items remain in Joe's grip. Samantha's retreat is physically obstructed by Joe's arm and the objects he holds. 
+Joe: 'The ticket has a name, but the watch doesn't fit you. Who bought this? Tell me or I toss it.' 
+Samantha: 'I didn't buy it. I found it. Toss it and lose the only clue we have to where we actually came from.' 
+Joe: 'That's not a clue, that's a variable I'm still testing. The name on this ticket is the control group. If we don't read it, we're just guessing in the dark. And I hate bad data.' 
+Samantha: 'Read it. Just read it. If it says nothing, drop it. If it says something, we know. Stop holding it up like evidence in a trial I didn't sue you for.' 
+Samantha: gasps sharply, clutches her ankle, and stumbles backward, grimacing in pain. She loses her balance and steps back a foot, her weight shifting off the injured leg. 
+Samantha: ...The stumble worked. I need to keep the pain visible so he checks my leg, not my pockets.... 
+Samantha: 'My ankle! It's twisted. Help me up, Joe. I can't put weight on it.' 
+Joe: 'I'll help, but only after I read this. Hold still while I check the ink.' 
+Samantha: 'Don't you dare. If you read it, I stop moving. You carry me then.' 
+Joe: 'I don't have the strength to carry you if you go dead weight. Let me look, or we both stay stuck here.' 
+Samantha: 'Then read it fast. If it's gibberish, we walk. If it's a name, I remember it. Just don't stall me looking around.' 
+Joe: squints at the torn ticket, tracing the faded ink with his thumb to decipher the name. The faded ink remains illegible; no name is revealed. 
+Joe: tilts the ticket toward the hut's window light, holding it steady to catch the sun on the faded ink. The light falls on the paper, but the faded ink remains illegible and no name is revealed. 
+Joe: 'I need to read this. Hold still.' 
+Samantha: 'Stop squinting. It is blank. You are wasting light. Move, or I sit down.' 
+Joe: 'It's not blank, the ink is just degraded. I need to search the hut floor for a clue. If you sit, I drag you.' 
+Samantha: 'Search it. I’m crawling into that corner to rest my leg, not to watch you dig through dirt. Don’t drag me; I’ll scream.' 
+ ---- Joe snatched the torn train ticket from Samantha's hand.; Samantha failed to take the ticket back from Joe.; Samantha faked an ankle injury to distract Joe.; The name on the ticket could not be read.; Samantha refused to be dragged and threatened to scream.
+ 
+    About 11 hours pass. 
+ -----scene----- Wolves at the Door
+    Setting: the hut, 2024-06-15 21:00 (night) 
+    Howls rise from the treeline outside the hut, circling in the dark. Joe holds the torn ticket and the woman's wristwatch, pressing Samantha to say how the ticket came to be hers before either dares step out. 
+Joe: ...The ticket is useless data. The howls are real threat. I need to bar the door before wolves breach it, using the fallen branch nearby.... 
+Joe: 'Forget the ticket. Grab that heavy branch by the door. We need it wedged tight, now.' 
+Samantha: 'Wolves, not boars. Move.' 
+Joe: lifts the heavy fallen branch and slams it diagonally into the door frame. The wood splinters and drives deep into the frame, wedging the door shut against the night air. 
+Samantha: limps to the wedged branch, presses her palm against it to test its stability, then shuffles toward the back corner of the hut. The branch remains firmly wedged in the door frame, holding the door shut against the night. 
+Joe: 'You said you found it. Where? The train station or the woods? I need the vector.' 
+Samantha: 'The woods. Now check the door wedge instead of interrogating me.' 
+Joe: crouches abruptly before Samantha, holding the torn ticket inches from her face to force eye contact. The ticket remains in Joe's hand. 
+Joe: ...Joe realizes the ticket's wetness implies recent rain or water contact, contradicting a long-lost origin. He decides to press on the physical state of the paper rather than just the location.... 
+Samantha: 'Listen. The howls are closer. Stop talking and check the door wedge.' 
+Joe: 'It’s set. But if you lie about that ticket, the wolves get us both.' 
+Joe: kneels beside Samantha, gripping her ankle to test range of motion and stability. Samantha’s bruised leg remains stiff and unyielding under his hands, offering no further range of motion than before. 
+Samantha: 'Get your hands off me. Check the wedge. Now.' 
+Joe: 'Stop kicking. If I lose the ticket, we have no plan. Just stop moving.' 
+Samantha: yanks her ankle free from Joe's grip and shoves his shoulder to break his hold. Samantha stands on her bruised leg, maintaining her distance from Joe. 
+Joe: 'The cave. We move now, or we stay here and die.' 
+Samantha: 'My leg is useless. You can’t drag me through the dark. Sit down.' 
+Joe: crouches and offers his shoulder to Samantha, physically demonstrating the carrying plan. 
+Joe: lifts Samantha into a fireman's carry, adjusting his grip to secure her before stepping toward the door. Samantha’s weight settles heavily against his back, her legs dangling freely as he steadies his footing. 
+Samantha: presses both hands firmly over her pant pockets while being carried, knuckles white with tension. Her hands remain flat against the empty fabric of her hiking pants, finding nothing to hold. 
+Joe: takes shelter in the hut. 
+Samantha: takes shelter in the hut. 
+ ---- Joe wedged the branch into the door frame, barring the door.; Samantha stood on her bruised leg despite the injury.; Joe carried Samantha in a fireman's carry toward the door.; Samantha's pant pockets were empty when she searched them.; Samantha admitted the ticket was found in the woods.; Both took shelter in the hut by the end.
+ 
+coda: Samantha and Joe shelter together in the hut after he carries her inside. Joe retains the watch and an unreadable ticket as leverage, while Samantha hides her injury and deflects his questions. They remain trapped, bound by secrets and the boar’s threat outside. 
+
+----- ACT 3 ----- One Fragment Each 
+ -----scene----- The Barter of Silence
+    Setting: the hut, 2024-06-15 22:00 (night) 
+    Barracked inside the hut for the night, Joe still holds the woman's wristwatch and the torn train ticket he carried her here with; Samantha keeps to her side of the small hut, guarding her silence. The howls they both heard earlier have faded into the dark, but neither will speak first. 
+Samantha: limps to the northeast and drags the fallen branch toward the door gap. The branch rests against the door frame, wedging into the gap to seal the entrance. 
+Joe: 'I don't know who we are. I'm terrified the dark is all we've got left.' 
+Samantha: 'Then check the wedge. If the wolves get in, it won't matter what you know.' 
+Samantha: collapses onto the dirt floor, clutching her bruised leg and refusing to rise. Samantha rests for a while. 
+Joe: kneels, unfolds the torn ticket, and places it flat on the dirt floor between them. The torn train ticket lies flat on the ground. 
+Samantha: fixes her gaze on the wedged branch at the door, ignoring Joe and the ticket on the floor. 
+Joe: sits on the dirt floor, knees drawn up, staring at the torn ticket between them, waiting. The torn train ticket remains flat on the ground, undisturbed by his movement. 
+Joe: exhales slowly, forcing his shoulders to drop, and keeps his eyes fixed on the ticket, ignoring Samantha. 
+Joe: pulls the wristwatch from his pocket and places it next to the ticket, then rests his hands on his knees, waiting. The wristwatch rests on the ground next to the torn train ticket. 
+ ---- Joe lays the torn ticket on the floor between them.; Joe admits his emptiness aloud.; Samantha deflects Joe's admission.; Samantha wedges a branch to seal the door gap.; Joe places his wristwatch beside the ticket and waits.
+ 
+ -----scene----- What I Buried
+    Setting: the hut, 2024-06-15 22:38 (night) 
+    In the sealed hut at night, the torn train ticket and the wristwatch lie on the dirt floor between Samantha and Joe, his admission of emptiness still unanswered. Samantha, bruised leg drawn up, must decide whether to spend one true fragment of her own past in return. 
+Samantha: ...I need to hold the silence. If he breaks it, he's performing. If he waits, he's real. Watch his shoulders.... 
+Joe: sits cross-legged on the dirt floor, gaze fixed on the wristwatch, hands resting open on his knees. 
+Joe: lowers his head, gaze dropping to the dirt, hands remaining open and still on his knees in a vigil. 
+Joe: shifts his gaze from the wristwatch to the torn ticket, fingers twitching slightly before stilling completely on his knees. 
+Samantha: observes the wristwatch lying beside the torn ticket on the dirt floor. The visual confirmation of the artifacts deepens her resolve to maintain hostile silence, reinforcing her belief that Joe is waiting for her to break the standoff. 
+Joe: ...The door wedge is set; the immediate threat is managed. I need to stop treating her injury as a logistical barrier and start treating her silence as a door I must wait for, not force open. I will hold the silence, watching the watch, letting the quiet invite her voice rather than demanding it.... 
+Joe: ...I need to create a vacuum so her story feels like relief, not interrogation. I will stare at the watch, making it the focal point of my attention, signaling that her words are the only currency that matters here.... 
+Joe: 'I'm listening. No questions. Just... tell me what you see.' 
+Samantha: 'There is dirt. And cold. And the smell of rain, which I hate.' 
+Joe: 'Rain means the roof leaks. Cold means we freeze. Hate it if you want, but keep talking. I want the stuff underneath.' 
+Samantha: 'Rain smells like wet wool and old steel. That's it. Don't dig deeper.' 
+Samantha: 'Rain on hot asphalt. That's the smell.' 
+Joe: 'Asphalt means heat. And trains. You’re closer to the platform than you think.' 
+Samantha: 'Platforms scream. Not heat. Just noise. And I don't remember the sound of my own name.' 
+Joe: 'Me neither. The watch ticks like a heartbeat. If I pick it up... does it feel like yours?' 
+Samantha: 'Don't pick it up. Keep your hands on the dirt. I don't share skin with strangers.' 
+Samantha: shifts her weight, winces, and extends a trembling hand to touch the cold face of the wristwatch. 
+Joe: gently pushes the wristwatch across the dirt toward her hand without touching her. 
+ ---- Samantha tells Joe of the platform.; Samantha touches the wristwatch despite refusing shared skin.
+ 
+    About 6 hours pass. 
+ -----scene----- The Pledge at First Light
+    Setting: the hut, 2024-06-16 05:30 (dawn) 
+    Grey light through the shutter crack. 
+Joe: 'I'm Joe. That's all I've got. Your turn.' 
+Samantha: 'I'm Sam. Now wedge the door.' 
+Samantha: 'We walk side by side. My pace is the pace. No carrying.' 
+Joe: 'Deal. Just don't stop if I spot tracks ahead.' 
+Samantha: Samantha’s gaze remains fixed on the ground, but the dirt offers no new information; the prints are undisturbed and the earth remains as it was. She maintains her hostile stillness, rejecting the urge to engage with Joe’s silent vigil. 
+Samantha: 'Stop dragging your feet. If you can't see tracks, I'll find them. Walk.' 
+Joe: 'Right. Lead the way, Sam. Your pace.' 
+Samantha: walks to the fallen branch with Joe (5 min) 
+Joe: sees no hoofprints or disturbed earth, confirming no recent animal activity on the immediate ground. His analytical mind registers the absence of data, reinforcing his decision to remain still and prioritize Samantha’s trust over environmental scanning. 
+Joe: Trail(s). The disturbed dirt reveals fresh, overlapping footprints heading northeast, suggesting recent movement toward the thickets. 
+Joe: 'Hut's southwest. I'll walk first, you follow. No sudden moves.' 
+Samantha: 'Side by side. I won't chase your shadow.' 
+Joe: steps out from behind the fallen branch and walks two paces toward the southwest, stopping to wait. He stands still in the clearing, facing southwest toward the uphill slope where the hut lies three paces away. 
+Joe: walks to the hut with Samantha (6 min) 
+Samantha: 'If the leg gives out, I'll stop. I won't limp. Match my rhythm or we both freeze.' 
+Joe: 'Dawn's light is weak. I walk beside you, not behind. The hut is close.' 
+Joe: steps inside the hut, sweeping his gaze across the corners, under the bench, and behind the door. He finds the rope. 
+Joe: checks under the bench and behind the door for animals or traps, confirming the interior is clear. The interior is empty of animals or traps, but the cot, toys, and other items remain undisturbed on the floor. 
+Samantha: 'The platform smelled of ozone. A red door. Someone screaming my name. Take it.' 
+Joe: 'I'm Sam. I'm Joe. Stay low. We move now.' 
+Samantha: extends her bruised hand, palm up, waiting for Joe to place the watch into it without touching her skin. 
+Samantha: curls her fingers around the cold metal of the wristwatch, claiming it as her own. The watch leaves the ground, now held securely in her hand. 
+ ---- Joe finds a rope inside the hut.; Joe confirms the hut holds no animals or traps.; Samantha claims the wristwatch as her own.; Samantha describes a vision of a red door and screaming.; Joe speaks a confused line claiming both names.; Samantha refuses skin contact when taking the watch.
+ 
+coda: Joe admits his emptiness and finds a rope, while Samantha seals the door with a branch and shares memories of a platform and red door. Finally, Samantha claims the wristwatch, taking it into her palm without skin contact, leaving the two characters bound by this silent exchange. 
+
+----- ACT 4 ----- Closing 
+ -----scene----- The Branch Given
+    Setting: the fallen branch, 2024-06-16 06:34 (dawn) 
+    Samantha and Joe step out of the hut together at first light and cross to the large fallen branch lying in the clearing; she carries the wristwatch she has just claimed, he the rope he found inside, and neither has spoken of what comes next. 
+Samantha: snaps a limb from the fallen wood and extends it, palm up, to Joe. The wristwatch remains securely in Samantha's possession. Joe stands facing her, still carrying the rope, with no change in their positions or belongings. 
+Samantha: 'No words. Just hold it. We walk together or not at all.' 
+Joe: 'Understood. No chatter. Just the rope and the light.' 
+Samantha: presses the broken limb into Joe's open palm, her eyes locked on his face. Joe's hand closes around the wood, receiving it. 
+Samantha: pivots her body toward the spring and takes the first deliberate step, leaving Joe behind. 
+Joe: accepts the broken limb from Samantha's palm, closing his fingers around it firmly. The broken limb is now secured in Joe's hand, transferring possession from Samantha to Joe. 
+Joe: 'The grain runs northeast. That's the water's pull. I'll follow your stride.' 
+Samantha: 'Don't narrate the map. Keep your eyes on the thicket. I walk first. If you fall behind, I don't look back.' 
+Samantha: leaves with Joe. 
+ ---- Samantha breaks a branch from the fallen wood.; Samantha sets the branch in Joe's hand.; They turn together toward the water.; They walk without naming the branch.; Samantha keeps the wristwatch; Joe keeps the rope.; Samantha walks first and will not look back for Joe.
+ 
+ -----scene----- Neither in Front
+    Setting: the spring, 2024-06-16 07:04 (morning) 
+    Morning warms the trail as Samantha and Joe walk the last stretch to the spring, her bruised leg setting a pace Joe matches without overtaking. At the water's edge lies a woman's wristwatch, stopped, its face catching the light. 
+    Samantha and Joe walk to the spring (15 min). 
+Samantha: sets her stride to match Joe's, walking the final stretch to the water's edge side by side, her bruised leg setting the rhythm. 
+Joe: kneels at the water's edge, mirroring Samantha's stillness before lowering his face to sip slowly. The water ripples and settles as he drinks, quenching his thirst while Samantha remains still nearby. 
+Samantha: kneels beside Joe at the spring, lowering her face to drink without looking at him. Her lips touch the cold water and she swallows, quenching her thirst while remaining silent and still. 
+Joe: ...Joe steadies his breathing, letting the water's ripple fade, choosing stillness over the urge to speak or analyze the watch.... 
+Joe: ...The water is clear. Her breathing slows. I must be the stone, not the current. Let the silence do the work.... 
+Joe: observes the spring's surface settling into perfect, glass-like stillness, confirming the water's clarity and calm. He notes Samantha's profile against the morning light, her expression unreadable but steady. 
+ ---- Samantha and Joe kneel and drink side by side at the spring.; Neither drinks in front of the other.; Samantha matched her pace to Joe's despite her bruised leg.; Joe chose silence over speaking to Samantha.; Samantha drank without looking at Joe.
+ 
+coda: Samantha breaks a branch and places it in Joe’s hand, keeping her wristwatch while he holds the rope. They walk side by side to the spring, matching their pace despite Samantha’s bruised leg. They kneel together to drink, remaining silent and still, leaving them united at the water’s edge. 
+
+----- end of episode -----

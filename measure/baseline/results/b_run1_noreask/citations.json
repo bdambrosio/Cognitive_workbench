@@ -1,0 +1,659 @@
+[
+ {
+  "claim_id": 4,
+  "document": "LICENSE",
+  "lines": [
+   1,
+   12
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 4,
+  "document": "README.md",
+  "lines": [
+   58,
+   58
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 40,
+  "document": "backend/src/config.rs",
+  "lines": [
+   64,
+   64
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 40,
+  "document": "backend/src/database/events.rs",
+  "lines": [
+   34,
+   35
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 40,
+  "document": ".gitignore",
+  "lines": [
+   15,
+   18
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 40,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   92,
+   93
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 41,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   318
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 41,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   145,
+   147
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 43,
+  "document": "deploy/Containerfile",
+  "lines": [
+   4,
+   4
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 43,
+  "document": "deploy/compose.yaml",
+  "lines": [
+   4,
+   8
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 43,
+  "document": ".github/workflows/test-and-release.yml",
+  "lines": [
+   241,
+   243
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 47,
+  "document": "backend/src/config.rs",
+  "lines": [
+   221,
+   225
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 47,
+  "document": "backend/src/auth.rs",
+  "lines": [
+   115,
+   119
+  ],
+  "status": "elsewhere"
+ },
+ {
+  "claim_id": 47,
+  "document": "backend/src/services/post.rs",
+  "lines": [
+   187,
+   188
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 49,
+  "document": "README.md",
+  "lines": [
+   94,
+   95
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 49,
+  "document": "backend/src/database/events.rs",
+  "lines": [
+   167,
+   167
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 49,
+  "document": "backend/src/database/events.rs",
+  "lines": [
+   160,
+   160
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 50,
+  "document": "README.md",
+  "lines": [
+   94,
+   95
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 50,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   279,
+   280
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 50,
+  "document": "backend/src/main.rs",
+  "lines": [
+   45,
+   50
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 52,
+  "document": "README.md",
+  "lines": [
+   98,
+   99
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 52,
+  "document": "backend/src/auth.rs",
+  "lines": [
+   121,
+   122
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 52,
+  "document": "docs/CLI.md",
+  "lines": [
+   272,
+   273
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 55,
+  "document": "backend/src/config.rs",
+  "lines": [
+   307,
+   310
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 55,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   131,
+   133
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 55,
+  "document": "README.md",
+  "lines": [
+   126,
+   126
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 8,
+  "document": ":",
+  "lines": [
+   193,
+   195
+  ],
+  "status": "no such document (document ':' is not in the materials)"
+ },
+ {
+  "claim_id": 58,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   279,
+   280
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 58,
+  "document": null,
+  "lines": [
+   181,
+   181
+  ],
+  "status": "no such document (document None is not a name)"
+ },
+ {
+  "claim_id": 58,
+  "document": null,
+  "lines": [
+   187,
+   189
+  ],
+  "status": "no such document (document None is not a name)"
+ },
+ {
+  "claim_id": 58,
+  "document": null,
+  "lines": [
+   216,
+   216
+  ],
+  "status": "no such document (document None is not a name)"
+ },
+ {
+  "claim_id": 58,
+  "document": null,
+  "lines": [
+   185,
+   186
+  ],
+  "status": "no such document (document None is not a name)"
+ },
+ {
+  "claim_id": 15,
+  "document": ".github/workflows/test-and-release.yml",
+  "lines": [
+   124,
+   128
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 17,
+  "document": "deploy/compose.yaml",
+  "lines": [
+   4,
+   6
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 17,
+  "document": "deploy/compose.yaml",
+  "lines": [
+   106,
+   117
+  ],
+  "status": "missing"
+ },
+ {
+  "claim_id": 18,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   89,
+   94
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 18,
+  "document": "backend/src/config.rs",
+  "lines": [
+   307,
+   308
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 27,
+  "document": "backend/src/config.rs",
+  "lines": [
+   61,
+   66
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 27,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   89,
+   95
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 28,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   66,
+   76
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 28,
+  "document": "backend/src/config.rs",
+  "lines": [
+   61,
+   66
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 33,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   84,
+   85
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 33,
+  "document": "backend/src/config.rs",
+  "lines": [
+   307,
+   308
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 46,
+  "document": "backend/src/config.rs",
+  "lines": [
+   309,
+   310
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 46,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   302,
+   303
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 48,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   132,
+   134
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 48,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   41,
+   43
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 50,
+  "document": "backend/src/config.rs",
+  "lines": [
+   311,
+   313
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 50,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   302,
+   303
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 51,
+  "document": "backend/src/config.rs",
+  "lines": [
+   316,
+   318
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 51,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   304,
+   305
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 52,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   318
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 53,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   318
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 53,
+  "document": "backend/src/database/utils.rs",
+  "lines": [
+   302,
+   305
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 54,
+  "document": "backend/src/config.rs",
+  "lines": [
+   314,
+   318
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 57,
+  "document": "backend/src/config.rs",
+  "lines": [
+   316,
+   318
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 118,
+  "document": "README.md",
+  "lines": [
+   94,
+   95
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 1,
+  "document": "",
+  "lines": [
+   0,
+   0
+  ],
+  "status": "no such document (document '' is not a name)"
+ },
+ {
+  "claim_id": 1,
+  "document": "backend/src/config.rs",
+  "lines": [
+   167,
+   167
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 2,
+  "document": "backend/src/tests/basics.rs",
+  "lines": [
+   70,
+   74
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 2,
+  "document": "backend/src/config.rs",
+  "lines": [
+   181,
+   189
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 3,
+  "document": "backend/src/database/events.rs",
+  "lines": [
+   30,
+   35
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 3,
+  "document": "backend/src/database/queries.rs",
+  "lines": [
+   91,
+   100
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 4,
+  "document": "frontend/index.html",
+  "lines": [
+   292,
+   310
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 5,
+  "document": "backend/src/config.rs",
+  "lines": [
+   170,
+   178
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 5,
+  "document": "docs/INSTALLATION.md",
+  "lines": [
+   118,
+   119
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 6,
+  "document": "backend/Cargo.lock",
+  "lines": [
+   511,
+   527
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 7,
+  "document": "backend/Cargo.lock",
+  "lines": [
+   1683,
+   1687
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 8,
+  "document": "backend/Cargo.lock",
+  "lines": [
+   1683,
+   1690
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 9,
+  "document": "LICENSE",
+  "lines": [
+   1,
+   3
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 9,
+  "document": "README.md",
+  "lines": [
+   12,
+   12
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 10,
+  "document": "README.md",
+  "lines": [
+   122,
+   125
+  ],
+  "status": "exact"
+ },
+ {
+  "claim_id": 11,
+  "document": "-",
+  "lines": [
+   1,
+   1
+  ],
+  "status": "no such document (document '-' is not in the materials)"
+ }
+]
