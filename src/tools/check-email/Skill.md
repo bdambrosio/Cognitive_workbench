@@ -51,4 +51,4 @@ Without both, the tool returns an error and no data.
 ## Notes
 
 - Each email shows From, To, Date and Subject, then the body. The body shown is cut at 4,000 characters per message; a line after it gives the full length.
-- Body prefers plain text; HTML is tag-stripped as fallback.
+- The body is the HTML part read as text (style and script left out, link targets not shown), or the plain-text part when there is no HTML.

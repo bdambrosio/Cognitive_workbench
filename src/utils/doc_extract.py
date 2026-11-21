@@ -182,6 +182,33 @@ def html_to_markdown(source: Union[str, Path]) -> str:
     return "\n\n".join(parts).strip()
 
 
+# Characters some HTML mail repeats to pad the inbox preview line; on a line
+# of their own they carry no text.
+_INVISIBLE = "".join(map(chr, (
+    0x20, 0xA0, 0xAD, 0x34F, 0x200B, 0x200C, 0x200D, 0x200E, 0x2060, 0xFEFF)))
+
+
+def html_to_text(html: str) -> str:
+    """The text a reader sees in an HTML message, one line per block or
+    table cell.
+    Style, script and head elements are left out; tables are read in
+    document order without markdown, because mail lays out a page with
+    nested tables and `html_to_markdown` repeats the text of each nested
+    table in every enclosing row. Link targets are not included."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["style", "script", "head"]):
+        tag.decompose()
+    # A block element or a table cell starts a new line; inline elements
+    # (b, a, span) stay inside the sentence they are part of.
+    for tag in soup.find_all(list(_HTML_BLOCKS | {"br", "tr", "td", "th", "table"})):
+        tag.insert_before("\n")
+        tag.insert_after("\n")
+    lines = (" ".join(line.split()) for line in soup.get_text().splitlines())
+    return "\n".join(line for line in lines if line.strip(_INVISIBLE))
+
+
 def extract_to_markdown(path: Union[str, Path],
                         *, max_pages: Optional[int] = None) -> str:
     """Dispatch on file extension and extract to markdown. Handles PDF and

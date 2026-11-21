@@ -8,15 +8,15 @@ Env vars:
   GMAIL_ADDRESS      — Gmail address (also the IMAP username)
   GMAIL_APP_PASSWORD — 16-char App Password from Google Account settings
 
-Zero pip dependencies — stdlib only (imaplib, email, ssl).
+HTML bodies are read with BeautifulSoup (utils.doc_extract.html_to_text).
 """
 
 import email
+import email.policy
 import email.utils
 import imaplib
 import logging
 import os
-import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -28,6 +28,7 @@ try:
 except ImportError:
     InfospaceExecutor = Any  # type: ignore[assignment,misc]
 
+from utils.doc_extract import html_to_text  # noqa: E402
 from utils.imap_utils import (IMAPConnection as _IMAPConnection,  # noqa: E402
                               decode_header as _decode_header)
 
@@ -186,23 +187,6 @@ def _fetch_emails(conn: imaplib.IMAP4_SSL, folder: str,
 # Parse a single email
 # ---------------------------------------------------------------------------
 
-def _strip_html(html: str) -> str:
-    """Rough tag strip for HTML fallback — not a full parser."""
-    text = re.sub(r'<style[^>]*>.*?</style>', '', html, flags=re.DOTALL | re.IGNORECASE)
-    text = re.sub(r'<script[^>]*>.*?</script>', '', text, flags=re.DOTALL | re.IGNORECASE)
-    text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
-    text = re.sub(r'</?p[^>]*>', '\n', text, flags=re.IGNORECASE)
-    text = re.sub(r'<[^>]+>', '', text)
-    text = re.sub(r'&nbsp;', ' ', text)
-    text = re.sub(r'&amp;', '&', text)
-    text = re.sub(r'&lt;', '<', text)
-    text = re.sub(r'&gt;', '>', text)
-    text = re.sub(r'&#\d+;', '', text)
-    # Collapse blank lines
-    text = re.sub(r'\n{3,}', '\n\n', text)
-    return text.strip()
-
-
 def _parse_email(raw_bytes: bytes) -> Dict[str, Any]:
     """Extract subject/from/to/date/message_id/body_text from raw MIME."""
     msg = email.message_from_bytes(raw_bytes)
@@ -220,40 +204,36 @@ def _parse_email(raw_bytes: bytes) -> Dict[str, Any]:
         if parsed:
             date_iso = parsed.isoformat()
 
-    # Extract body: prefer text/plain, fall back to tag-stripped HTML
-    body_text = ''
-    body_html = ''
+    # Extract body: the HTML part read as text, or the text/plain part when
+    # there is no HTML. Mail generators fill the plain part with whatever
+    # they have: on 2026-11-21, 3 of 40 messages had a plain part that was
+    # the template's CSS or invisible padding, while their HTML read cleanly.
+    # get_body picks the message's own body alternative, so the HTML of a
+    # forwarded message or of an attached file is not taken for the body.
+    def part_text(part) -> str:
+        if part is None:
+            return ''
+        payload = part.get_payload(decode=True) or b''
+        text = payload.decode(part.get_content_charset() or 'utf-8',
+                              errors='replace')
+        return html_to_text(text) if part.get_content_type() == 'text/html' \
+            else text
 
-    if msg.is_multipart():
-        for part in msg.walk():
-            content_type = part.get_content_type()
-            disposition = str(part.get('Content-Disposition', ''))
-            if 'attachment' in disposition:
-                continue
-            if content_type == 'text/plain' and not body_text:
-                payload = part.get_payload(decode=True)
-                if payload:
-                    charset = part.get_content_charset() or 'utf-8'
-                    body_text = payload.decode(charset, errors='replace')
-            elif content_type == 'text/html' and not body_html:
-                payload = part.get_payload(decode=True)
-                if payload:
-                    charset = part.get_content_charset() or 'utf-8'
-                    body_html = payload.decode(charset, errors='replace')
-    else:
-        content_type = msg.get_content_type()
-        payload = msg.get_payload(decode=True)
-        if payload:
-            charset = msg.get_content_charset() or 'utf-8'
-            decoded = payload.decode(charset, errors='replace')
-            if content_type == 'text/plain':
-                body_text = decoded
-            elif content_type == 'text/html':
-                body_html = decoded
-
-    # Use plain text if available, otherwise strip HTML
-    if not body_text and body_html:
-        body_text = _strip_html(body_html)
+    body_msg = email.message_from_bytes(raw_bytes, policy=email.policy.default)
+    html_part = body_msg.get_body(('html',))
+    plain_part = body_msg.get_body(('plain',))
+    # A part with a file name is an attached file, even when its disposition
+    # says inline; it is read only when the message has no other body.
+    unnamed = [p for p in (html_part, plain_part)
+               if p is not None and not p.get_filename()]
+    named = [p for p in (html_part, plain_part)
+             if p is not None and p.get_filename()]
+    # get_body passes over a part marked as an attachment, so a message
+    # that is one such text part has no body without this.
+    if not body_msg.is_multipart() and body_msg.get_content_maintype() == 'text':
+        named.append(body_msg)
+    body_text = next((t for t in map(part_text, unnamed) if t), '') \
+        or next((t for t in map(part_text, named) if t), '')
 
     # Cap body length
     if len(body_text) > MAX_BODY_CHARS:
@@ -294,7 +274,10 @@ def react_invoke(args, *, character_name=None, backend=None, logger=None):
     # observation is the mail itself: headers, then the body, newest first.
     note_ids = (result.get("extra") or {}).get("note_ids") or []
     if out.get("status") == "ok" and note_ids:
-        out["text"] = "\n\n---\n\n".join(
+        # The count comes first so that a cut body is not read as a cut
+        # listing (2026-11-20: one email, read as many, 12 extra calls).
+        count = f"{len(note_ids)} email{'' if len(note_ids) == 1 else 's'}."
+        out["text"] = count + "\n\n" + "\n\n---\n\n".join(
             _format_email(entry.get("tool_metadata") or {}, mgr.get_note_text(nid))
             for nid, entry in zip(note_ids, mgr.tool_meta()))
     return out

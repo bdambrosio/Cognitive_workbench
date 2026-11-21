@@ -59,6 +59,49 @@ def test_long_body_is_cut_and_the_full_length_is_stated(check_email):
     assert "6003" in out["text"]
 
 
+def test_observation_opens_with_the_number_of_emails(check_email):
+    # 2026-11-20: with one email whose body was cut, DeepSeek read the cut
+    # as the listing being cut and spent 12 calls looking for more mail.
+    one = check_email([_raw("Alice <alice@example.com>", "Long", "a" * 6000)])
+    assert one["text"].splitlines()[0] == "1 email."
+    two = check_email([_raw("A <a@example.com>", "x", "y"),
+                       _raw("B <b@example.com>", "z", "w")])
+    assert two["text"].splitlines()[0] == "2 emails."
+
+
+def _raw_alternative(sender, subject, plain, html):
+    return (f"From: {sender}\r\nTo: me@example.com\r\nSubject: {subject}\r\n"
+            f"Date: Mon, 05 Oct 2026 08:00:00 -0700\r\n"
+            f"Content-Type: multipart/alternative; boundary=b\r\n\r\n"
+            f"--b\r\nContent-Type: text/plain\r\n\r\n{plain}\r\n"
+            f"--b\r\nContent-Type: text/html\r\n\r\n{html}\r\n"
+            f"--b--\r\n").encode()
+
+
+def test_body_is_the_html_text_when_the_plain_part_is_template_css(check_email):
+    # 2026-11-21: a shipping notice whose text/plain part was 12,800
+    # characters of the template's CSS; Jill saw only CSS.
+    css = "/* What it does: Remove spaces */ html, body { margin: 0 auto; }"
+    html = ("<html><head><style>" + css + "</style></head><body><table><tr><td>"
+            "<p>Your order JT1 has shipped.</p></td></tr></table></body></html>")
+    out = check_email([_raw_alternative("Shop <s@example.com>", "Shipped", css, html)])
+    assert "Your order JT1 has shipped." in out["text"]
+    assert "margin" not in out["text"]
+
+
+def test_forwarded_message_shows_the_senders_note_not_the_forwarded_html(check_email):
+    from email.message import EmailMessage
+    forwarded = EmailMessage()
+    forwarded["Subject"] = "Original"
+    forwarded.set_content("<p>Forwarded newsletter.</p>", subtype="html")
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = "A <a@example.com>", "me@example.com", "Fwd"
+    msg.set_content("Please read the second item.")
+    msg.add_attachment(forwarded)
+    out = check_email([msg.as_bytes()])
+    assert "Please read the second item." in out["text"]
+
+
 class _Server:
     """Folders of raw messages behind the IMAP calls the tool makes. Parses
     a folder name as Gmail does: a name with a space must be quoted."""
