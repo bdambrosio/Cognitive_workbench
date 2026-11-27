@@ -3124,6 +3124,30 @@ class ConcernsMixin:
             "holds, others should not repeat at all. My procedure above "
             "says which.\n" + "\n".join(lines))
 
+    def _note_cut_fire(self, concern_id: str, tools: List[str]) -> None:
+        """Add one line to the root concern's work-in-progress note saying
+        that a fire stopped for a waiting person and which steps it had
+        carried out. Written by code, with no model call: the next fire is
+        always given this note, and the line is what stops it repeating a
+        step that had an effect (a message sent, a note written)."""
+        try:
+            root = self.resource_manager.get_resource(
+                self._root_concern_id(concern_id))
+            if not root:
+                return
+            props = root.setdefault('properties', {})
+            now_iso = datetime.now(timezone.utc).isoformat()
+            entry = (f"FIRE STOPPED ({now_iso[:16]} UTC): a person was waiting. "
+                     f"Steps already carried out, not to be repeated: "
+                     f"{', '.join(tools)}.")
+            prev = str(props.get('wip', '') or '').strip()
+            wip = (prev + "\n" + entry) if prev else entry
+            props['wip'] = wip[-_CONCERN_WIP_MAX_CHARS:]
+            props['wip_updated_at'] = now_iso
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] could not note the cut "
+                           f"fire on {concern_id}: {e}")
+
     def _update_concern_wip(self, concern_id: str, fire_text: str,
                             log: List[Tuple[str, str]], reply: str,
                             exit_reason: str) -> None:

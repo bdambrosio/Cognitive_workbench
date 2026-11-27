@@ -123,6 +123,25 @@ class ReactMixin:
         self._affect.exit_loop()
         return '', log, iters, 'interrupted'
 
+    def _person_is_waiting(self) -> bool:
+        """True in a cuttable autonomous turn (see `_process_user_turn`)
+        while a person's message is in the inbox. The loop reads it before
+        each model call only. An action the model has already chosen is
+        carried out first, so a finished reply is not thrown away and the
+        trace never shows an action without its result."""
+        ct = getattr(self, '_current_turn', None) or {}
+        waiting = getattr(getattr(self, '_inbox', None), 'person_waiting', None)
+        return bool(ct.get('cuttable') and waiting and waiting())
+
+    def _preempted_exit(self, i: int, log: List[Tuple[str, str]],
+                        iters: List[Dict[str, Any]]
+                        ) -> Tuple[str, List[Tuple[str, str]], List[Dict[str, Any]], str]:
+        logger.info(f"[{self.character_name}] ReAct iter {i+1}: stopping, a "
+                    f"person's message is waiting")
+        self._clear_status()
+        self._affect.exit_loop()
+        return '', log, iters, 'preempted'
+
     # ------------------------------------------------------------------
     # ReAct loop — single-action-per-iteration tool use for chat.
     #
@@ -543,6 +562,8 @@ class ReactMixin:
         for i in range(REACT_MAX_ITERS):
             if self._interrupt_requested:
                 return self._interrupted_exit(i, log, iters)
+            if self._person_is_waiting():
+                return self._preempted_exit(i, log, iters)
             self._affect.set_react_iter(i + 1)
             # Budget nudge: yield-adherence is decided at the moment the
             # budget runs short, not when the catalog was read ~2k tokens

@@ -82,6 +82,7 @@ from chat.prompts import (  # noqa: E402,F401
     _ATTRIBUTION_OBS_CAP)
 from chat.disposition import DispositionMixin  # noqa: E402
 from chat.background import BackgroundMixin, HUMAN_SOURCES  # noqa: E402
+from chat.inbox import PersonFirstInbox  # noqa: E402
 from chat.actions import ActionsMixin  # noqa: E402
 from chat.zenoh_io import ZenohMixin, AGENT_HOP_BUDGET  # noqa: E402
 
@@ -716,7 +717,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         self._init_background()
 
         # ---- Zenoh wiring ----
-        self._inbox: "queue.Queue[dict]" = queue.Queue()
+        self._inbox = PersonFirstInbox(HUMAN_SOURCES)
         # A tick already queued and not yet handled. Ticks are a heartbeat,
         # not events: a long turn blocks the inbox, so a 20-minute turn used
         # to be followed by ~20 back-to-back autonomy passes on drain. Safe
@@ -950,6 +951,55 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             reasoning_levels=llm_cfg.get('reasoning_levels'),
         )
 
+    @staticmethod
+    def _turn_is_cuttable(autonomous: bool, concern_id: Optional[str],
+                          counterpart: Optional[str]) -> bool:
+        """Whether a turn stops for a waiting person: a concern fire (it has
+        a concern id) or a turn woken by finished dispatches (the only turn
+        given a counterpart). See the `cuttable` note in `_process_user_turn`."""
+        return bool(autonomous and (concern_id or counterpart is not None))
+
+    def _finish_preempted_turn(self, source: str, text: str,
+                               log: List[Tuple[str, str]],
+                               iters: List[Dict[str, Any]], *,
+                               orientation: str, recall: Any,
+                               agent_concerns: Any, user_concerns: Any,
+                               image_ref: Optional[str],
+                               fire_id: Optional[str],
+                               concern_id: Optional[str]) -> None:
+        """End an autonomous turn that stopped because a person's message was
+        waiting (agreed with Jill, 2026-11-27). Nothing is published and the
+        concern is not marked as acted on, so it is due again at the next
+        tick, subject to triage like any fire. What the turn already did
+        stays done, and two records say so: its trace, written as one of her
+        own autonomous turns, and the concern's work-in-progress note, which
+        the next fire is always given. Dispatch results the turn was given go
+        back to the holding list."""
+        self._last_turn_preempted = True
+        self._last_turn_preempted_steps = len(iters)
+        if concern_id and iters:
+            tools = [str((self._parse_react_action(it.get('raw') or '') or {})
+                         .get('tool') or '?') for it in iters]
+            self._note_cut_fire(concern_id, tools)
+        self._return_background_results(self._background_turn_results)
+        self._background_turn_results = []
+        if iters:
+            self._write_react_trace(
+                source, text, log, iters, '(stopped: a person was waiting)',
+                'preempted', recall=recall, image_ref=image_ref)
+            self._write_reasoning_history(
+                source, text, iters, '(stopped: a person was waiting)',
+                'preempted', orientation=orientation, recall=recall,
+                agent_concerns=agent_concerns, user_concerns=user_concerns,
+                autonomous=True, image_ref=image_ref, fire_id=fire_id)
+        try:
+            self._persist_to_disk()
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] persist after a "
+                           f"preempted turn failed: {e}")
+        logger.info(f"[{self.character_name}] autonomous turn stopped after "
+                    f"{len(iters)} step(s): a person's message was waiting")
+
     def _finish_interrupted_turn(self, source: str, text: str,
                                  log: List[Tuple[str, str]],
                                  iters: List[Dict[str, Any]], *,
@@ -961,7 +1011,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         it would record conclusions about a message the person withdrew.
         What the turn already did stays done, and three records are kept:
         a mark after the person's message in the conversation, the turn's
-        trace, and a one-line note for the turns that follow."""
+        trace, and a one-line note for the turns that follow. Dispatch
+        results the turn was given go back to the holding list."""
+        self._return_background_results(self._background_turn_results)
+        self._background_turn_results = []
         self.store.record_outgoing(source, INTERRUPTED_MARK,
                                    act_type='interrupted')
         self._append_conversation_entry(
@@ -2225,6 +2278,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # only while _current_turn is a person's turn, so an Esc for this
         # turn cannot arrive before this line and be lost.
         self._interrupt_requested = False
+        self._last_turn_preempted = False
         # try/finally so a crash mid-turn doesn't leave _current_turn
         # set forever.
         self._current_turn = {
@@ -2235,6 +2289,15 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             'autonomous_concern_id': autonomous_concern_id,
             # Set only on a turn woken by a finished dispatch: whom it answers.
             'counterpart': counterpart,
+            # A turn that ends itself between steps when a person's message
+            # is waiting (chat/react.py). Only the two kinds whose input is
+            # not lost by stopping: a concern fire, whose concern fires
+            # again, and a turn woken by finished dispatches, whose results
+            # go back to the holding list. A sensor report, a scheduled item
+            # and a reminder are each consumed when their turn starts, so
+            # those turns run to the end.
+            'cuttable': self._turn_is_cuttable(
+                autonomous, autonomous_concern_id, counterpart),
             # Set on an autonomous turn: what started it, as the outputs
             # window shows it beside the reply. Unset, the turn's source
             # is shown (a person, an agent, or a sensor by name).
@@ -2419,6 +2482,13 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 source, text, log, iters, orientation=orientation,
                 recall=recall, agent_concerns=agent_concerns,
                 user_concerns=user_concerns, image_ref=image_ref)
+            return
+        if exit_reason == 'preempted':
+            self._finish_preempted_turn(
+                source, text, log, iters, orientation=orientation,
+                recall=recall, agent_concerns=agent_concerns,
+                user_concerns=user_concerns, image_ref=image_ref,
+                fire_id=fire_id, concern_id=autonomous_concern_id)
             return
         if not autonomous and source in HUMAN_SOURCES:
             self._interrupted_note = None
@@ -2823,8 +2893,16 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # autonomy record (iters, exit_reason, response). Best effort
             # — if the trace can't be read, the JSONL line still has the
             # core fields.
+            cut_at_once = (getattr(self, '_last_turn_preempted', False)
+                           and not getattr(self, '_last_turn_preempted_steps', 0))
+            if cut_at_once:
+                # No trace record was written for this fire; the last record
+                # on file belongs to an earlier turn.
+                outcome['terminated'] = 'preempted'
+                outcome['react_iters'] = 0
+                outcome['react_exit_reason'] = 'preempted'
             try:
-                recs = self._load_reasoning_records()
+                recs = [] if cut_at_once else self._load_reasoning_records()
                 if recs:
                     last = recs[-1]
                     outcome['react_iters'] = int(last.get('iters', 0) or 0)
@@ -2839,6 +2917,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 logger.warning(f"[{self.character_name}] autonomy-trace read failed: {e}")
 
             self._write_autonomy_event(outcome)
+            preempted = getattr(self, '_last_turn_preempted', False)
 
             # Post-fire CLI coda: closes the visual loop the preamble opens.
             iters_n = outcome.get('react_iters', '?')
@@ -2859,6 +2938,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                     logger.info(f"[{self.character_name}] {coda}")
             except Exception as e:
                 logger.warning(f"[{self.character_name}] coda-print failed: {e}")
+            if preempted:
+                # A person is waiting: the other due concerns fire on a
+                # later tick.
+                break
 
     # ------------------------------------------------------------------
     # Sensor wiring — mirrors executive_node._start_sensors. Reads the

@@ -387,6 +387,29 @@ class BackgroundMixin:
             self._bg_log({'event': 'delivered', 'id': r['id'], 'label': r['label']})
         return taken
 
+    def _running_dispatches(self) -> List[Dict[str, Any]]:
+        """Label, tool and start time of each dispatch still running."""
+        with self._bg_lock:
+            return [{'label': j['label'], 'tool': j['tool'],
+                     'started_at': j['started_at']}
+                    for j in self._bg_running.values()]
+
+    def _return_background_results(self, results: List[Dict[str, Any]]) -> None:
+        """Put results back in the holding list, ahead of any that finished
+        since, when the turn they were given to stopped before it ended. A
+        wake-up is queued for them unless one is waiting."""
+        if not results:
+            return
+        with self._bg_lock:
+            self._bg_done = list(results) + self._bg_done
+            wake = not self._bg_running and not self._bg_wake_pending
+            if wake:
+                self._bg_wake_pending = True
+        for r in results:
+            self._bg_log({'event': 'returned', 'id': r['id'], 'label': r['label']})
+        if wake:
+            self._inbox.put({'kind': 'background'})
+
     def _handle_background_wake(self) -> None:
         """The inbox reached a `background` message. Run a turn on the held
         results unless autonomy is off or another turn already took them."""

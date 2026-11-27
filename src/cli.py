@@ -602,6 +602,9 @@ def _handle_query(session, character: str, data: dict, state: dict):
         backlog = int(result.get('inbox_backlog', 0) or 0)
         if backlog:
             _print_info(f"  inbox backlog: {backlog}")
+        for job in result.get('dispatches') or []:
+            _print_info(f"  running in the background: {job.get('label')} "
+                        f"({job.get('tool')}), started {job.get('started_at')}")
         last = result.get('last_reply_at')
         if last:
             _print_info(f"  last reply: {_elapsed_since(last)} ago")

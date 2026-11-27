@@ -490,6 +490,7 @@ class ZenohMixin:
             current_turn: dict | null,  # kind/source/text_preview/started_at
             post_turn_busy: bool,       # discourse + reflection still running
             inbox_backlog: int,         # queued user/tick items
+            dispatches: list,           # running dispatches: label, tool, started_at
             last_reply_at: str | null,  # ISO timestamp of last published reply
             character: str,
           }
@@ -529,6 +530,8 @@ class ZenohMixin:
                 'current_turn': ct,
                 'post_turn_busy': self._post_turn_busy,
                 'inbox_backlog': backlog,
+                # Dispatches still running: label, what runs, when it began.
+                'dispatches': self._running_dispatches(),
                 'last_reply_at': self._last_reply_at,
                 'character': self.character_name,
                 'log_dir': log_dir,
