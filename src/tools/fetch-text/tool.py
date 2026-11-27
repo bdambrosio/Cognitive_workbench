@@ -21,6 +21,7 @@ import warnings
 # Annotations widened to Any to keep the signatures honest about that.
 
 from utils.grobid import parse_pdf_grobid
+from utils.text_chunking import segment_text_boundary_aware
 
 try:
     from unstructured.partition.html import partition_html
@@ -58,6 +59,31 @@ def _success(executor: Any, result: str, extra: dict | None = None):
 
 
 _REACT_OBS_CAP = 8000  # cap fetched text in the ReAct working log
+_PART_CHARS = 7000     # size of one part of a long page; leaves room for the outline
+_PART_LABEL_CHARS = 100
+_OUTLINE_MAX_LINES = 30  # parts listed in the outline; the rest are counted
+
+
+def _part_label(part: str) -> str:
+    """What the outline shows for one part: its markdown heading lines if it
+    has any, otherwise its first line. Always words that are in the part."""
+    lines = [ln.strip() for ln in part.splitlines() if ln.strip()]
+    heads = [m.group(1).strip() for ln in lines
+             if (m := re.match(r'#{1,6}\s+(\S.*)', ln))][:4]
+    label = '; '.join(heads) or (lines[0] if lines else '')
+    return label[:_PART_LABEL_CHARS]
+
+
+def _part_number(value: Any) -> Optional[int]:
+    """The `part` argument as a whole number, or None if it is not one.
+    Accepts 2, 2.0 and "2", as the other tools do for numbers."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(number) if number == int(number) else None
 
 # GROBID gives research PDFs a section structure pymupdf cannot; it is
 # optional, and any failure falls back to pymupdf's flat page text.
@@ -129,6 +155,11 @@ def react_invoke(args, *, character_name=None, backend=None, logger=None):
     section_text = extra.get("section_text") or {}
     if out["status"] == "ok" and sections:
         names = [s["name"] for s in sections]
+        if args.get("part") is not None:
+            return {"status": "error",
+                    "text": ("this document has a section index, not numbered "
+                             "parts; use `section` with one of: "
+                             + ", ".join(names))}
         requested = args.get("section")
         if isinstance(requested, str) and requested.strip():
             name = _resolve_section(requested, names)
@@ -158,9 +189,41 @@ def react_invoke(args, *, character_name=None, backend=None, logger=None):
         out["text"] = "\n".join(lines)
         return out
 
+    # A long page with no section index is returned in numbered parts: the
+    # first call gives part 1 and an outline of the rest, built from the
+    # page's own lines, and a later call with `part` gives one part whole.
+    # Before 2026-11-27 the text was cut at the cap and the rest could not be
+    # read at all (a worker spent 9 of its 12 steps re-fetching one page).
     if out["status"] == "ok" and len(out["text"]) > _REACT_OBS_CAP:
-        out["text"] = out["text"][:_REACT_OBS_CAP].rstrip() + \
-            f"\n…[truncated at {_REACT_OBS_CAP} chars]"
+        parts = [c for c, _ in segment_text_boundary_aware(out["text"], _PART_CHARS)]
+        if args.get("part") is not None:
+            wanted = _part_number(args.get("part"))
+            if wanted is None or not 1 <= wanted <= len(parts):
+                return {"status": "error",
+                        "text": (f"`part` must be a whole number from 1 to "
+                                 f"{len(parts)} for this page")}
+            out["text"] = f"[part {wanted} of {len(parts)}]\n\n{parts[wanted - 1]}"
+            return out
+        outline = [f"  - part {n}  ({len(p):,} chars): {_part_label(p)}"
+                   for n, p in enumerate(parts[1:], 2)][:_OUTLINE_MAX_LINES]
+        unlisted = len(parts) - 1 - len(outline)
+        if unlisted:
+            outline.append(f"  - parts {len(outline) + 2} to {len(parts)} are "
+                           f"not listed; request them by number")
+        again = ("the same url and `render_js`" if render_js else "the same url")
+        out["text"] = (
+            f"[part 1 of {len(parts)}; the page has {len(out['text']):,} chars]\n\n"
+            + parts[0].rstrip()
+            + f"\n\nNot shown: {len(parts) - 1} further part(s). Each line below "
+              f"is words copied from that part (its headings, or else its first "
+              f"line), not a summary. Request one with {again} plus "
+              f"`\"part\": <number>`. The page is fetched again each time, so "
+              f"if it has changed the parts may not line up:\n"
+            + "\n".join(outline))
+    elif (out["status"] == "ok" and args.get("part") is not None
+          and _part_number(args.get("part")) != 1):
+        return {"status": "error",
+                "text": "this page fits in one part; call again without `part`"}
 
     # Surface HTML image candidates. Page text alone doesn't contain
     # og:image meta-tag URLs, so without this a downstream `display`
