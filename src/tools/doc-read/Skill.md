@@ -1,5 +1,6 @@
 ---
 name: doc-read
+read_only: true
 description: Read a PDF already on this machine. Returns a section index first, then any named section in full — the same way fetch-text reads a paper from a URL, for the case where the file is a local path instead. Use it when the user says they have downloaded or saved a document.
 args:
   path: required string — path to the file (absolute, or relative to the user's Downloads folder)

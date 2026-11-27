@@ -1,14 +1,25 @@
 """Background results and Bruce's schedule (agreed with Jill, 2026-10-01).
 
-BACKGROUND RESULTS. The `dispatch` action runs one existing tool, `inspect` or
-`search-web`, on a thread and returns at once with the label the agent gave
-it; her turn continues. Each finished result, or its failure, is held and
-added to the input of her next turn of any kind (a user turn, a sensor turn,
-a peer message, a concern fire, a scheduled item), tagged with its label and
-what was asked, and delivered exactly once: it is taken out of the holding
-list when that turn starts, whether the turn then speaks or stays silent.
-A finish also wakes her (2026-10-01, Bruce's question, Jill agreed): it puts
-one `background` message in her inbox unless one is already waiting there,
+BACKGROUND RESULTS. The `dispatch` action runs `inspect`, `search-web` or a
+`research` worker on a thread and returns at once with the label the agent
+gave it; her turn continues. A research worker (chat/subagents/research.py,
+2026-11-27) is a separate subagent with 12 steps. Its tools are the
+discovered tools whose Skill.md declares `read_only: true`, plus recall and
+inspect, and `obsidian`. `obsidian` is the one tool a worker has that
+writes: each worker is named `<character>-worker-<label>` and the vault tool
+places its notes in `CW/<that name>/`, so a note shows which worker wrote it.
+`tools` on the dispatch narrows the list for one worker. Each finished
+result, or its failure, is held until no dispatch is still running
+(2026-11-27), so results dispatched together arrive together. A dispatch
+still running after MAX_JOB_SECONDS is delivered as a failure and no longer
+holds the others back; what its thread returns later is discarded. The held
+results are then added to the input of her next turn of any kind (a user
+turn, a sensor turn, a peer message, a concern fire, a scheduled item), each
+tagged with its label and what was asked, and delivered exactly once: they
+are taken out of the holding list when that turn starts, whether the turn
+then speaks or stays silent.
+The last finish also wakes her (2026-10-01, Bruce's question, Jill agreed): it
+puts one `background` message in her inbox unless one is already waiting there,
 and when the loop reaches it, with autonomy on and results still held, she
 gets an autonomous turn on them, addressed to whoever the dispatching turn
 was with (for a concern fire, that fire's counterpart), free to stay silent.
@@ -71,6 +82,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import uuid
 from datetime import datetime, timedelta
@@ -80,9 +92,28 @@ logger = logging.getLogger(__name__)
 
 #: The tools `dispatch` may run. Each is an existing tool; dispatch changes
 #: only when its result arrives.
-DISPATCHABLE = ('inspect', 'search-web')
+DISPATCHABLE = ('inspect', 'search-web', 'research')
+#: The one tool a research worker has that writes. It is not declared
+#: `read_only`; it is given because the vault tool confines every write to
+#: `CW/<caller's name>/`, and each worker calls it under its own name.
+RESEARCH_VAULT_TOOL = 'obsidian'
+#: Built-in tools a research worker also gets. Both are subagents that only
+#: read: recall reads her memory directory, inspect reads the repository.
+RESEARCH_BUILTINS = {
+    'recall': ('`{"thought": "<one terse sentence>", "tool": "recall", "query": <string>}` — '
+               "ask a question of the dispatching agent's own memory (conversation "
+               "history, reasoning trace, stored memories). Read-only. Returns a "
+               "synthesized answer naming the files it read."),
+    'inspect': ('`{"thought": "<one terse sentence>", "tool": "inspect", "query": <string>}` — '
+                "ask a question of the dispatching agent's own code repository. "
+                "Read-only. Returns a synthesized answer with file:line citations."),
+}
 #: Dispatches running at once. A further dispatch is refused until one ends.
 MAX_RUNNING = 3
+#: Longest a dispatch may run. Past it the job is delivered as a failure and
+#: stops holding back the other results (Jill's amendment, 2026-11-27). Its
+#: thread cannot be stopped; whatever it returns later is discarded.
+MAX_JOB_SECONDS = 900
 SCHEDULE_FILE = 'schedule.yaml'
 SCHEDULE_FIRED_FILE = 'schedule_fired.json'
 DISPATCH_LOG = 'background_dispatch.jsonl'
@@ -166,7 +197,23 @@ class BackgroundMixin:
         except Exception as e:
             logger.warning(f"[{self.character_name}] background log write failed: {e}")
 
-    def _run_dispatch(self, label: str, tool: str, query: str) -> str:
+    def _research_tool_names(self) -> List[str]:
+        """Every tool a research worker may be given: the discovered tools
+        that declare `read_only: true`, then the vault tool, then recall and
+        inspect. A tool the scenario omits is left out, built-in or
+        discovered."""
+        omitted = set(getattr(self, '_omitted_tools', None) or [])
+        vault = ([RESEARCH_VAULT_TOOL]
+                 if RESEARCH_VAULT_TOOL in self._discovered_tools else [])
+        return self._read_only_tools() + [
+            t for t in vault + list(RESEARCH_BUILTINS) if t not in omitted]
+
+    def _research_worker_name(self, label: str) -> str:
+        """The name a worker has in the vault: its notes go to `CW/<name>/`."""
+        return f"{self.character_name}-worker-{label}"
+
+    def _run_dispatch(self, label: str, tool: str, query: str,
+                      tools: Any = None) -> str:
         label = str(label or '').strip()
         tool = str(tool or '').strip()
         query = str(query or '').strip()
@@ -177,6 +224,28 @@ class BackgroundMixin:
                     f"not {tool!r}")
         if not query:
             return "ERROR: dispatch needs a `query` for the tool"
+        worker_tools: Optional[List[str]] = None
+        if tool == 'research':
+            # The label becomes part of the worker's name and of a vault path.
+            if not re.fullmatch(r'[A-Za-z0-9_-]+', label):
+                return ("ERROR: the label of a research dispatch may contain only "
+                        "letters, digits, hyphens and underscores; it becomes the "
+                        "worker's name")
+            allowed = self._research_tool_names()
+            if tools is None:
+                worker_tools = allowed
+            elif (not isinstance(tools, list) or not tools
+                  or not all(isinstance(t, str) for t in tools)):
+                return "ERROR: `tools` must be a list of tool names, or be left out"
+            else:
+                refused = [t for t in tools if t not in allowed]
+                if refused:
+                    return (f"ERROR: a research worker cannot be given "
+                            f"{', '.join(refused)}; it can be given: "
+                            f"{', '.join(allowed)}")
+                worker_tools = [t for t in allowed if t in tools]
+        elif tools is not None:
+            return "ERROR: `tools` applies only to a research dispatch"
         with self._bg_lock:
             if label in self._bg_running:
                 return f"ERROR: a dispatch labelled {label!r} is still running"
@@ -185,6 +254,8 @@ class BackgroundMixin:
                         f"({', '.join(self._bg_running)}); wait for one to finish")
             turn = getattr(self, '_current_turn', None) or {}
             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': tool,
+                   **({'tools': worker_tools, 'narrowed': tools is not None}
+                      if worker_tools is not None else {}),
                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
                    # Whom the dispatching turn was with; the woken turn answers them.
                    'counterpart': (self._counterpart_for_turn(turn['source'])
@@ -192,9 +263,16 @@ class BackgroundMixin:
             self._bg_running[label] = job
         threading.Thread(target=self._bg_worker, args=(job,), daemon=True,
                          name=f"dispatch-{label}").start()
+        timer = threading.Timer(
+            MAX_JOB_SECONDS, self._bg_finish,
+            args=(job, f"ERROR: {tool} did not finish within "
+                       f"{MAX_JOB_SECONDS // 60} minutes and was abandoned"))
+        timer.daemon = True
+        timer.start()
         self._bg_log({'event': 'dispatched', **job})
-        return (f"OK: dispatched {label!r} ({tool}); it runs in the background and its "
-                f"result, or its failure, will be in the input of your next turn")
+        return (f"OK: dispatched {label!r} ({tool}); it runs in the background. Its "
+                f"result, or its failure, will be in the input of the first turn "
+                f"that starts after every dispatch you have running has finished")
 
     def _bg_run_tool(self, tool: str, query: str, backend) -> str:
         """The tool itself, on its own backend. Returns an OK:/EMPTY:/ERROR:
@@ -213,35 +291,85 @@ class BackgroundMixin:
                 continue_id=None)
             text = str(answer or '').strip()
             return ('OK: ' + text) if text else 'EMPTY: inspect subagent produced no answer'
-        mod = self._load_discovered_tool_module(tool)
-        invoke = getattr(mod, 'react_invoke', None) if mod is not None else None
-        if invoke is None:
-            return f"ERROR: tool {tool} failed to load"
-        result = invoke({'query': query}, character_name=self.character_name,
-                        backend=backend, logger=logger)
-        if not isinstance(result, dict):
-            return f"ERROR: {tool} returned non-dict ({type(result).__name__})"
-        text = str(result.get('text', '')).strip()
-        status = result.get('status')
-        if status == 'ok':
-            return 'OK: ' + text
-        if status == 'empty':
-            return 'EMPTY: ' + (text or f'{tool} produced no result')
-        return 'ERROR: ' + (text or f'{tool} failed')
+        return self._invoke_tool_outside_turn(tool, {'query': query}, backend)
+
+    def _research_traces_dir(self):
+        """Where a research worker writes its per-call trace. Beside memory/,
+        not under it, so recall does not read worker traces as memory."""
+        return self._memory_dir().parent / 'research_traces'
+
+    def _bg_run_research(self, job: Dict[str, Any], backend) -> str:
+        """One research worker over the tools named in the job. Every tool
+        call the worker makes uses the worker's backend."""
+        from chat.subagents.recall import recall as _recall
+        from chat.subagents.research import ResearchSubagent
+
+        def args_of(action: Dict[str, Any]) -> Dict[str, Any]:
+            return {k: v for k, v in action.items() if k not in ('thought', 'tool')}
+
+        def run_recall(action: Dict[str, Any]) -> str:
+            text = str(_recall(
+                query=str(action.get('query') or ''),
+                memory_dir=self._memory_dir(), llm_backend=backend,
+                trace_dir=self._subagent_traces_dir(),
+                reasoning_effort=self._reasoning_effort) or '').strip()
+            return ('OK: ' + text) if text else 'EMPTY: recall produced no answer'
+
+        builtin = {
+            'recall': run_recall,
+            'inspect': lambda a: self._bg_run_tool(
+                'inspect', str(a.get('query') or ''), backend),
+        }
+        worker_name = self._research_worker_name(job['label'])
+        tools: Dict[str, Any] = {}
+        for name in job['tools']:
+            if name in RESEARCH_BUILTINS:
+                tools[name] = (RESEARCH_BUILTINS[name], builtin[name])
+            else:
+                tools[name] = (
+                    self._render_discovered_tool_entry(name, self._discovered_tools[name]),
+                    lambda a, _n=name: self._invoke_tool_outside_turn(
+                        _n, args_of(a), backend, character_name=worker_name))
+        worker = ResearchSubagent(
+            tools, backend, self._research_traces_dir(),
+            reasoning_effort=self._reasoning_effort,
+            name=worker_name if RESEARCH_VAULT_TOOL in tools else None)
+        answer = worker.run(job['query'])
+        if worker.trace_path:
+            # Delivered with the result, so each quotation in the report can
+            # be checked against what the worker's tools returned.
+            job['trace'] = str(worker.trace_path)
+        text = str(answer or '').strip()
+        return ('OK: ' + text) if text else 'EMPTY: research worker produced no answer'
 
     def _bg_worker(self, job: Dict[str, Any]) -> None:
         try:
-            obs = self._bg_run_tool(job['tool'], job['query'], self._make_backend())
+            backend = self._make_backend()
+            if job['tool'] == 'research':
+                obs = self._bg_run_research(job, backend)
+            else:
+                obs = self._bg_run_tool(job['tool'], job['query'], backend)
         except Exception as e:
             logger.warning(f"[{self.character_name}] dispatch {job['label']!r} raised: {e}")
             obs = f"ERROR: {job['tool']} raised: {e}"
+        self._bg_finish(job, obs)
+
+    def _bg_finish(self, job: Dict[str, Any], obs: str) -> None:
+        """Move a job from running to held, with its result. Called by the
+        job's worker when it ends and by the job's timer at MAX_JOB_SECONDS;
+        whichever comes second finds the job gone and does nothing."""
         done = {**job, 'finished_at': datetime.now().isoformat(timespec='seconds'),
                 'result': obs}
         with self._bg_lock:
-            self._bg_running.pop(job['label'], None)
+            if self._bg_running.get(job['label']) is not job:
+                return
+            del self._bg_running[job['label']]
             self._bg_done.append(done)
-            wake = not self._bg_wake_pending
-            self._bg_wake_pending = True
+            # Results are held while any dispatch runs, so only the last
+            # finish wakes her.
+            wake = not self._bg_running and not self._bg_wake_pending
+            if wake:
+                self._bg_wake_pending = True
         if wake:
             self._inbox.put({'kind': 'background'})
         self._bg_log({'event': 'finished', 'id': job['id'], 'label': job['label'],
@@ -249,8 +377,11 @@ class BackgroundMixin:
 
     def _take_background_results(self) -> List[Dict[str, Any]]:
         """Every finished result not yet delivered, removed from the holding
-        list: a result reaches exactly one turn."""
+        list: a result reaches exactly one turn. Nothing is delivered while a
+        dispatch is still running."""
         with self._bg_lock:
+            if self._bg_running:
+                return []
             taken, self._bg_done = self._bg_done, []
         for r in taken:
             self._bg_log({'event': 'delivered', 'id': r['id'], 'label': r['label']})
@@ -261,7 +392,8 @@ class BackgroundMixin:
         results unless autonomy is off or another turn already took them."""
         with self._bg_lock:
             self._bg_wake_pending = False
-            held = list(self._bg_done)
+            # A dispatch started since the wake was queued: its finish wakes her.
+            held = [] if self._bg_running else list(self._bg_done)
         if not held or not getattr(self, '_autonomy_enabled', False):
             return
         labels = ", ".join(r['label'] for r in held)
@@ -277,9 +409,13 @@ class BackgroundMixin:
     def _render_background_results(self, results: List[Dict[str, Any]]) -> str:
         lines = ["## Background results (tasks I dispatched; each is shown to me once, here)"]
         for r in results:
-            lines.append(f"### {r['label']} — {r['tool']}: {r['query']}")
+            given = (f" (tools: {', '.join(r['tools'])})" if r.get('narrowed') else "")
+            lines.append(f"### {r['label']} — {r['tool']}{given}: {r['query']}")
             lines.append(f"(dispatched {r['started_at']}, finished {r['finished_at']}, local "
                          f"time; dispatched in a turn with {r.get('counterpart') or 'User'})")
+            if r.get('trace'):
+                lines.append(f"(the worker's trace, every tool call and what it "
+                             f"returned: {r['trace']})")
             lines.append(r['result'])
             lines.append("")
         return "\n".join(lines)

@@ -1,5 +1,6 @@
 ---
 name: fetch-text
+read_only: true
 description: Fetch the text content of a web page or PDF from a URL. Handles HTML, PDF, Markdown, plain text — auto-detects format. Research PDFs come back as a section index you can then read section by section.
 args:
   url: required string — the URL or base64-encoded PDF to fetch

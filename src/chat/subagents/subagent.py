@@ -176,6 +176,14 @@ class Subagent:
                 f"above already shows, and say plainly which part of the "
                 f"question you did not get to.")
 
+    def last_word_note(self) -> str:
+        """The note that asks for the last word at the step cap. The default
+        mentions cited spans, which only the code subagent carries."""
+        return ("NOTE: you are out of steps and no further tool will run. "
+                "Report what you found and what you did not get to, and stop: "
+                "emit a respond action now. Spans you cited are already "
+                "carried into your answer.")
+
     # -- the loop --------------------------------------------------------
 
     def continuation_preamble(self) -> str:
@@ -437,11 +445,7 @@ class Subagent:
             # through to the machine salvage below. Not counted against a
             # continuation's steps: the synthesis becomes the last log item.
             harness_marks = {'note': len(log_lines)}
-            log_lines.append(
-                "NOTE: you are out of steps and no further tool will run. "
-                "Report what you found and what you did not get to, and stop: "
-                "emit a respond action now. Spans you cited are already "
-                "carried into your answer.")
+            log_lines.append(self.last_word_note())
             # The shape is constrained, not just requested: on the first
             # live check the model answered the note with one more read.
             last_word_schema = {
@@ -505,8 +509,9 @@ class Subagent:
         suffix = self.answer_suffix()
         if suffix:
             answer = (answer or '') + suffix
-        write_subagent_trace(self.trace_dir, self.label, query, iters, answer,
-                             exit_reason)
+        #: Where this call's trace was written; None if the write failed.
+        self.trace_path = write_subagent_trace(
+            self.trace_dir, self.label, query, iters, answer, exit_reason)
         return answer
 
     _SALVAGE_PER_OBS = 600

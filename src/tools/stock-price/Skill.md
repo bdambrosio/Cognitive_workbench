@@ -1,5 +1,6 @@
 ---
 name: stock-price
+read_only: true
 description: Look up the current stock price (price, change, volume) for a ticker symbol. End-of-day data on the free tier.
 args:
   ticker: required string — ticker symbol, e.g. "AAPL", "MSFT", "TSLA"

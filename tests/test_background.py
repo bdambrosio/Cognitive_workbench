@@ -221,3 +221,44 @@ def test_an_item_whose_tools_cannot_be_read_does_not_run_without_a_limit(tmp_pat
         f"- text: Morning summary\n  at: '{past}'\n  tools: check-email\n")
     host = _Host(tmp_path)
     assert host._fire_due_schedule() is False and host.turns == []
+
+
+def test_results_are_held_until_every_dispatch_has_finished_then_wake_once(tmp_path):
+    release = {"fast": threading.Event(), "slow": threading.Event()}
+
+    def work(tool, query):
+        release[query].wait(5)
+        return f"OK: {query}"
+    host = _Host(tmp_path, work)
+    host._run_dispatch("fast", "inspect", "fast")
+    host._run_dispatch("slow", "inspect", "slow")
+    release["fast"].set()
+    _wait_for_results(host, 1)
+    assert host._take_background_results() == []          # one is still running
+    assert host._inbox.empty()
+    release["slow"].set()
+    _wait_for_results(host, 2)
+    assert host._inbox.get(timeout=5) == {'kind': 'background'}
+    assert host._inbox.empty()
+    assert sorted(r["label"] for r in host._take_background_results()) == ["fast", "slow"]
+
+
+def test_a_dispatch_past_its_time_limit_is_delivered_as_a_failure_and_releases_the_rest(tmp_path, monkeypatch):
+    import chat.background as background
+    monkeypatch.setattr(background, "MAX_JOB_SECONDS", 0.2)
+    stuck = threading.Event()
+
+    def work(tool, query):
+        if query == "stuck":
+            stuck.wait(5)
+        return f"OK: {query}"
+    host = _Host(tmp_path, work)
+    host._run_dispatch("good", "inspect", "good")
+    host._run_dispatch("stuck", "inspect", "stuck")
+    _wait_for_results(host, 2)
+    got = {r["label"]: r["result"] for r in host._take_background_results()}
+    assert got["good"] == "OK: good"
+    assert got["stuck"].startswith("ERROR: inspect did not finish")
+    stuck.set()                                       # the late return is discarded
+    threading.Event().wait(0.1)
+    assert host._take_background_results() == []

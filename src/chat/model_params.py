@@ -238,6 +238,20 @@ NONTHINKING_TEMPERATURE: Dict[str, float] = {
 # Matching is the same as MODEL_TEMPERATURE. A served model with no entry
 # raises when the flag is set. Provenance in docs/model-settings.md.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# CLASSIFIER TEMPERATURE. For a call whose whole output is one verdict, such
+# as the true/false answer of the `assess` tool. It applies to every model and
+# replaces the model's own temperature for that call: a verdict should be the
+# same when the same question is asked twice, and a model's agentic
+# temperature (1.0 for several above) makes it vary. The caller passes this
+# constant; it does not write a number.
+#
+# Bruce chose a named value here on 2026-11-27, on Jill's objection to
+# `assess` inheriting her model's 1.0. The value is the 0.0 `assess` already
+# used, so no call changed.
+# ---------------------------------------------------------------------------
+CLASSIFIER_TEMPERATURE: float = 0.0
+
 REASONING_LEVELS: Dict[str, Dict[str, object]] = {
     # GLM-5.3-Flash, any local quant (first: TabbyAPI, EXL3 sc_2.10bpw,
     # 2026-11-13). Its chat template accepts only low and high; any other

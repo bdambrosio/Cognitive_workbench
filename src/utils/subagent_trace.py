@@ -12,6 +12,7 @@ image ref alongside the iterations) and is deliberately left alone.
 
 import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -42,7 +43,8 @@ def write_subagent_trace(trace_dir: Path, label: str, query: str,
         trace_dir = Path(trace_dir)
         trace_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%SZ')
-        path = trace_dir / f'{label}_{ts}.txt'
+        # The suffix keeps two calls that end in the same second apart.
+        path = trace_dir / f'{label}_{ts}_{uuid.uuid4().hex[:6]}.txt'
         lines = [
             '=' * 80,
             f'[{label}] {ts} exit={exit_reason} iters={len(iters)}',

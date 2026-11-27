@@ -835,7 +835,8 @@ class ReactMixin:
             elif tool == 'dispatch':
                 obs = self._run_dispatch(
                     action.get('label'), action.get('run'),
-                    self._resolve_react_value(action.get('query', ''), log))
+                    self._resolve_react_value(action.get('query', ''), log),
+                    action.get('tools'))
             elif tool == 'actions':
                 obs = self._run_actions(
                     action.get('op'),

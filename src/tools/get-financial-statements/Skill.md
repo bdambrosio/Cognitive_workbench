@@ -1,5 +1,6 @@
 ---
 name: get_financial_statements
+read_only: true
 description: Fetch standardized financial statements (income, balance sheet, cash flow, earnings, company overview) for a ticker from Alpha Vantage. Returns combined annual+quarterly JSON for analysis.
 args:
   ticker: required string — ticker symbol, e.g. "AAPL", "IBM", "MSFT"

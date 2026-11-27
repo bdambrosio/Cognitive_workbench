@@ -85,7 +85,9 @@ class ToolsMixin:
     # tools that expose `react_invoke`. To add a tool: drop a dir under
     # src/tools/<name>/ with Skill.md (frontmatter: name, description,
     # args) and tool.py (function: react_invoke). No chat_loop edit
-    # required.
+    # required. Add `read_only: true` to the frontmatter only if the tool
+    # reads or computes and does nothing else; a research worker is given
+    # the tools that declare it and no others.
     #
     # Tools without `react_invoke` (e.g. filter-semantic — kept in
     # src/tools/ for future enablement but list-shape input not yet
@@ -176,8 +178,51 @@ class ToolsMixin:
                 "args": args_spec,
                 "module_path": tool_path,
                 "body": parts[2].strip(),
+                # Declared in the frontmatter as `read_only: true`: the tool
+                # only reads or computes. It does not store anything Jill
+                # later recalls, act outside the process, message anyone, or
+                # start further work. A research worker (chat/background.py)
+                # is given only tools that declare it; a tool that does not
+                # declare it is left out.
+                "read_only": fm.get("read_only") is True,
             }
         return registry
+
+    def _read_only_tools(self) -> List[str]:
+        """Names of the discovered tools that declare `read_only: true` and
+        are not omitted for this scenario, in catalog order."""
+        omitted = set(getattr(self, "_omitted_tools", None) or [])
+        return [n for n, m in self._discovered_tools.items()
+                if m.get("read_only") and n not in omitted]
+
+    def _invoke_tool_outside_turn(self, name: str, tool_args: Dict[str, Any],
+                                  backend, character_name: Optional[str] = None) -> str:
+        """Call a discovered tool from a background worker and return its
+        OK:/EMPTY:/ERROR: observation. Unlike `_dispatch_discovered_tool`
+        this touches no per-turn state: no $stepN resolution, no canvas, no
+        image slot, no provenance slot, and the caller's own backend.
+        `character_name` is the name the tool is called under when it is not
+        the character's own (a research worker's name)."""
+        mod = self._load_discovered_tool_module(name)
+        invoke = getattr(mod, "react_invoke", None) if mod is not None else None
+        if invoke is None:
+            return f"ERROR: tool {name} failed to load"
+        try:
+            result = invoke(tool_args,
+                            character_name=character_name or self.character_name,
+                            backend=backend, logger=logger)
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] tool {name} raised: {e}")
+            return f"ERROR: {name} raised: {e}"
+        if not isinstance(result, dict):
+            return f"ERROR: {name} returned non-dict ({type(result).__name__})"
+        text = str(result.get("text", "")).strip()
+        status = result.get("status")
+        if status == "ok":
+            return "OK: " + text
+        if status == "empty":
+            return "EMPTY: " + (text or f"{name} produced no result")
+        return "ERROR: " + (text or f"{name} failed")
 
     def _render_discovered_tool_entry(self, name: str, meta: Dict[str, Any]) -> str:
         """Render one discovered tool's catalog entry as a prompt block."""
@@ -520,9 +565,21 @@ class ToolsMixin:
         # on a thread, its result delivered into the next turn.
         tools.append(("dispatch",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"dispatch\", "
-            "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\", \"query\": <string>}` — "
-            "run `inspect` or `search-web` in the background and carry on with this turn. "
-            "It returns at once. When the work finishes, its result, or its failure, is put "
+            "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\"|\"research\", "
+            "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only)}` — "
+            "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
+            "`research` is a separate worker with no memory of this conversation: it gets only "
+            "the query, so the query must say what to find, from which kind of source, and for "
+            "what period. It has 12 steps and these tools: "
+            + ", ".join(self._research_tool_names()) + ". All of them only read or compute, "
+            "except that `obsidian` can also write: a worker's notes go to "
+            "`CW/<your name>-worker-<label>/` in the vault, not to your own area. `tools` "
+            "narrows the list for one worker. The label of a research dispatch is the "
+            "worker's name, so it may contain only letters, digits, hyphens and "
+            "underscores. It reports findings as claim, exact quotation and source, then what it "
+            "could not verify and what it did not reach. "
+            "It returns at once. Results are held until every dispatch you have running has "
+            "finished; then each result, or its failure, is put "
             "in the input of your next turn of any kind under 'Background results', tagged "
             "with the label and the query, and is shown there once only. Give each dispatch "
             "a label you will recognise later; a label still running cannot be reused. At "

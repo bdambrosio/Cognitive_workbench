@@ -1,5 +1,6 @@
 ---
 name: assess
+read_only: true
 description: Check whether text matches a natural-language condition. Returns "true" or "false". Auto-chunks long texts and short-circuits on first match.
 args:
   source: required string — text to evaluate (a `$stepN` binding or a literal)

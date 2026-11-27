@@ -99,9 +99,15 @@ def _vault_segments(file_path: str) -> List[str]:
             break
     segments: List[str] = []
     for seg in raw.split('/'):
-        if seg in ('', '.'):
+        # A segment is judged by what it decodes to: the HTTP client decodes
+        # `%2e%2e` to `..` after this check, and the server then resolves it.
+        from urllib.parse import unquote
+        plain = seg
+        while unquote(plain) != plain:
+            plain = unquote(plain)
+        if plain in ('', '.'):
             continue
-        if seg == '..':
+        if plain == '..':
             if not segments:
                 raise VaultPathError(
                     f"path climbs above the vault root: {file_path!r}")

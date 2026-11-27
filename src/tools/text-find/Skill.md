@@ -1,5 +1,6 @@
 ---
 name: text-find
+read_only: true
 description: Find a substring or pattern in a text document. Returns position with surrounding context. Deterministic — use this instead of asking the LLM to find substrings.
 args:
   source: required string — text to search (a `$stepN` binding or a literal)

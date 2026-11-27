@@ -1,5 +1,6 @@
 ---
 name: semantic-scholar
+read_only: true
 description: Search academic papers, or list one paper's references. Returns abstracts plus metadata (including a pdf_url) — use fetch-text on that pdf_url to read the paper itself. Use for scholarly literature, not general web content.
 args:
   query: required string (unless paper_id given) — search terms (e.g. "constitutional AI", "BERT pretraining")

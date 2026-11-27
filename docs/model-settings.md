@@ -69,6 +69,14 @@ likewise, because a shared `Qwen3.8` prefix would match every sibling in the
 family. A model id matching two keys with **different** temperatures raises
 rather than letting match order decide; matching two keys that agree is fine.
 
+## Classifier temperature — every model
+
+`CLASSIFIER_TEMPERATURE` is 0.0. A call whose whole output is one verdict
+passes it in place of the model's own temperature, so the same question gets
+the same answer twice. The `assess` tool is the one caller. Bruce chose a
+named value on 2026-11-27, after Jill objected to `assess` inheriting her
+model's 1.0; the number is the one `assess` already used.
+
 ## Reasoning levels — per model, local configs that opt in
 
 `REASONING_LEVELS` in `src/chat/model_params.py`, used only by a local config

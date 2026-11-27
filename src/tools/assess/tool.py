@@ -11,6 +11,7 @@ try:
     from infospace_executor import InfospaceExecutor
 except ImportError:
     InfospaceExecutor = Any  # type: ignore[assignment,misc]
+from chat.model_params import CLASSIFIER_TEMPERATURE
 from utils.text_chunking import segment_text_boundary_aware
 
 logger = logging.getLogger(__name__)
@@ -127,7 +128,7 @@ Answer (true or false):"""
     response = llm_generate(
         messages=[prompt],
         max_tokens=10,
-        temperature=0.0,
+        temperature=CLASSIFIER_TEMPERATURE,
         is_json=False,
         stops=['</end>'],
         enable_thinking=False

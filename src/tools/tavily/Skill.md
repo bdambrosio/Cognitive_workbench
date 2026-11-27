@@ -1,5 +1,6 @@
 ---
 name: tavily
+read_only: true
 description: Web search that returns the sources themselves — ranked results, each with a verbatim snippet and the page's own extracted text. Use when you will state specifics someone may act on (a number, price, date, name, credential, quote, API contract), or whenever you mean to read sources rather than accept an answer. Contrast `search-web`, which returns one model's synthesized answer *about* the sources.
 args:
   query: required string — what you want to know, in natural language (a question, not a search-engine query string)
