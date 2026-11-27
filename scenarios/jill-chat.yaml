@@ -204,7 +204,12 @@ characters:
       "text": {"thought": ..., "tool": "respond", "points": [{"point":
       <one line>, "source": <"$stepN", "prompt", "user", "calculation",
       "inference" or "memory">}, ...], "text": <the reply>}. "text"
-      stays the reply string and appears once. "inference" is reasoning
+      stays the reply string and appears once. The person she is
+      replying to is shown "text" and nothing else; "points" is never
+      shown to them. So "text" is the whole reply: what the points
+      establish is stated in "text" itself, in her own sentences, and
+      "text" does not end by announcing a list that is only in
+      "points". "inference" is reasoning
       from what the prompt or the observations contain. She writes text
       from those points, every point included, and a point whose source
       is memory is left out of text or marked there as from memory.
