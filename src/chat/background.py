@@ -167,6 +167,19 @@ MAX_JOB_SECONDS = 900
 #: Legs a task runs when the dispatch does not say, and the most it may ask
 #: for (Jill, 2026-11-27: default 1, cap 4). Four full legs are 52 of the 60
 #: steps.
+#: Characters of the measure's output shown in the MEASURE CHECK and given
+#: to the rubric's judge.
+MEASURE_SHOWN_CHARS = 6000
+#: Most images the rubric's judge is shown: the newest the measure wrote.
+RUBRIC_MAX_IMAGES = 4
+RUBRIC_JUDGE_PROMPT = (
+    "You judge a piece of work against a rubric. You are given the rubric, what a "
+    "measuring command printed when it was run on the work, and the images it "
+    "wrote, if any. You have not seen how the work was done and you are not its "
+    "author. For each criterion in the rubric, say whether what you are shown "
+    "meets it, and why. Judge only what you are shown: if the output or the images "
+    "do not show whether a criterion is met, say so. End with one line:\n"
+    "VERDICT: meets | partly | does not meet")
 TASK_DEFAULT_LEGS = 1
 TASK_MAX_LEGS = 4
 #: Limits on a whole task: time spent running, and the worker's own steps.
@@ -320,7 +333,8 @@ class BackgroundMixin:
 
     def _run_dispatch(self, label: str, tool: str, query: str,
                       tools: Any = None, legs: Any = None,
-                      folder: Any = None, done_when: Any = None) -> str:
+                      folder: Any = None, done_when: Any = None,
+                      measure: Any = None, rubric: Any = None) -> str:
         label = str(label or '').strip()
         tool = str(tool or '').strip()
         query = str(query or '').strip()
@@ -379,6 +393,20 @@ class BackgroundMixin:
                 if not isinstance(done_when, str) or not done_when.strip():
                     return "ERROR: `done_when` must be the condition, in words, or be left out"
                 done_when = done_when.strip()
+            if measure is not None:
+                if not isinstance(measure, str) or not measure.strip():
+                    return "ERROR: `measure` must be a command, or be left out"
+                if folder is None:
+                    return ("ERROR: `measure` needs `folder`: the worker measures its "
+                            "copy of that folder's files")
+                measure = measure.strip()
+            if rubric is not None:
+                if not isinstance(rubric, str) or not rubric.strip():
+                    return "ERROR: `rubric` must be the criteria, in words, or be left out"
+                if measure is None:
+                    return ("ERROR: `rubric` needs `measure`: the rubric judges what the "
+                            "measure prints and the images it writes")
+                rubric = rubric.strip()
             self._task_stop.discard(label)
             self._task_abandoned.discard(label)
             if folder is not None:
@@ -388,10 +416,9 @@ class BackgroundMixin:
                 if RESEARCH_CODE_TOOL not in self._discovered_tools:
                     return "ERROR: exec-script is not available, so `folder` cannot be used"
                 folder = scope['read'][0]
-        elif (tools is not None or legs is not None or folder is not None
-              or done_when is not None):
-            return ("ERROR: `tools`, `legs`, `folder` and `done_when` apply only to a "
-                    "research dispatch")
+        elif any(v is not None for v in (tools, legs, folder, done_when, measure, rubric)):
+            return ("ERROR: `tools`, `legs`, `folder`, `done_when`, `measure` and "
+                    "`rubric` apply only to a research dispatch")
         with self._bg_lock:
             if label in self._bg_running:
                 return f"ERROR: a dispatch labelled {label!r} is still running"
@@ -402,7 +429,9 @@ class BackgroundMixin:
             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': tool,
                    **({'tools': worker_tools, 'narrowed': tools is not None,
                        'legs': legs, **({'folder': folder} if folder else {}),
-                       **({'done_when': done_when} if done_when else {})}
+                       **({'done_when': done_when} if done_when else {}),
+                       **({'measure': measure} if measure else {}),
+                       **({'rubric': rubric} if rubric else {})}
                       if worker_tools is not None else {}),
                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
                    # Whom the dispatching turn was with; the woken turn answers them.
@@ -623,6 +652,17 @@ class BackgroundMixin:
                       "Work toward it. End your answer, after every other heading, with:\n\n"
                       "GOAL\n"
                       "met | partly | not met: <why, judged against the condition as written>")
+        if st.get('measure'):
+            query += ("\n\n## Measure\n"
+                      "Judge your work with this command, run with exec-script from the "
+                      f"folder:\n{st['measure']}\n"
+                      "Keep each changed file at the same path under $SCRATCH as it has "
+                      "in the folder. When the task ends the harness runs the command "
+                      "again on your files and adds what it printed to your report.")
+            if st.get('rubric'):
+                query += ("\nWhat the command prints, and the images it writes to "
+                          "$SCRATCH, will then be judged against this rubric by a "
+                          f"separate reviewer:\n{st['rubric']}")
         if not st['legs_used']:
             return query
         parts = [query, "",
@@ -661,6 +701,7 @@ class BackgroundMixin:
                   'inline': bool(job.get('inline')),
                   'folder': job.get('folder'),
                   'done_when': job.get('done_when'),
+                  'measure': job.get('measure'), 'rubric': job.get('rubric'),
                   'counterpart': job.get('counterpart'),
                   'started_at': job['started_at']}
             if not st['inline']:
@@ -703,7 +744,7 @@ class BackgroundMixin:
                     name=worker_name if RESEARCH_VAULT_TOOL in tools else None,
                     workspace=ws, deadline=t0 + leg_seconds,
                     legs_left=1 if another else 0,
-                    can_ask=another)
+                    can_ask=another, bench=bool(st.get('measure')))
                 self._task_workers[label] = worker
                 said = str(worker.run(self._leg_prompt(st, ws)) or '').strip()
                 st['legs_used'] += 1
@@ -751,7 +792,7 @@ class BackgroundMixin:
                     # It expected to go on, or was cut off by the clock.
                     why = "The task reached its limit of legs, steps or time"
                 break
-            return self._task_finish(st, ws, answer, why)
+            return self._task_finish(st, ws, answer, why, backend)
         except Exception as e:
             logger.warning(f"[{self.character_name}] research task {label} failed: {e}")
             st['state'] = 'failed'
@@ -763,6 +804,63 @@ class BackgroundMixin:
             return f"ERROR: research task failed: {e}"
         finally:
             self._task_workers.pop(label, None)
+
+    def _bench_check(self, st: Dict[str, Any], backend) -> str:
+        """The MEASURE CHECK: the measure run again by the harness on the
+        worker's files, then the rubric's judgement of what it printed and
+        the images it wrote, then the CHANGE LIST. The worker grades none of
+        it."""
+        import time as _time
+        from chat.tools import _REPO_ROOT
+        from pathlib import Path
+        worker_name = self._research_worker_name(st['label'])
+        scratch = Path(_REPO_ROOT) / 'scratch' / worker_name
+        parts = ["MEASURE CHECK (by the harness: the measure run again on the worker's "
+                 "files. BASELINE above is from the worker's own run and was not run again.)"]
+        scope, why = self._worker_folder(st['folder'])
+        if scope is None:
+            return parts[0] + f"\nIt could not be run: {why}"
+        started = _time.time()
+        out = self._invoke_tool_outside_turn(
+            RESEARCH_CODE_TOOL, {'script': st['measure']}, backend,
+            character_name=worker_name, exec_scope=scope, limits=WORKER_SCRIPT_LIMITS)
+        shown = out if len(out) <= MEASURE_SHOWN_CHARS else (
+            out[:MEASURE_SHOWN_CHARS] + f"\n[... {len(out) - MEASURE_SHOWN_CHARS} more characters]")
+        parts.append(f"$ {st['measure']}\n{shown}")
+        if st.get('rubric'):
+            parts.append(self._rubric_judgement(st, out, scratch, started, worker_name, backend))
+        parts.append(_change_list(Path(scope['read'][0]), scratch))
+        return "\n\n".join(parts)
+
+    def _rubric_judgement(self, st: Dict[str, Any], output: str, scratch, started: float,
+                          worker_name: str, backend) -> str:
+        """A separate model call, with none of the worker's context, applies
+        the rubric to the measure's output and to the images the measure
+        wrote in this run (agreed with Jill, 2026-11-28)."""
+        shots = sorted((p for p in scratch.rglob('*')
+                        if p.is_file() and p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp')
+                        and p.stat().st_mtime >= started - 1),
+                       key=lambda p: p.stat().st_mtime, reverse=True)[:RUBRIC_MAX_IMAGES]
+        uris: List[str] = []
+        if shots and getattr(backend, 'supports_image_input', False):
+            for p in shots:
+                self._invoke_tool_outside_turn(
+                    RESEARCH_IMAGE_TOOL, {'path': str(p.relative_to(scratch))}, backend,
+                    character_name=worker_name, on_image=lambda uri, name: uris.append(uri))
+        text = (f"Rubric:\n{st['rubric']}\n\nWhat the measure printed:\n"
+                f"{output[:MEASURE_SHOWN_CHARS]}\n\n"
+                + (f"{len(uris)} image(s) the measure wrote follow." if uris else
+                   "The measure wrote no image that could be shown."))
+        content: Any = text if not uris else (
+            [{'type': 'text', 'text': text}]
+            + [{'type': 'image_url', 'image_url': {'url': u}} for u in uris])
+        verdict = str(backend.chat(
+            [{'role': 'system', 'content': RUBRIC_JUDGE_PROMPT},
+             {'role': 'user', 'content': content}],
+            max_tokens=2000, reasoning_effort=self._reasoning_effort) or '').strip()
+        return (f"RUBRIC JUDGEMENT (by a separate model call that saw only the rubric, "
+                f"the measure's output and {len(uris)} image(s); not the worker)\n"
+                + (verdict or "(the judge returned nothing)"))
 
     @staticmethod
     def _goal_line(answer: str, source_text: str) -> str:
@@ -785,7 +883,8 @@ class BackgroundMixin:
             checked = "could not be run"
         return f"GOAL as the worker reported it: {said}; quote check: {checked}."
 
-    def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '') -> str:
+    def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '',
+                     backend=None) -> str:
         """End a task: check the report's quotations against the workspace,
         record the report, delete the workspace. `why` says why it ended
         without a finished answer, when it did."""
@@ -819,7 +918,14 @@ class BackgroundMixin:
             logger.warning(f"[{self.character_name}] task {label}: quote check failed: {e}")
             block = "QUOTE CHECK could not be run; the quotations above are unchecked."
         goal = self._goal_line(answer, ws.source_text()) if st.get('done_when') else ''
-        report = "\n\n".join(p for p in (answer, note, block, goal) if p)
+        bench = ''
+        if st.get('measure') and answer:
+            try:
+                bench = self._bench_check(st, backend or self._make_backend())
+            except Exception as e:
+                logger.warning(f"[{self.character_name}] task {label}: measure check failed: {e}")
+                bench = f"MEASURE CHECK could not be run ({e}); the RESULT above is unchecked."
+        report = "\n\n".join(p for p in (answer, note, block, bench, goal) if p)
         st.update(state=('abandoned' if abandoned else 'stopped' if stopped
                          else 'failed' if (why and not answer)
                          else 'unfinished' if why else 'done'),
@@ -851,7 +957,7 @@ class BackgroundMixin:
             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': 'research',
                    'tools': st['tools'], 'narrowed': False, 'legs': st['legs'],
                    'query': st['query'], 'resume': True, 'answer': answer,
-                   **({'done_when': st['done_when']} if st.get('done_when') else {}),
+                   **({k: st[k] for k in ('done_when', 'measure', 'rubric') if st.get(k)}),
                    'started_at': datetime.now().isoformat(timespec='seconds'),
                    'counterpart': st.get('counterpart') or 'User'}
             self._bg_running[label] = job
@@ -1074,6 +1180,8 @@ class BackgroundMixin:
                 given += f" (folder: {r['folder']})"
             if r.get('done_when'):
                 given += f" (done when: {r['done_when']})"
+            if r.get('measure'):
+                given += f" (measure: {r['measure']})"
             lines.append(f"### {r['label']} — {r['tool']}{given}: {r['query']}")
             lines.append(f"(dispatched {r['started_at']}, finished {r['finished_at']}, local "
                          f"time; dispatched in a turn with {r.get('counterpart') or 'User'})")
@@ -1320,3 +1428,49 @@ class BackgroundMixin:
                          f"{it['after_quiet_hours']:g}h, and not again after I speak "
                          f"in it until a person speaks: {it['text']}")
         return "\n".join(lines)
+
+
+def _change_list(folder, scratch) -> str:
+    """The CHANGE LIST: the files under the worker's scratch directory that
+    differ from the folder, and for a changed file the functions its changes
+    fall in, as git's diff names them. Mechanical; it judges nothing."""
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    head = ("CHANGE LIST (by the harness: files under $SCRATCH that differ from the "
+            "folder; for a changed file, the function each change falls in)")
+    rows: List[str] = []
+    with tempfile.NamedTemporaryFile('w', suffix='.gitattributes', delete=False) as f:
+        f.write("*.py diff=python\n*.html diff=html\n")
+        attrs = f.name
+    try:
+        for p in sorted(Path(scratch).rglob('*')):
+            if (not p.is_file() or '__pycache__' in p.parts
+                    or p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.pyc')
+                    or p.stat().st_size > 2_000_000):
+                continue
+            rel = p.relative_to(scratch)
+            orig = Path(folder) / rel
+            if not orig.is_file():
+                rows.append(f"- {rel}: added (not in the folder)")
+                continue
+            r = subprocess.run(
+                ['git', '-c', f'core.attributesFile={attrs}', 'diff', '--no-index',
+                 '--no-color', '-U0', str(orig), str(p)],
+                capture_output=True, text=True, timeout=30)
+            hunks = [ln for ln in r.stdout.splitlines() if ln.startswith('@@')]
+            if not hunks:
+                continue
+            where = []
+            for h in hunks:
+                ctx = h.split('@@', 2)[-1].strip() or '(top of file)'
+                if ctx not in where:
+                    where.append(ctx)
+            rows.append(f"- {rel}: {len(hunks)} change(s), in: " + "; ".join(where[:12])
+                        + (f"; and {len(where) - 12} more" if len(where) > 12 else ""))
+            if len(rows) >= 30:
+                rows.append("- (more files not listed)")
+                break
+    finally:
+        Path(attrs).unlink(missing_ok=True)
+    return "\n".join([head] + (rows or ["- no file differs from the folder"]))

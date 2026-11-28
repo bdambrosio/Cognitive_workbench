@@ -54,13 +54,15 @@ class ResearchSubagent(Subagent):
                  workspace=None,
                  deadline: Optional[float] = None,
                  legs_left: int = 0,
-                 can_ask: bool = True):
+                 can_ask: bool = True,
+                 bench: bool = False):
         """`tools` maps a tool name to (catalog entry, handler). The handler
         takes the emitted action and returns an OK:/EMPTY:/ERROR: observation.
         `name` is the worker's name in the vault, given only when the vault
         tool is among its tools. `workspace` is the worker's private Notes
         store (chat/subagents/workspace.py). `legs_left` is how many further
-        legs the task may run after this one."""
+        legs the task may run after this one. `bench` gives the method and
+        answer form for work judged by a measure (chat/background.py)."""
         super().__init__(llm_backend, trace_dir, reasoning_effort=reasoning_effort,
                          deadline=deadline)
         self._tools = tools
@@ -68,6 +70,7 @@ class ResearchSubagent(Subagent):
         self._ws = workspace
         self._legs_left = legs_left
         self._can_ask = can_ask
+        self._bench = bench
         #: Set by the `ask` primitive: a question for the dispatching agent.
         self.question: Optional[str] = None
         #: True once the worker was refused a tool because its time was up.
@@ -261,18 +264,12 @@ The workspace is deleted when your task ends. What is to be kept goes in your an
                  "alone" + ("; if you cannot go on without a decision from the agent "
                             "that dispatched you, use `ask`." if self._can_ask and self._ws is not None
                             else ", and there is nobody to ask."))
+        method, form = (_BENCH_METHOD, _BENCH_FORM) if self._bench else (_METHOD, _FORM)
         return f"""You are a research worker. Another agent has given you one question and will combine your answer with the answers of other workers. {alone}
 
 {steps}
 
-## Method
-
-- Find sources that bear on the question. Read a source before you rely on it. A tool that returns a model's summary of what it found does not count as reading the source: confirm a figure or a quotation from such a summary by reading the page or document with a tool that returns its own text.
-- Report a claim as a finding only with a quotation copied exactly from text that one of your tools returned from the source. Do not quote from memory. Do not correct or shorten a quotation.
-- A claim whose source you could not read goes under UNVERIFIED, with where the claim came from and why you could not confirm it.
-- When few steps are left, stop searching and report. Do not repeat a call that returned ERROR.
-
-## Tools
+{method}## Tools
 
 Every emission is one JSON object: `{{"thought": "<one terse sentence>", "tool": "<name>", ...arguments}}`.
 
@@ -283,19 +280,43 @@ Every emission is one JSON object: `{{"thought": "<one terse sentence>", "tool":
 
 Each result starts with `OK:` (the tool worked; content follows), `EMPTY:` (the tool ran and found nothing) or `ERROR:` (the tool failed; do not repeat the same call). A result is shown as `$stepN`. That name is a label only. Where a tool's description says an argument may be a `$stepN` binding, that does not apply to you: pass the text itself.
 
-## Answer form
+{form}Write "none" under a heading that has no entries."""
+
+# The method and answer form of a worker that reads sources.
+_METHOD = "## Method\n\n- Find sources that bear on the question. Read a source before you rely on it. A tool that returns a model's summary of what it found does not count as reading the source: confirm a figure or a quotation from such a summary by reading the page or document with a tool that returns its own text.\n- Report a claim as a finding only with a quotation copied exactly from text that one of your tools returned from the source. Do not quote from memory. Do not correct or shorten a quotation.\n- A claim whose source you could not read goes under UNVERIFIED, with where the claim came from and why you could not confirm it.\n- When few steps are left, stop searching and report. Do not repeat a call that returned ERROR.\n\n"
+_FORM = '## Answer form\n\nPut this in the `text` of `respond`:\n\nFINDINGS\n1. CLAIM: <one sentence>\n   QUOTE: "<exact words from the source>"\n   SOURCE: <URL, file path or memory file>\n\nUNVERIFIED\n- <claim> — <where it came from, and why it is not confirmed>\n\nGAPS\n- <a part of the question you did not answer, and why>\n\n'
+
+# The method and answer form of a worker whose result is judged by a measure:
+# a command run on its copy of the files, and perhaps a rubric. The harness
+# runs the measure again when the task ends (MEASURE CHECK), so the RESULT
+# here is the worker's word until then.
+_BENCH_METHOD = """## Method
+
+- The folder you were given is the original, and you cannot change it. Copy the files you will change into `$SCRATCH`, at the same path they have in the folder, and change only the copies.
+- Run the measure on the original first and record what it says: that is the baseline.
+- Change only what the query allows. If a change reaches code outside that, say so under CHANGES.
+- Run the measure after each change. Keep the best version that the measure accepts; undo a change that makes it worse.
+- Stop when the condition you were given is met, or when few steps are left, and report. Do not repeat a call that returned ERROR.
+- Report what the measure printed, as it printed it. Do not describe a result the measure did not show.
+
+"""
+_BENCH_FORM = """## Answer form
 
 Put this in the `text` of `respond`:
 
-FINDINGS
-1. CLAIM: <one sentence>
-   QUOTE: "<exact words from the source>"
-   SOURCE: <URL, file path or memory file>
+BASELINE
+<what the measure printed for the original>
 
-UNVERIFIED
-- <claim> — <where it came from, and why it is not confirmed>
+RESULT
+<what the measure printed for your best version>
+
+FILES
+- <each changed file, by its path under $SCRATCH>
+
+CHANGES
+- <what you changed and why, including anything outside what the query allowed>
 
 GAPS
-- <a part of the question you did not answer, and why>
+- <what you did not try or could not finish, and why>
 
-Write "none" under a heading that has no entries."""
+"""

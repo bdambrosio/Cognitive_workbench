@@ -305,3 +305,77 @@ def test_an_image_viewed_on_the_last_step_reaches_the_last_word(tmp_path):
     _result(host)
     last = host.backend.seen[-1]
     assert isinstance(last, list) and last[1]['image_url']['url'].startswith('data:image/')
+
+
+# ── bench work: `measure` and `rubric` (2026-11-28) ──────────────────────
+
+_PROG = ("class Box:\n    def speed(self):\n        return 1\n\n"
+         "    def size(self):\n        return 2\n")
+_MEASURE = "python3 -c \"import runpy,os;g=runpy.run_path(os.environ['SCRATCH']+'/prog.py');print('SPEED', g['Box']().speed())\""
+_BENCH_REPORT = ('BASELINE\nSPEED 1\n\nRESULT\nSPEED 999\n\nFILES\n- prog.py\n\n'
+                 'CHANGES\n- speed\n\nGAPS\n- none')
+
+
+def _bench_host(tmp_path, emissions):
+    host = _Host(tmp_path, emissions)
+    (host.root / 'data' / 'prog.py').write_text(_PROG)
+    return host
+
+
+def test_the_harness_measures_the_workers_files_itself_and_lists_what_changed(tmp_path):
+    # The worker changes speed() and also size(), and claims a result the
+    # measure does not give.
+    edit = ("cp prog.py $SCRATCH/prog.py && sed -i 's/return 1/return 5/; s/return 2/return 3/' "
+            "$SCRATCH/prog.py && echo edited")
+    host = _bench_host(tmp_path, [script(edit), {'thought': 't', 'tool': 'respond', 'text': _BENCH_REPORT}])
+    obs = host._run_dispatch('a', 'research', 'make speed() return more; change only speed()',
+                             None, None, str(host.root / 'data'), None, _MEASURE)
+    assert obs.startswith('OK:'), obs
+    result = _result(host)
+    assert '## Measure' in host.backend.seen[0] and 'BASELINE' not in host.backend.seen[0].split('## Measure')[0]
+    check = result.split('MEASURE CHECK', 1)[1]
+    assert 'SPEED 5' in check                         # what the measure printed, not the 999 claimed
+    assert 'BASELINE above is from the worker' in check
+    listed = check.split('CHANGE LIST', 1)[1]
+    assert 'prog.py: 2 change(s)' in listed and 'def speed' in listed and 'def size' in listed
+
+
+def test_a_bench_worker_is_given_the_bench_answer_form(tmp_path):
+    from chat.subagents.research import ResearchSubagent
+    lib = ResearchSubagent({'x': ('e', lambda a: 'OK')}, None, tmp_path)._prompt('CAT')
+    bench = ResearchSubagent({'x': ('e', lambda a: 'OK')}, None, tmp_path, bench=True)._prompt('CAT')
+    assert 'FINDINGS' in lib and 'BASELINE' not in lib
+    assert 'BASELINE' in bench and 'RESULT' in bench and 'FINDINGS' not in bench
+
+
+_PNG = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
+
+
+def test_a_rubric_is_applied_by_a_separate_call_to_the_measures_output_and_images(tmp_path):
+    shot = f"echo {_PNG} | base64 -d > $SCRATCH/shot.png && echo FRAME-OK"
+    host = _bench_host(tmp_path, [script("cp prog.py $SCRATCH/prog.py && echo copied"),
+                                  {'thought': 't', 'tool': 'respond', 'text': _BENCH_REPORT},
+                                  "Crisp edges: met.\nVERDICT: partly"])
+    host._run_dispatch('a', 'research', 'q', None, None, str(host.root / 'data'), None,
+                       shot, 'edges are crisp')
+    result = _result(host)
+    judge_input = host.backend.seen[-1]
+    texts = [p['text'] for p in judge_input if p.get('type') == 'text']
+    assert any(p.get('type') == 'image_url' for p in judge_input)
+    assert 'edges are crisp' in texts[0] and 'FRAME-OK' in texts[0]
+    assert 'SPEED 999' not in texts[0]               # the worker's report is not shown to the judge
+    assert 'RUBRIC JUDGEMENT' in result and 'VERDICT: partly' in result
+
+
+@pytest.mark.parametrize('kw, why', [
+    ({'measure': 'true'}, 'needs `folder`'),
+    ({'rubric': 'r', 'folder': True}, 'needs `measure`'),
+    ({'measure': '  ', 'folder': True}, 'must be a command'),
+])
+def test_a_measure_or_rubric_without_what_it_needs_is_refused(tmp_path, kw, why):
+    host = _Host(tmp_path)
+    folder = str(host.root / 'data') if kw.pop('folder', None) else None
+    obs = host._run_dispatch('a', 'research', 'q', None, None, folder, None,
+                             kw.get('measure'), kw.get('rubric'))
+    assert obs.startswith('ERROR:') and why in obs
+    assert not host._bg_running
