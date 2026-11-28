@@ -398,7 +398,6 @@ def _llm_evaluate(
         result = llm_generate(
             messages=[system_prompt, user_prompt],
             max_tokens=1024,
-            temperature=0.2,
             is_json=True,
         )
         if not result.success or not result.text:
