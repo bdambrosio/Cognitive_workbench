@@ -196,21 +196,32 @@ class ToolsMixin:
                 if m.get("read_only") and n not in omitted]
 
     def _invoke_tool_outside_turn(self, name: str, tool_args: Dict[str, Any],
-                                  backend, character_name: Optional[str] = None) -> str:
+                                  backend, character_name: Optional[str] = None,
+                                  exec_scope: Optional[Dict[str, List[str]]] = None,
+                                  limits: Optional[Dict[str, int]] = None) -> str:
         """Call a discovered tool from a background worker and return its
         OK:/EMPTY:/ERROR: observation. Unlike `_dispatch_discovered_tool`
         this touches no per-turn state: no $stepN resolution, no canvas, no
         image slot, no provenance slot, and the caller's own backend.
         `character_name` is the name the tool is called under when it is not
-        the character's own (a research worker's name)."""
+        the character's own (a research worker's name). A tool that runs in
+        the sandbox (it takes `exec_scope`) is called only with a scope the
+        caller names: without one the sandbox would show the whole checkout
+        with no masks, so the call is refused."""
         mod = self._load_discovered_tool_module(name)
         invoke = getattr(mod, "react_invoke", None) if mod is not None else None
         if invoke is None:
             return f"ERROR: tool {name} failed to load"
+        extra: Dict[str, Any] = {}
+        import inspect as _inspect
+        if "exec_scope" in _inspect.signature(invoke).parameters:
+            if not exec_scope or not exec_scope.get("read"):
+                return f"ERROR: {name} was not given a folder to work in"
+            extra = {"exec_scope": exec_scope, "limits": limits}
         try:
             result = invoke(tool_args,
                             character_name=character_name or self.character_name,
-                            backend=backend, logger=logger)
+                            backend=backend, logger=logger, **extra)
         except Exception as e:
             logger.warning(f"[{self.character_name}] tool {name} raised: {e}")
             return f"ERROR: {name} raised: {e}"
@@ -567,7 +578,8 @@ class ToolsMixin:
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"dispatch\", "
             "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\"|\"research\", "
             "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only), "
-            "\"legs\": <1 to 4> (optional, research only)}` — "
+            "\"legs\": <1 to 4> (optional, research only), "
+            "\"folder\": <path> (optional, research only)}` — "
             "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
             "`research` is a separate worker with no memory of this conversation: it gets only "
             "the query, so the query must say what to find, from which kind of source, and for "
@@ -584,7 +596,13 @@ class ToolsMixin:
             "underscores. It reports findings as claim, exact quotation and source, then what it "
             "could not verify and what it did not reach. Under the report a program adds a "
             "QUOTE CHECK: each quotation compared with the text the worker's tools returned, "
-            "marked found or NOT FOUND. A worker with a further leg still to run may end a "
+            "marked found or NOT FOUND. With `folder`, the worker can also run code: it gets "
+            "`exec-script` in a sandbox that shows it that one folder, read-only, and a "
+            "directory of its own to write in, with no network and nothing else of the "
+            "checkout. The folder must be one your own exec-script can read. Use it for "
+            "work on data files, where the figures must come from a script. What it "
+            "writes is kept in `scratch/<your name>-worker-<label>/`. "
+            "A worker with a further leg still to run may end a "
             "leg with a question for you; it then waits, and you answer with `task`. "
             "It returns at once. Results are held until every dispatch you have running has "
             "finished; then each result, or its failure, is put "

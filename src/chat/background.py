@@ -116,6 +116,23 @@ DISPATCHABLE = ('inspect', 'search-web', 'research')
 #: `read_only`; it is given because the vault tool confines every write to
 #: `CW/<caller's name>/`, and each worker calls it under its own name.
 RESEARCH_VAULT_TOOL = 'obsidian'
+#: The tool that runs code, given to a worker only when its dispatch names a
+#: `folder` (agreed with Jill, 2026-11-27). The sandbox then shows the worker
+#: that folder read-only and one directory of its own to write in, and
+#: nothing else of the checkout. Limits on each call are set here, not by
+#: the model.
+RESEARCH_CODE_TOOL = 'exec-script'
+WORKER_SCRIPT_LIMITS = {'seconds': 300, 'memory_mb': 16384}
+WORKER_CODE_ENTRY = (
+    '`{"thought": "<one terse sentence>", "tool": "exec-script", "script": <string>}` — '
+    "run a bash script in a sandbox and get its stdout and stderr. The working "
+    "directory is the folder you were given, which you can read but not change. "
+    "The one place you can write is the directory in `$SCRATCH`; it is kept after "
+    "your task ends, so say in your answer which files you left there. No network. "
+    "`python3` has numpy, scipy, pandas, sympy and matplotlib. A call is stopped "
+    "after 5 minutes, or if it prints more than a million characters, or if it "
+    "uses more than 16 GB of memory. Do arithmetic here, not in your head, and print the figures "
+    "your answer uses.")
 #: Built-in tools a research worker also gets. Both are subagents that only
 #: read: recall reads her memory directory, inspect reads the repository.
 RESEARCH_BUILTINS = {
@@ -258,8 +275,42 @@ class BackgroundMixin:
         """The name a worker has in the vault: its notes go to `CW/<name>/`."""
         return f"{self.character_name}-worker-{label}"
 
+    def _worker_folder(self, folder: Any) -> Tuple[Optional[Dict[str, List[str]]], str]:
+        """The sandbox scope for a worker given `folder`, or (None, why not).
+        The folder must be a directory inside what her own exec-script can
+        read and outside what is masked from her, so a worker never sees
+        more than she does. The scope shows the worker that folder read-only;
+        masks of hers that lie inside it are kept."""
+        import os
+        from chat.tools import _REPO_ROOT
+        if not isinstance(folder, str) or not folder.strip():
+            return None, "`folder` must be a path"
+        given = os.path.normpath(folder if os.path.isabs(folder)
+                                 else os.path.join(os.path.realpath(_REPO_ROOT), folder))
+        path = os.path.realpath(given)
+        if not os.path.isdir(path):
+            return None, f"folder {folder!r} is not a directory"
+        if path != given:
+            # A link could have been left by an earlier worker to point a
+            # later one somewhere else. She names the real directory herself.
+            return None, (f"folder {folder!r} goes through a symbolic link and "
+                          f"is really {path}; give that path if it is the one "
+                          f"you mean")
+        own = getattr(self, '_exec_scope', None) or {'read': [_REPO_ROOT], 'mask': []}
+
+        def inside(p: str, root: str) -> bool:
+            return p == root or p.startswith(root.rstrip(os.sep) + os.sep)
+        if not any(inside(path, r) for r in own.get('read') or []):
+            return None, (f"folder {folder!r} is outside what your own exec-script "
+                          f"can read ({', '.join(own.get('read') or [])})")
+        if any(inside(path, m) for m in own.get('mask') or []):
+            return None, f"folder {folder!r} is masked from you"
+        return {'read': [path], 'write': [],
+                'mask': [m for m in own.get('mask') or [] if inside(m, path)]}, ''
+
     def _run_dispatch(self, label: str, tool: str, query: str,
-                      tools: Any = None, legs: Any = None) -> str:
+                      tools: Any = None, legs: Any = None,
+                      folder: Any = None) -> str:
         label = str(label or '').strip()
         tool = str(tool or '').strip()
         query = str(query or '').strip()
@@ -305,8 +356,15 @@ class BackgroundMixin:
                         f"ended; use another label")
             self._task_stop.discard(label)
             self._task_abandoned.discard(label)
-        elif tools is not None or legs is not None:
-            return "ERROR: `tools` and `legs` apply only to a research dispatch"
+            if folder is not None:
+                scope, why = self._worker_folder(folder)
+                if scope is None:
+                    return f"ERROR: {why}"
+                if RESEARCH_CODE_TOOL not in self._discovered_tools:
+                    return "ERROR: exec-script is not available, so `folder` cannot be used"
+                folder = scope['read'][0]
+        elif tools is not None or legs is not None or folder is not None:
+            return "ERROR: `tools`, `legs` and `folder` apply only to a research dispatch"
         with self._bg_lock:
             if label in self._bg_running:
                 return f"ERROR: a dispatch labelled {label!r} is still running"
@@ -316,7 +374,7 @@ class BackgroundMixin:
             turn = getattr(self, '_current_turn', None) or {}
             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': tool,
                    **({'tools': worker_tools, 'narrowed': tools is not None,
-                       'legs': legs}
+                       'legs': legs, **({'folder': folder} if folder else {})}
                       if worker_tools is not None else {}),
                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
                    # Whom the dispatching turn was with; the woken turn answers them.
@@ -324,7 +382,8 @@ class BackgroundMixin:
                                    if turn.get('source') else 'User')}
             self._bg_running[label] = job
         self._launch_job(job)
-        return (f"OK: dispatched {label!r} ({tool}); it runs in the background. Its "
+        where = f", with code confined to {folder}" if tool == 'research' and folder else ""
+        return (f"OK: dispatched {label!r} ({tool}{where}); it runs in the background. Its "
                 f"result, or its failure, will be in the input of the first turn "
                 f"that starts after every dispatch you have running has finished")
 
@@ -468,9 +527,11 @@ class BackgroundMixin:
         timer.daemon = True
         timer.start()
 
-    def _worker_tools(self, names: List[str], backend, worker_name: str) -> Dict[str, Any]:
+    def _worker_tools(self, names: List[str], backend, worker_name: str,
+                      folder: Optional[str] = None) -> Dict[str, Any]:
         """Tool name -> (catalog entry, handler) for one worker. Every call
-        uses the worker's backend and, for the vault, the worker's name."""
+        uses the worker's backend and, for the vault, the worker's name. With
+        a `folder`, the worker also gets exec-script, confined to it."""
         from chat.subagents.recall import recall as _recall
 
         def args_of(action: Dict[str, Any]) -> Dict[str, Any]:
@@ -498,6 +559,22 @@ class BackgroundMixin:
                     self._render_discovered_tool_entry(name, self._discovered_tools[name]),
                     lambda a, _n=name: self._invoke_tool_outside_turn(
                         _n, args_of(a), backend, character_name=worker_name))
+        if folder:
+            if self._worker_folder(folder)[0] is None:
+                raise RuntimeError(self._worker_folder(folder)[1])
+
+            def run_script(action: Dict[str, Any]) -> str:
+                # Checked again at every call: the folder must still be the
+                # same real directory (not since replaced by a link), still
+                # readable by her and not masked.
+                scope, why = self._worker_folder(folder)
+                if scope is None:
+                    return f"ERROR: {why}"
+                return self._invoke_tool_outside_turn(
+                    RESEARCH_CODE_TOOL, {'script': action.get('script', '')}, backend,
+                    character_name=worker_name, exec_scope=scope,
+                    limits=WORKER_SCRIPT_LIMITS)
+            tools[RESEARCH_CODE_TOOL] = (WORKER_CODE_ENTRY, run_script)
         return tools
 
     @staticmethod
@@ -541,6 +618,7 @@ class BackgroundMixin:
                   'elapsed_s': 0.0, 'state': 'running', 'question': None,
                   'answer': None, 'interim': None, 'traces': [],
                   'inline': bool(job.get('inline')),
+                  'folder': job.get('folder'),
                   'counterpart': job.get('counterpart'),
                   'started_at': job['started_at']}
             if not st['inline']:
@@ -562,7 +640,8 @@ class BackgroundMixin:
                     and TASK_SECONDS - st['elapsed_s'] > 120)
         try:
             ws = self._make_workspace(worker_name)
-            tools = self._worker_tools(st['tools'], backend, worker_name)
+            tools = self._worker_tools(st['tools'], backend, worker_name,
+                                       st.get('folder'))
             answer = str(st.get('interim') or '')
             why = ''            # set when the task ends without a finished answer
             while True:
@@ -921,6 +1000,8 @@ class BackgroundMixin:
         lines = ["## Background results (tasks I dispatched; each is shown to me once, here)"]
         for r in results:
             given = (f" (tools: {', '.join(r['tools'])})" if r.get('narrowed') else "")
+            if r.get('folder'):
+                given += f" (folder: {r['folder']})"
             lines.append(f"### {r['label']} — {r['tool']}{given}: {r['query']}")
             lines.append(f"(dispatched {r['started_at']}, finished {r['finished_at']}, local "
                          f"time; dispatched in a turn with {r.get('counterpart') or 'User'})")

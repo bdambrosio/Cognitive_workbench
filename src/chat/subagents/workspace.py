@@ -184,6 +184,10 @@ def _plain(text: str) -> str:
     typographic quotes and dashes, markdown emphasis marks at the edge of a
     word, and runs of whitespace. Three of twelve verbatim quotations failed
     an exact match on 2026-11-27 for those reasons alone."""
+    # A worker sometimes writes a quotation mark inside its report with a
+    # backslash before it, as it would inside JSON (first live task,
+    # 2026-11-27: `the \\"correctness\\" of the citation`).
+    text = text.replace('\\"', '"').replace("\\'", "'")
     text = (text.replace('\u2018', "'").replace('\u2019', "'")
                 .replace('\u201c', '"').replace('\u201d', '"')
                 .replace('\u201e', '"').replace('\u00ab', '"').replace('\u00bb', '"')

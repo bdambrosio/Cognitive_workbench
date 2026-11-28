@@ -15,8 +15,9 @@ than falling back to a bare shell.
 
 The invariant that makes the persistent directory safe: nothing outside
 the sandbox ever executes what is inside `scratch/`. Tool discovery scans
-`src/tools/` only, and self-extension stages through its own directory
-behind a human promote-and-restart gate. If anything is ever pointed at
+`src/tools/` and the scenario's `tool_dirs` (for Jill, `src/tools_jill/`,
+which her scope makes writable; a tool written there loads only at a
+restart, after Bruce has read the diff). If anything is ever pointed at
 `scratch/`, this tool stops being contained.
 """
 
@@ -100,8 +101,66 @@ def _mask_binds(scope: Dict[str, List[str]]) -> List[str]:
     return argv
 
 
+#: Most a script may print before it is stopped. The output is read as it is
+#: written and never held beyond this: a script that printed without end
+#: used to be buffered whole in this process.
+_MAX_OUTPUT_CHARS = 1_000_000
+#: For a call with a memory limit: the size of the sandbox's /tmp, the
+#: largest single file, and the most processes.
+_WORKER_TMP_BYTES = 1024 ** 3
+_MAX_FILE_MB = 1024
+_MAX_TASKS = 256
+
+
+def _run_capped(argv: List[str], seconds: int) -> Tuple[str, str, int, bool, bool]:
+    """Run `argv`, keeping at most _MAX_OUTPUT_CHARS of stdout and of stderr.
+    Returns (stdout, stderr, exit code, timed out, output cut). A script that
+    passes the output limit or the time limit is killed with its children."""
+    import signal
+    import threading
+    proc = subprocess.Popen(argv, cwd=str(_PROJECT_ROOT), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, start_new_session=True)
+    kept = {"out": bytearray(), "err": bytearray()}
+    cut = threading.Event()
+
+    def kill() -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def read(stream, key: str) -> None:
+        while True:
+            chunk = stream.read1(65536)
+            if not chunk:
+                return
+            room = _MAX_OUTPUT_CHARS - len(kept[key])
+            kept[key] += chunk[:room]
+            if len(chunk) > room:
+                cut.set()
+                kill()
+                return
+
+    readers = [threading.Thread(target=read, args=(proc.stdout, "out"), daemon=True),
+               threading.Thread(target=read, args=(proc.stderr, "err"), daemon=True)]
+    for t in readers:
+        t.start()
+    timed_out = False
+    try:
+        proc.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        kill()
+        proc.wait()
+    for t in readers:
+        t.join(timeout=5)
+    return (kept["out"].decode("utf-8", "replace"), kept["err"].decode("utf-8", "replace"),
+            proc.returncode, timed_out, cut.is_set())
+
+
 def _sandbox_argv(script_text: str, scratch: Path,
-                  scope: Optional[Dict[str, List[str]]] = None):
+                  scope: Optional[Dict[str, List[str]]] = None,
+                  tmp_bytes: Optional[int] = None):
     """Wrap `bash -c script_text` in bubblewrap.
 
     --unshare-all covers the network (no exfiltration, no fetching). With
@@ -115,7 +174,8 @@ def _sandbox_argv(script_text: str, scratch: Path,
     argv = ["bwrap", "--unshare-all", "--die-with-parent",
             "--ro-bind", "/usr", "/usr",
             "--ro-bind", "/etc", "/etc",
-            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+            "--proc", "/proc", "--dev", "/dev"]
+    argv += (["--size", str(tmp_bytes)] if tmp_bytes else []) + ["--tmpfs", "/tmp"]
     # Merged-usr hosts symlink these into /usr; non-merged ones need a real
     # bind. Either way the script sees the standard layout it expects.
     for top in ("/bin", "/sbin", "/lib", "/lib64"):
@@ -161,7 +221,7 @@ def _success(executor: InfospaceExecutor, value: str, extra: Optional[Dict[str, 
 
 
 def react_invoke(args, *, character_name=None, backend=None, logger=None,
-                 exec_scope=None):
+                 exec_scope=None, limits=None):
     """ReAct entry-point — see Skill.md for the args contract.
 
     No interactive prompt: the chat loop has no channel to ask the user
@@ -176,7 +236,7 @@ def react_invoke(args, *, character_name=None, backend=None, logger=None,
         return {"status": "error", "text": "exec-script requires non-empty `script`"}
 
     mgr = CapturingResourceManager()
-    result = tool(script, exec_scope=exec_scope, **build_tool_kwargs(
+    result = tool(script, exec_scope=exec_scope, limits=limits, **build_tool_kwargs(
         character_name=character_name, backend=backend, manager=mgr,
         target=script,
     ))
@@ -253,27 +313,49 @@ def tool(input_value=None, runtime=None, **kwargs):
         return _fail(executor, "bubblewrap (bwrap) is not installed — "
                                "exec-script will not run a script unsandboxed")
 
+    # `limits` is set by the harness for a research worker's calls, never by
+    # the model: {"seconds": wall-clock limit, "memory_mb": memory for the
+    # whole call}. With a memory limit the sandbox runs in its own cgroup, so
+    # the limit covers every process the script starts and what it writes to
+    # the sandbox's /tmp, and the number of processes is capped; /tmp is
+    # sized and no single file may pass _MAX_FILE_MB.
+    limits = kwargs.get("limits") or {}
+    seconds = int(limits.get("seconds") or 120)
+    memory_mb = limits.get("memory_mb")
+    argv = _sandbox_argv(script_text, _scratch_dir(kwargs.get("agent_name")),
+                         kwargs.get("exec_scope"),
+                         tmp_bytes=_WORKER_TMP_BYTES if memory_mb else None)
+    if memory_mb:
+        if shutil.which("systemd-run") is None:
+            return _fail(executor, "systemd-run is not installed, so this call's "
+                                   "memory limit cannot be applied; not run")
+        # bash counts `ulimit -f` in units of 1024 bytes (measured: a limit
+        # of 1024 stops a file at 1,048,576 bytes).
+        argv[-1] = f"ulimit -f {_MAX_FILE_MB * 1024}\n{argv[-1]}"
+        argv = ["systemd-run", "--user", "--scope", "--quiet", "--collect",
+                "-p", f"MemoryMax={int(memory_mb)}M", "-p", "MemorySwapMax=0",
+                "-p", f"TasksMax={_MAX_TASKS}"] + argv
     try:
-        result = subprocess.run(
-            _sandbox_argv(script_text, _scratch_dir(kwargs.get("agent_name")),
-                          kwargs.get("exec_scope")),
-            cwd=str(_PROJECT_ROOT),
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        output = result.stdout
-        if result.stderr:
-            output = output + ("\n" if output else "") + result.stderr
-
+        out, err, code, timed_out, cut = _run_capped(argv, seconds)
+        if timed_out:
+            return _fail(executor, f"Script timed out after {seconds} seconds")
+        output = out
+        if err:
+            output = output + ("\n" if output else "") + err
+        if cut:
+            # First, where a reader of only the start of the output sees it.
+            output = (f"[output cut: the script wrote more than "
+                      f"{_MAX_OUTPUT_CHARS:,} characters and was stopped]\n" + output)
         if not output:
-            output = f"(no output, exit code {result.returncode})"
+            output = f"(no output, exit code {code})"
+        if memory_mb and code is not None and code < 0 and not cut:
+            output += (f"\n[the script was killed by signal {-code}; this call may "
+                       f"use {int(memory_mb)} MB of memory in all, including what "
+                       f"it writes to /tmp, and going over that kills it]")
 
-        logger.info(f"exec-script: exit={result.returncode}, output length={len(output)}")
-        return _success(executor, output, extra={"exit_code": result.returncode})
+        logger.info(f"exec-script: exit={code}, output length={len(output)}")
+        return _success(executor, output, extra={"exit_code": code})
 
-    except subprocess.TimeoutExpired:
-        return _fail(executor, "Script timed out after 120 seconds")
     except Exception as e:
         logger.error(f"exec-script execution error: {e}", exc_info=True)
         return _fail(executor, f"Script execution failed: {e}")

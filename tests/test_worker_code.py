@@ -1,0 +1,206 @@
+"""A research worker dispatched with `folder` can run code, confined to that
+folder (agreed with Jill, 2026-11-27). These run the real bubblewrap sandbox
+and the real exec-script tool; only the model is scripted. Skipped where
+bwrap is not installed."""
+import json
+import queue
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+SRC = REPO / "src"
+sys.path.insert(0, str(SRC))
+
+import chat.background as background  # noqa: E402
+from chat.background import BackgroundMixin  # noqa: E402
+from chat.tools import ToolsMixin  # noqa: E402
+
+pytestmark = pytest.mark.skipif(shutil.which("bwrap") is None, reason="bwrap not installed")
+WORLD = "_test_worker_code"
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    yield
+    shutil.rmtree(REPO / "scenarios" / WORLD, ignore_errors=True)
+    for d in (REPO / "scratch").glob("TestJill-worker-*"):
+        shutil.rmtree(d, ignore_errors=True)
+
+
+class _Backend:
+    last_finish_reason = None
+
+    def __init__(self, emissions):
+        self.emissions = list(emissions)
+        self.seen = []
+
+    def chat(self, messages, **kw):
+        self.seen.append(messages[-1]['content'])
+        return json.dumps(self.emissions.pop(0))
+
+
+class _Host(ToolsMixin, BackgroundMixin):
+    character_name = "TestJill"
+    _omitted_tools = ()
+    _reasoning_effort = None
+    config = {"world_config": {"world_name": WORLD}}
+
+    def __init__(self, tmp: Path, emissions=()):
+        self._mem = tmp / 'memory'
+        self._mem.mkdir(exist_ok=True)
+        self.root = tmp / 'hers'                       # what her own exec-script can read
+        (self.root / 'data').mkdir(parents=True)
+        (self.root / 'data' / 'sales.csv').write_text("month,amount\njan,10\nfeb,32\n")
+        (self.root / 'data' / 'private').mkdir()
+        (self.root / 'data' / 'private' / 'key.txt').write_text("MASKED-CONTENT")
+        (self.root / 'other.txt').write_text("OUTSIDE-THE-FOLDER")
+        (tmp / 'elsewhere').mkdir()
+        self._exec_scope = {'read': [str(self.root)], 'write': [],
+                            'mask': [str(self.root / 'data' / 'private')]}
+        self._tool_dirs = [str(SRC / 'tools')]
+        self._discovered_tools = self._discover_tools()
+        self.backend = _Backend(emissions)
+        self._inbox = queue.Queue()
+        self._current_turn = {'source': 'User'}
+        self._init_background()
+
+    def _counterpart_for_turn(self, source):
+        return source
+
+    def _memory_dir(self):
+        return self._mem
+
+    def _subagent_traces_dir(self):
+        return self._mem.parent / 'subagent_traces'
+
+    def _make_backend(self):
+        return self.backend
+
+
+def _result(host, timeout=60.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        with host._bg_lock:
+            if host._bg_done and not host._bg_running:
+                return host._bg_done.pop(0)['result']
+        time.sleep(0.02)
+    raise AssertionError("the task did not finish")
+
+
+def script(text):
+    return {'thought': 't', 'tool': 'exec-script', 'script': text}
+
+
+DONE = {'thought': 't', 'tool': 'respond', 'text': 'done'}
+
+
+def test_the_worker_reads_its_folder_computes_and_writes_only_to_its_own_directory(tmp_path):
+    host = _Host(tmp_path, [
+        script("python3 -c \"import csv;print('TOTAL', sum(int(r['amount']) for r in csv.DictReader(open('sales.csv'))))\""),
+        script("echo kept > $SCRATCH/out.txt && cat $SCRATCH/out.txt; echo x > note.txt 2>&1 || echo WRITE-REFUSED"),
+        DONE,
+    ])
+    obs = host._run_dispatch('a', 'research', 'total the sales', ['calculate'], None, str(host.root / 'data'))
+    assert obs.startswith('OK:'), obs
+    _result(host)
+    assert 'TOTAL 42' in host.backend.seen[1]
+    assert 'kept' in host.backend.seen[2] and 'WRITE-REFUSED' in host.backend.seen[2]
+    assert not (host.root / 'data' / 'note.txt').exists()
+    assert (REPO / 'scratch' / 'TestJill-worker-a' / 'out.txt').read_text().strip() == 'kept'
+
+
+def test_the_worker_sees_nothing_outside_its_folder_and_nothing_masked_inside_it(tmp_path):
+    host = _Host(tmp_path, [
+        script(f"cat {tmp_path / 'hers'}/other.txt 2>&1; cat private/key.txt 2>&1; "
+               f"cat {REPO}/CLAUDE.md 2>&1 | head -3; echo END"),
+        DONE,
+    ])
+    host._run_dispatch('a', 'research', 'look around', ['calculate'], None, str(host.root / 'data'))
+    _result(host)
+    seen = host.backend.seen[1]
+    assert 'END' in seen
+    assert 'OUTSIDE-THE-FOLDER' not in seen and 'MASKED-CONTENT' not in seen
+    assert '# Project Rules' not in seen                  # the repo's own files are not there
+
+
+@pytest.mark.parametrize('which, why', [
+    ('elsewhere', 'outside what your own exec-script can read'),
+    ('hers/data/private', 'is masked from you'),
+    ('hers/other.txt', 'is not a directory'),
+])
+def test_a_folder_she_cannot_read_herself_is_refused(tmp_path, which, why):
+    host = _Host(tmp_path)
+    obs = host._run_dispatch('a', 'research', 'q', None, None, str(tmp_path / which))
+    assert obs.startswith('ERROR:') and why in obs
+    assert not host._bg_running
+
+
+def test_a_worker_given_no_folder_cannot_run_code(tmp_path):
+    host = _Host(tmp_path, [script("echo SHOULD-NOT-RUN"), DONE])
+    host._run_dispatch('a', 'research', 'q', ['calculate'])
+    _result(host)
+    assert "unknown tool 'exec-script'" in host.backend.seen[1]
+    assert 'SHOULD-NOT-RUN' not in host.backend.seen[1].split('$step1:')[1]
+
+
+def test_the_sandbox_tool_is_refused_outside_a_turn_without_a_folder(tmp_path):
+    host = _Host(tmp_path)
+    obs = host._invoke_tool_outside_turn('exec-script', {'script': 'echo hi'}, host.backend)
+    assert obs.startswith('ERROR:') and 'folder' in obs
+
+
+def test_a_script_that_asks_for_more_memory_than_its_limit_fails(tmp_path, monkeypatch):
+    monkeypatch.setitem(background.WORKER_SCRIPT_LIMITS, 'memory_mb', 512)
+    host = _Host(tmp_path, [
+        script("python3 -c \"x = bytearray(2 * 1024**3); print('ALLOCATED')\" 2>&1 | tail -1"),
+        DONE,
+    ])
+    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
+    _result(host)
+    out = host.backend.seen[1].split('$step1:')[1]
+    assert 'ALLOCATED' not in out and '512 MB of memory' in out
+
+
+def test_memory_used_through_tmp_and_by_several_processes_counts_too(tmp_path, monkeypatch):
+    monkeypatch.setitem(background.WORKER_SCRIPT_LIMITS, 'memory_mb', 512)
+    host = _Host(tmp_path, [
+        script("dd if=/dev/zero of=/tmp/big bs=1M count=900 2>/dev/null; echo SIZE=$(stat -c %s /tmp/big)"),
+        script("for i in 1 2 3 4; do python3 -c \"x = bytearray(300 * 1024**2); import time; time.sleep(2); print('HELD')\" & done; wait; echo END"),
+        DONE,
+    ])
+    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
+    _result(host)
+    import re
+    # Going over the limit kills either the one process that went over or
+    # the whole call; both keep the script from using the memory.
+    first, second = (host.backend.seen[n].split(f'$step{n}:')[1] for n in (1, 2))
+    size = re.search(r'SIZE=(\d+)', first)
+    assert 'killed by signal' in first or int(size.group(1)) < 600 * 1024 ** 2
+    assert 'killed by signal' in second or second.count('HELD') < 4
+
+
+def test_a_script_that_prints_without_end_is_stopped_and_its_output_cut(tmp_path):
+    host = _Host(tmp_path, [script("yes aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), DONE])
+    t0 = time.monotonic()
+    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
+    _result(host)
+    assert time.monotonic() - t0 < 30
+    assert 'output cut' in host.backend.seen[1]
+
+
+def test_a_folder_reached_through_a_link_is_refused_and_one_swapped_for_a_link_stops_working(tmp_path):
+    host = _Host(tmp_path, [script("cat sales.csv | head -1"), script("ls"), DONE])
+    link = host.root / 'shortcut'
+    link.symlink_to(host.root / 'data')
+    obs = host._run_dispatch('a', 'research', 'q', None, None, str(link))
+    assert obs.startswith('ERROR:') and 'symbolic link' in obs and str(host.root / 'data') in obs
+    data, moved = host.root / 'data', host.root / 'data_real'
+    tools = host._worker_tools(['calculate'], host.backend, 'TestJill-worker-b', str(data))
+    assert 'month,amount' in tools['exec-script'][1]({'script': 'head -1 sales.csv'})
+    data.rename(moved)
+    data.symlink_to(tmp_path / 'elsewhere')          # as another worker might leave it
+    assert tools['exec-script'][1]({'script': 'ls'}).startswith('ERROR:')

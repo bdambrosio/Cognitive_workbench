@@ -37,9 +37,10 @@ The script is not reviewed or approved — it is contained.
 - **The repo, read-only.** cwd is the project root, so `git log`, `grep`,
   `find`, `wc` over the source all work. Writes anywhere in the tree fail
   with "Read-only file system" — that is expected, use `$SCRATCH`.
-- **Python 3.14 with numpy, scipy, pandas, sympy, matplotlib, pillow and
-  pytest.** Plain `python3` is already that interpreter. Also `gcc`, `jq`,
-  `bc`. No `node`.
+- **Python 3.13 with numpy, scipy, pandas, sympy, matplotlib, pillow,
+  pytest, torch (CPU only), sentence_transformers, fastapi, uvicorn and
+  requests.** Plain `python3` is already that interpreter. Also `gcc`,
+  `jq`, `bc`. No `node`, no browser.
 - **No network.** `pip install` will not work, and neither will fetching —
   use `fetch-text` / `tavily` / `search-web` for anything off-machine.
 

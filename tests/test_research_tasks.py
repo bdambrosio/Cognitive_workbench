@@ -407,6 +407,7 @@ SOURCE = ("The measured gain was 80.8 percent on the finance benchmark. The loss
      '   SOURCE: u\n2. CLAIM: loss\n   QUOTE: "The loss was 70.0 percent on planning."\n   SOURCE: v\n\n'
      'UNVERIFIED\n- none', [True, True]),
     ('QUOTE (p. 4): "The loss was 70.0 percent on planning."', [True]),
+    ('QUOTE: "It\'s a \\"fine\\" day."', [True]),              # quote marks written with a backslash
     ('QUOTE: "It ended at 80."', [True]),                                    # a number that does end there
     ('QUOTE: "A non-significant improvement was seen."', [True]),
     ('QUOTE: "0.8 percent on the finance benchmark."', [False]),             # cut out of 80.8
