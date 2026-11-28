@@ -375,6 +375,10 @@ class BackgroundMixin:
             if label in self._task_workers:
                 return (f"ERROR: an earlier task labelled {label!r} has not "
                         f"ended; use another label")
+            if done_when is not None:
+                if not isinstance(done_when, str) or not done_when.strip():
+                    return "ERROR: `done_when` must be the condition, in words, or be left out"
+                done_when = done_when.strip()
             self._task_stop.discard(label)
             self._task_abandoned.discard(label)
             if folder is not None:
@@ -388,10 +392,6 @@ class BackgroundMixin:
               or done_when is not None):
             return ("ERROR: `tools`, `legs`, `folder` and `done_when` apply only to a "
                     "research dispatch")
-        if done_when is not None:
-            if not isinstance(done_when, str) or not done_when.strip():
-                return "ERROR: `done_when` must be the condition, in words, or be left out"
-            done_when = done_when.strip()
         with self._bg_lock:
             if label in self._bg_running:
                 return f"ERROR: a dispatch labelled {label!r} is still running"
@@ -620,7 +620,7 @@ class BackgroundMixin:
             query += ("\n\n## Done when\n"
                       "The person who asked set this condition for the work to be "
                       f"finished:\n{st['done_when']}\n"
-                      "Work toward it. After GAPS, end your answer with:\n\n"
+                      "Work toward it. End your answer, after every other heading, with:\n\n"
                       "GOAL\n"
                       "met | partly | not met: <why, judged against the condition as written>")
         if not st['legs_used']:
@@ -768,18 +768,22 @@ class BackgroundMixin:
     def _goal_line(answer: str, source_text: str) -> str:
         """The worker's GOAL line beside the quote check's count, so a
         success the check contradicts is seen. It judges neither."""
-        from chat.subagents.workspace import check_quotes
-        m = re.search(r'^[ \t#*]{0,8}GOAL\b[ \t*:]*\n?[ \t]*(\S[^\n]*)', answer or '',
-                      re.MULTILINE)
-        said = m.group(1).strip() if m else "(the report has no GOAL section)"
+        from chat.subagents.workspace import quote_counts
+        # The heading stands alone ("GOAL", "## GOAL", "**GOAL:**") or opens
+        # the verdict ("GOAL: met"); a source line such as "GOAL 3: ..." inside
+        # a quotation is neither. The last one is the worker's own section.
+        found = re.findall(r'^[ \t#*]{0,8}GOAL[ \t*]*(?::[ \t*]*(\S[^\n]*)|\n\s*(\S[^\n]*))',
+                           answer or '', re.MULTILINE)
+        said = (found[-1][0] or found[-1][1]).strip() if found else \
+            "(the report has no GOAL section)"
         try:
-            results = check_quotes(answer, source_text)
+            ok, total, unread = quote_counts(answer, source_text)
+            checked = ("no quotations" if not total else f"{ok} of {total} found")
+            if unread:
+                checked += f", {unread} quotation label(s) not checked"
         except Exception as e:
             logger.warning(f"research task goal line: quote check failed: {e}")
-            results = None
-        checked = ("could not be run" if results is None else
-                   "no quotations" if not results else
-                   f"{sum(1 for _, f, _ in results if f)} of {len(results)} found")
+            checked = "could not be run"
         return f"GOAL as the worker reported it: {said}; quote check: {checked}."
 
     def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '') -> str:
@@ -848,6 +852,7 @@ class BackgroundMixin:
             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': 'research',
                    'tools': st['tools'], 'narrowed': False, 'legs': st['legs'],
                    'query': st['query'], 'resume': True, 'answer': answer,
+                   **({'done_when': st['done_when']} if st.get('done_when') else {}),
                    'started_at': datetime.now().isoformat(timespec='seconds'),
                    'counterpart': st.get('counterpart') or 'User'}
             self._bg_running[label] = job

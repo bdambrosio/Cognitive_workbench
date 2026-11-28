@@ -502,3 +502,45 @@ def test_the_background_result_header_shows_the_condition(tmp_path):
     host._run_dispatch('a', 'research', 'a question', None, None, None, 'COND-XYZ')
     _wait_until(lambda: host._bg_done and not host._bg_running, 20)
     assert '(done when: COND-XYZ)' in host._render_background_results(host._bg_done)
+
+
+def test_the_goal_section_is_found_after_a_blank_line_and_not_in_a_quoted_source_line(tmp_path):
+    report = ('FINDINGS\n1. CLAIM: targets\n   QUOTE: "The targets are:\nGOAL 3: ensure healthy lives"\n'
+              '   SOURCE: p\n\nGAPS\n- none\n\n## GOAL\n\npartly: one track is missing')
+    host = _Host(tmp_path, [act('page', query='q'), act('respond', text=report)])
+    host._run_dispatch('a', 'research', 'a question', None, None, None, 'three tracks')
+    result = _result(host)
+    assert "GOAL as the worker reported it: partly: one track is missing" in result
+    # The quotation is checked whole, so its invented second line is NOT FOUND.
+    assert "quote check: 0 of 1 found" in result
+
+
+def test_a_quotation_label_the_check_could_not_read_is_counted_in_the_goal_line(tmp_path):
+    report = 'FINDINGS\n- Quote — "abc"\n\nGOAL\nmet: all done'
+    host = _Host(tmp_path, [act('page', query='q'), act('respond', text=report)])
+    host._run_dispatch('a', 'research', 'a question', None, None, None, 'a condition')
+    assert ("GOAL as the worker reported it: met: all done; quote check: no quotations, "
+            "1 quotation label(s) not checked.") in _result(host)
+
+
+def test_a_resumed_task_keeps_its_condition_in_the_result_header(tmp_path):
+    host = _Host(tmp_path, [act('page', query='q'), act('ask', question='pause here'),
+                            act('respond', text='interim')])
+    host._run_dispatch('a', 'research', 'a question', None, 2, None, 'COND-XYZ')
+    _result(host)
+    st = host._task_load('a')
+    st['state'] = 'running'                      # as a restart during the next leg leaves it
+    host._task_save(st)
+    after = _Host(tmp_path, [act('respond', text=_GOAL_REPORT)])
+    after._bg_done.clear()
+    assert after._run_task('resume', 'a').startswith('OK:')
+    _wait_until(lambda: after._bg_done and not after._bg_running, 20)
+    assert '(done when: COND-XYZ)' in after._render_background_results(after._bg_done)
+    assert 'COND-XYZ' in after.backend.seen[0]
+
+
+def test_a_quoted_source_line_beginning_goal_does_not_end_the_quotation():
+    from chat.subagents.workspace import check_quotes
+    report = 'QUOTE: "The targets are:\nGOAL 3: an invented line"\nSOURCE: x'
+    [(quote, found, _)] = check_quotes(report, "The targets are: GOAL 1: end poverty.")
+    assert 'an invented line' in quote and not found

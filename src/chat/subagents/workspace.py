@@ -171,7 +171,8 @@ _QUOTE_ENTRY = re.compile(
     r'^' + _LABEL + r'(.+?)'
     r'(?=\n[^\w\n]{0,12}(?:\d{1,3}[.)][ \t]{0,4})?\*{0,3}[ \t]{0,4}(?i:source|quote)\b[^\n:]{0,28}:'
     r'|\n[^\w\n]{0,12}\d{1,3}[.)][ \t]{0,4}\*{0,3}[ \t]{0,4}(?i:claim)\b[^\n:]{0,8}:'
-    r'|\n[ \t#*]{0,8}(?:FINDINGS|UNVERIFIED|GAPS|GOAL|NOTES WRITTEN|QUOTE CHECK)\b|\Z)',
+    r'|\n[ \t#*]{0,8}(?:FINDINGS|UNVERIFIED|GAPS|NOTES WRITTEN|QUOTE CHECK)\b'
+    r'|\n[ \t#*]{0,8}GOAL[ \t*]*(?::|$)|\Z)',
     re.MULTILINE | re.DOTALL)
 # Anything that looks like a quotation label, for counting what was not read.
 _ANY_LABEL = re.compile(r'(?i)\bquot(?:e|es|ation|ations)\b[^\n:\u2014-]{0,28}[:\u2014-]')
@@ -266,6 +267,15 @@ def check_quotes(report: str, source_text: str) -> List[Tuple[str, bool, int]]:
                     bool(pieces) and all(_has(source, p) for p in pieces),
                     len(pieces)))
     return out
+
+
+def quote_counts(report: str, source_text: str) -> Tuple[int, int, int]:
+    """(found, checked, labels not read as an entry): the counts the QUOTE
+    CHECK block reports."""
+    results = check_quotes(report, source_text)
+    labels = len(_ANY_LABEL.findall(report or ''))
+    return (sum(1 for _, f, _ in results if f), len(results),
+            max(labels - len(results), 0))
 
 
 def quote_check_block(report: str, source_text: str) -> str:
