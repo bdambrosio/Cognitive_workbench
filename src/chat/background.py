@@ -772,10 +772,9 @@ class BackgroundMixin:
         # The heading stands alone ("GOAL", "## GOAL", "**GOAL:**") or opens
         # the verdict ("GOAL: met"); a source line such as "GOAL 3: ..." inside
         # a quotation is neither. The last one is the worker's own section.
-        found = re.findall(r'^[ \t#*]{0,8}GOAL[ \t*]*(?::[ \t*]*(\S[^\n]*)|\n\s*(\S[^\n]*))',
+        found = re.findall(r'^[ \t#*]{0,8}GOAL[ \t*]*(?=:|\r?$):?[ \t*]*\r?(?:\n\s*)?(\S[^\n]*)',
                            answer or '', re.MULTILINE)
-        said = (found[-1][0] or found[-1][1]).strip() if found else \
-            "(the report has no GOAL section)"
+        said = found[-1].strip() if found else "(the report has no GOAL section)"
         try:
             ok, total, unread = quote_counts(answer, source_text)
             checked = ("no quotations" if not total else f"{ok} of {total} found")

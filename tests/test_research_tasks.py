@@ -544,3 +544,18 @@ def test_a_quoted_source_line_beginning_goal_does_not_end_the_quotation():
     report = 'QUOTE: "The targets are:\nGOAL 3: an invented line"\nSOURCE: x'
     [(quote, found, _)] = check_quotes(report, "The targets are: GOAL 1: end poverty.")
     assert 'an invented line' in quote and not found
+
+
+@pytest.mark.parametrize('section, verdict', [
+    ('GOAL\nmet: a', 'met: a'),
+    ('**GOAL**\nmet: a', 'met: a'),
+    ('## GOAL\n\npartly: b', 'partly: b'),
+    ('GOAL: met: c', 'met: c'),
+    ('**GOAL:** not met: d', 'not met: d'),
+    ('**GOAL:**\nmet: e', 'met: e'),
+    ('GOAL:\nmet: f', 'met: f'),
+    ('GOAL\r\nmet: g', 'met: g'),
+])
+def test_the_goal_verdict_is_read_from_the_forms_a_worker_writes(section, verdict):
+    line = BackgroundMixin._goal_line(f'GAPS\n- none\n\n{section}', '')
+    assert line.startswith(f'GOAL as the worker reported it: {verdict};'), line
