@@ -1625,17 +1625,19 @@ def _change_list(folder, scratch, masks=()) -> str:
                         + (f"; and {len(where) - 12} more" if len(where) > 12 else ""))
         # Files in the folder that the copy no longer has, such as a test the
         # worker removed. Masked and outside paths are skipped without a row,
-        # which would tell the worker they exist.
-        if not late:
-            for o in sorted(Path(folder).rglob('*')):
-                if len(rows) >= CHANGE_LIST_ROWS or time.monotonic() - started > CHANGE_LIST_SECONDS:
-                    late = True
-                    break
-                if '__pycache__' in o.parts or o.is_symlink() or not o.is_file() or not readable(o):
-                    continue
-                rel = o.relative_to(folder)
-                if not (Path(scratch) / rel).exists() and not (Path(scratch) / rel).is_symlink():
-                    rows.append(f"- {shown(rel)}: deleted from the copy")
+        # which would tell the worker they exist. This pass has its own rows
+        # and time, so changed files cannot crowd it out (Jill, 2026-11-28).
+        deleted, since = 0, time.monotonic()
+        for o in sorted(Path(folder).rglob('*')):
+            if deleted >= CHANGE_LIST_ROWS or time.monotonic() - since > CHANGE_LIST_SECONDS:
+                late = True
+                break
+            if '__pycache__' in o.parts or o.is_symlink() or not o.is_file() or not readable(o):
+                continue
+            rel = o.relative_to(folder)
+            if not (Path(scratch) / rel).exists() and not (Path(scratch) / rel).is_symlink():
+                rows.append(f"- {shown(rel)}: deleted from the copy")
+                deleted += 1
         if added:
             rows.append(f"- {len(added)} file(s) added (not in the folder): "
                         + ", ".join(added[:10]) + (", ..." if len(added) > 10 else ""))

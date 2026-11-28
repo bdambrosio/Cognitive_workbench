@@ -489,3 +489,14 @@ def test_the_change_list_shows_a_changed_file_past_many_added_ones_and_a_deleted
     assert 'solver.py: 1 change(s), in: def solve' in listed
     assert 'tests/test_solver.py: deleted from the copy' in listed
     assert '60 file(s) added' in listed
+
+
+def test_a_deleted_file_is_listed_even_when_many_files_changed(tmp_path):
+    from chat.background import _change_list
+    folder, scratch = tmp_path / 'f', tmp_path / 's'
+    folder.mkdir(); scratch.mkdir()
+    for n in range(50):
+        (folder / f'm{n:02}.py').write_text(f"def f{n}():\n    return 0\n")
+        (scratch / f'm{n:02}.py').write_text(f"def f{n}():\n    return 1\n")
+    (folder / 'test_keep.py').write_text("def test(): pass\n")
+    assert 'test_keep.py: deleted from the copy' in _change_list(folder, scratch)
