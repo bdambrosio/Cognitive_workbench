@@ -292,10 +292,10 @@ _FORM = '## Answer form\n\nPut this in the `text` of `respond`:\n\nFINDINGS\n1. 
 # here is the worker's word until then.
 _BENCH_METHOD = """## Method
 
-- The folder you were given is the original, and you cannot change it. Copy the files you will change into `$SCRATCH`, at the same path they have in the folder, and change only the copies.
-- Run the measure on the original first and record what it says: that is the baseline.
+- The folder you were given is the original, and you cannot change it. First copy the whole folder into `$SCRATCH` (`cp -r . "$SCRATCH"/`) and change only the copy.
+- The measure reads the files in the directory named by `$TARGET`. Run it on the original first, with `TARGET` set to `.`, and record what it says: that is the baseline. Run it on your version with `TARGET` set to `$SCRATCH`.
 - Change only what the query allows. If a change reaches code outside that, say so under CHANGES.
-- Run the measure after each change. Keep the best version that the measure accepts; undo a change that makes it worse.
+- Run the measure after each change. Keep the version the measure rates best; undo a change that makes it worse.
 - Stop when the condition you were given is met, or when few steps are left, and report. Do not repeat a call that returned ERROR.
 - Report what the measure printed, as it printed it. Do not describe a result the measure did not show.
 

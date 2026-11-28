@@ -170,6 +170,9 @@ MAX_JOB_SECONDS = 900
 #: Characters of the measure's output shown in the MEASURE CHECK and given
 #: to the rubric's judge.
 MEASURE_SHOWN_CHARS = 6000
+#: Time the hard limit allows, after the task's own, for the bench check:
+#: the measure (5 minutes at most), the rubric's model call and the diffs.
+BENCH_CHECK_SECONDS = 600
 #: Most images the rubric's judge is shown: the newest the measure wrote.
 RUBRIC_MAX_IMAGES = 4
 RUBRIC_JUDGE_PROMPT = (
@@ -450,7 +453,8 @@ class BackgroundMixin:
         time plus five minutes: its legs end themselves at their own limits,
         and the timer is only for a thread that never returns."""
         label, tool = job['label'], job['tool']
-        limit = TASK_SECONDS + 300 if tool == 'research' else MAX_JOB_SECONDS
+        limit = ((TASK_SECONDS + 300 + (BENCH_CHECK_SECONDS if job.get('measure') else 0))
+                 if tool == 'research' else MAX_JOB_SECONDS)
         threading.Thread(target=self._bg_worker, args=(job,), daemon=True,
                          name=f"dispatch-{label}").start()
         timer = threading.Timer(limit, self._abandon_job, args=(job, limit))
@@ -654,11 +658,15 @@ class BackgroundMixin:
                       "met | partly | not met: <why, judged against the condition as written>")
         if st.get('measure'):
             query += ("\n\n## Measure\n"
-                      "Judge your work with this command, run with exec-script from the "
-                      f"folder:\n{st['measure']}\n"
-                      "Keep each changed file at the same path under $SCRATCH as it has "
-                      "in the folder. When the task ends the harness runs the command "
-                      "again on your files and adds what it printed to your report.")
+                      "Judge your work with this command. It measures the files in the "
+                      f"directory named by $TARGET:\n{st['measure']}\n"
+                      "Measure the original by running, with exec-script:\n"
+                      f"export TARGET=.; {st['measure']}\n"
+                      "and your version, after copying the whole folder into $SCRATCH, by "
+                      "running:\n"
+                      f"export TARGET=\"$SCRATCH\"; {st['measure']}\n"
+                      "When the task ends the harness runs the second form again on your "
+                      "files and adds what it printed to your report.")
             if st.get('rubric'):
                 query += ("\nWhat the command prints, and the images it writes to "
                           "$SCRATCH, will then be judged against this rubric by a "
@@ -707,6 +715,12 @@ class BackgroundMixin:
             if not st['inline']:
                 # A label used again: the earlier task's report is not this one's.
                 (self._tasks_dir() / label / 'report.md').unlink(missing_ok=True)
+            if st.get('measure'):
+                # Nor are its files: the harness measures and lists what is here.
+                import shutil
+                from pathlib import Path
+                from chat.tools import _REPO_ROOT
+                shutil.rmtree(Path(_REPO_ROOT) / 'scratch' / worker_name, ignore_errors=True)
         if job.get('answer') is not None:
             st['answer'] = job['answer']
         st['state'] = 'running'
@@ -820,27 +834,27 @@ class BackgroundMixin:
         scope, why = self._worker_folder(st['folder'])
         if scope is None:
             return parts[0] + f"\nIt could not be run: {why}"
-        started = _time.time()
+        before = _image_state(scratch)
         out = self._invoke_tool_outside_turn(
-            RESEARCH_CODE_TOOL, {'script': st['measure']}, backend,
+            RESEARCH_CODE_TOOL, {'script': 'export TARGET="$SCRATCH"; ' + st['measure']}, backend,
             character_name=worker_name, exec_scope=scope, limits=WORKER_SCRIPT_LIMITS)
         shown = out if len(out) <= MEASURE_SHOWN_CHARS else (
             out[:MEASURE_SHOWN_CHARS] + f"\n[... {len(out) - MEASURE_SHOWN_CHARS} more characters]")
-        parts.append(f"$ {st['measure']}\n{shown}")
+        parts.append(f"$ export TARGET=\"$SCRATCH\"; {st['measure']}\n{shown}")
         if st.get('rubric'):
-            parts.append(self._rubric_judgement(st, out, scratch, started, worker_name, backend))
+            written = [p for p, sig in _image_state(scratch).items() if before.get(p) != sig]
+            parts.append(self._rubric_judgement(st, out, scratch, written, worker_name, backend))
         parts.append(_change_list(Path(scope['read'][0]), scratch))
         return "\n\n".join(parts)
 
-    def _rubric_judgement(self, st: Dict[str, Any], output: str, scratch, started: float,
+    def _rubric_judgement(self, st: Dict[str, Any], output: str, scratch, written: List[Any],
                           worker_name: str, backend) -> str:
         """A separate model call, with none of the worker's context, applies
         the rubric to the measure's output and to the images the measure
-        wrote in this run (agreed with Jill, 2026-11-28)."""
-        shots = sorted((p for p in scratch.rglob('*')
-                        if p.is_file() and p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp')
-                        and p.stat().st_mtime >= started - 1),
-                       key=lambda p: p.stat().st_mtime, reverse=True)[:RUBRIC_MAX_IMAGES]
+        wrote in this run (agreed with Jill, 2026-11-28). `written` are the
+        images the harness's run created or changed, judged by a comparison
+        made before and after it, so the worker cannot choose them."""
+        shots = sorted(written)[:RUBRIC_MAX_IMAGES]
         uris: List[str] = []
         if shots and getattr(backend, 'supports_image_input', False):
             for p in shots:
@@ -857,7 +871,7 @@ class BackgroundMixin:
         verdict = str(backend.chat(
             [{'role': 'system', 'content': RUBRIC_JUDGE_PROMPT},
              {'role': 'user', 'content': content}],
-            max_tokens=2000, reasoning_effort=self._reasoning_effort) or '').strip()
+            max_tokens=4000, reasoning_effort=self._reasoning_effort) or '').strip()
         return (f"RUBRIC JUDGEMENT (by a separate model call that saw only the rubric, "
                 f"the measure's output and {len(uris)} image(s); not the worker)\n"
                 + (verdict or "(the judge returned nothing)"))
@@ -884,7 +898,7 @@ class BackgroundMixin:
         return f"GOAL as the worker reported it: {said}; quote check: {checked}."
 
     def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '',
-                     backend=None) -> str:
+                     backend=None, check: bool = True) -> str:
         """End a task: check the report's quotations against the workspace,
         record the report, delete the workspace. `why` says why it ended
         without a finished answer, when it did."""
@@ -919,7 +933,11 @@ class BackgroundMixin:
             block = "QUOTE CHECK could not be run; the quotations above are unchecked."
         goal = self._goal_line(answer, ws.source_text()) if st.get('done_when') else ''
         bench = ''
-        if st.get('measure') and answer:
+        if st.get('measure') and answer and (abandoned or not check):
+            bench = ("MEASURE CHECK not run: the task was "
+                     + ("ended by the harness at its hard time limit" if abandoned else "stopped")
+                     + ". The RESULT above is the worker's word, unchecked.")
+        elif st.get('measure') and answer:
             try:
                 bench = self._bench_check(st, backend or self._make_backend())
             except Exception as e:
@@ -1049,7 +1067,9 @@ class BackgroundMixin:
         if st['state'] in ('waiting', 'interrupted'):
             self._task_stop.add(label)
             ws = self._make_workspace(self._research_worker_name(label))
-            return self._task_finish(st, ws, str(st.get('interim') or '').strip())
+            # Not measured: this runs inside her turn, and a measure may take
+            # minutes.
+            return self._task_finish(st, ws, str(st.get('interim') or '').strip(), check=False)
         return f"ERROR: task {label!r} is {st['state']}; there is nothing to stop"
 
     def _run_research_inline(self, query: Any, tools: Any = None) -> str:
@@ -1182,6 +1202,8 @@ class BackgroundMixin:
                 given += f" (done when: {r['done_when']})"
             if r.get('measure'):
                 given += f" (measure: {r['measure']})"
+            if r.get('rubric'):
+                given += f" (rubric: {r['rubric']})"
             lines.append(f"### {r['label']} — {r['tool']}{given}: {r['query']}")
             lines.append(f"(dispatched {r['started_at']}, finished {r['finished_at']}, local "
                          f"time; dispatched in a turn with {r.get('counterpart') or 'User'})")
@@ -1430,36 +1452,92 @@ class BackgroundMixin:
         return "\n".join(lines)
 
 
+
+_IMAGE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp')
+
+
+def _image_state(scratch) -> Dict[Any, Tuple[int, int, int]]:
+    """Each image file under `scratch` (links not followed), with what
+    changes when it is written: inode, size and modification time."""
+    from pathlib import Path
+    out: Dict[Any, Tuple[int, int, int]] = {}
+    for p in Path(scratch).rglob('*'):
+        if p.suffix.lower() in _IMAGE_SUFFIXES and p.is_file() and not p.is_symlink():
+            st = p.stat()
+            out[p] = (st.st_ino, st.st_size, st.st_mtime_ns)
+    return out
+
+
 def _change_list(folder, scratch) -> str:
     """The CHANGE LIST: the files under the worker's scratch directory that
-    differ from the folder, and for a changed file the functions its changes
-    fall in, as git's diff names them. Mechanical; it judges nothing."""
+    differ from the folder, and for a changed text file the functions its
+    changes fall in, as git's diff names them. Mechanical; it judges nothing.
+
+    git runs on the host over files the worker wrote. So it compares copies
+    of the two files, made in an empty temporary directory, with no
+    configuration but ours: git reads a .gitattributes found along a file's
+    own path even with --no-index, and one the worker left could select a
+    filter or hide a change (review, 2026-11-28: a planted `* filter=lfs`
+    started git-lfs in the checkout)."""
+    import filecmp
+    import os
+    import shutil
     import subprocess
     import tempfile
     from pathlib import Path
     head = ("CHANGE LIST (by the harness: files under $SCRATCH that differ from the "
-            "folder; for a changed file, the function each change falls in)")
+            "folder; for a changed text file, the function each change falls in)")
     rows: List[str] = []
-    with tempfile.NamedTemporaryFile('w', suffix='.gitattributes', delete=False) as f:
-        f.write("*.py diff=python\n*.html diff=html\n")
-        attrs = f.name
-    try:
+    with tempfile.TemporaryDirectory() as tmp:
+        attrs = Path(tmp) / 'attributes'
+        attrs.write_text("*.py diff=python\n*.html diff=html\n")
+        env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': tmp,
+               'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
+               'GIT_ATTR_NOSYSTEM': '1', 'GIT_CEILING_DIRECTORIES': tmp, 'LC_ALL': 'C'}
+        changed = 0
         for p in sorted(Path(scratch).rglob('*')):
-            if (not p.is_file() or '__pycache__' in p.parts
-                    or p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.pyc')
-                    or p.stat().st_size > 2_000_000):
+            if '__pycache__' in p.parts or p.suffix == '.pyc':
                 continue
             rel = p.relative_to(scratch)
+            if p.is_symlink():
+                rows.append(f"- {rel}: a symbolic link; not compared")
+                continue
+            if not p.is_file():
+                continue
             orig = Path(folder) / rel
-            if not orig.is_file():
+            if not orig.is_file() or orig.is_symlink():
                 rows.append(f"- {rel}: added (not in the folder)")
                 continue
-            r = subprocess.run(
-                ['git', '-c', f'core.attributesFile={attrs}', 'diff', '--no-index',
-                 '--no-color', '-U0', str(orig), str(p)],
-                capture_output=True, text=True, timeout=30)
+            if filecmp.cmp(orig, p, shallow=False):
+                continue
+            changed += 1
+            if changed > 30:
+                rows.append("- (more changed files, not listed)")
+                break
+            if (p.suffix.lower() in _IMAGE_SUFFIXES or p.name == '.gitattributes'
+                    or p.stat().st_size > 2_000_000):
+                rows.append(f"- {rel}: changed (not diffed: an image, a .gitattributes "
+                            f"file or over 2 MB)")
+                continue
+            pair = Path(tmp) / 'pair'
+            shutil.rmtree(pair, ignore_errors=True)
+            (pair / 'a').mkdir(parents=True)
+            (pair / 'b').mkdir()
+            name = 'file' + p.suffix.lower()
+            shutil.copyfile(orig, pair / 'a' / name)
+            shutil.copyfile(p, pair / 'b' / name)
+            try:
+                r = subprocess.run(
+                    ['git', '-c', f'core.attributesFile={attrs}', 'diff', '--no-index',
+                     '--no-color', '--no-ext-diff', '--no-textconv', '-U0', '--',
+                     f'a/{name}', f'b/{name}'],
+                    capture_output=True, text=True, timeout=30, cwd=pair, env=env)
+            except subprocess.TimeoutExpired:
+                rows.append(f"- {rel}: changed (the diff timed out)")
+                continue
             hunks = [ln for ln in r.stdout.splitlines() if ln.startswith('@@')]
-            if not hunks:
+            if r.returncode not in (0, 1) or not hunks:
+                rows.append(f"- {rel}: changed (no function list: binary, or the diff failed)")
                 continue
             where = []
             for h in hunks:
@@ -1468,9 +1546,4 @@ def _change_list(folder, scratch) -> str:
                     where.append(ctx)
             rows.append(f"- {rel}: {len(hunks)} change(s), in: " + "; ".join(where[:12])
                         + (f"; and {len(where) - 12} more" if len(where) > 12 else ""))
-            if len(rows) >= 30:
-                rows.append("- (more files not listed)")
-                break
-    finally:
-        Path(attrs).unlink(missing_ok=True)
     return "\n".join([head] + (rows or ["- no file differs from the folder"]))
