@@ -46,7 +46,7 @@ The evaluator assessment is passed into chat generation via `build_orientation_s
 
 - **Relevant agent concerns** — which character concerns the event touches, at what level
 - **User concern relevance** — if any tracked user concerns match
-- **Posture** — how to approach the exchange (derived from action + epistemic flags)
+- **Posture** — how to approach the exchange, in the evaluator LLM's own sentence; left out when it writes none
 - **Epistemic constraint** — when the agent should hedge or verify before asserting
 - **Idle orientation hint** — only when the user asks about idle/free-time behavior
 
@@ -66,7 +66,7 @@ The evaluator can flag events requiring epistemic care:
 - `requires_tool` — factual assertion would need tool verification
 - `speculative` — response would involve speculation
 
-These are expanded into posture guidance in the orientation summary.
+Each flag is expanded into a fixed sentence, shown as the Epistemic constraint line of the orientation summary.
 
 ## Constraints (V2)
 

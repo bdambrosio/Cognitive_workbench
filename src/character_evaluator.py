@@ -139,14 +139,10 @@ def build_orientation_summary(
                 epistemic_line = segment[len("epistemic:"):].strip()
                 break
 
-    # Posture: prefer the LLM-emitted prose. Fall back to the deterministic
-    # mapping from action+epistemic+concerns only when posture wasn't
-    # produced — this preserves executive_node compatibility while letting
-    # chat-mode renders carry the LLM's own judgment.
+    # Posture: the LLM's own sentence. An empty one means default
+    # engagement, and no Posture line is shown; the epistemic line below
+    # still carries any constraint.
     posture_text = str(assessment.get("posture", "") or "").strip()
-    if not posture_text:
-        action = (assessment.get("action_evaluation") or {}).get("action_choice", "no_action")
-        posture_text = _derive_posture(action, epistemic_line, concern_line)
 
     read_of_input = str(assessment.get("read_of_input", "") or "").strip()
 
@@ -155,7 +151,7 @@ def build_orientation_summary(
         lines.append(f"- Relevant agent concerns: {concern_line}")
     if read_of_input:
         lines.append(f"- Read of input: {read_of_input}")
-    if posture_text and posture_text != "standard engagement":
+    if posture_text:
         lines.append(f"- Posture: {posture_text}")
     if epistemic_line:
         lines.append(f"- Epistemic constraint: {epistemic_line}")
@@ -164,33 +160,6 @@ def build_orientation_summary(
         return ""
     return ("## ORIENTATION (from per-turn evaluator; how to approach this exchange)\n"
             + "\n".join(lines))
-
-
-def _derive_posture(action: str, epistemic: str, concerns: str) -> str:
-    """Derive a short posture description from assessment fields."""
-    parts: List[str] = []
-
-    if "status_unverified" in epistemic.lower() or "health-check" in epistemic.lower():
-        parts.append("respond honestly; do not assert health without recent diagnostics")
-    elif "tool consultation" in epistemic.lower() or "requires_tool" in epistemic.lower():
-        parts.append("verify facts via tool before asserting")
-    elif "speculation" in epistemic.lower():
-        parts.append("flag speculative content clearly")
-
-    if action == "inform_user":
-        if not parts:
-            if "homeostasis" in concerns:
-                parts.append("address status inquiry grounded in observable state")
-            else:
-                parts.append("direct conversational engagement")
-    elif action == "no_action":
-        parts.append("no response needed")
-    elif action == "trigger_existing_goal":
-        parts.append("advance existing goal")
-    elif action == "formulate_new_goal":
-        parts.append("establish new goal from user request")
-
-    return "; ".join(parts) if parts else "standard engagement"
 
 
 # ── LLM prompt ──────────────────────────────────────────────────────────

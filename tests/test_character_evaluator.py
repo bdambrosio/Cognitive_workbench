@@ -260,7 +260,8 @@ def test_prompt_templates_have_placeholders():
 # ── Orientation summary tests ──────────────────────────────────────────
 
 def test_orientation_summary_from_greeting_assessment():
-    """Orientation block for 'How are you functioning?' should include posture + epistemic."""
+    """With no posture from the LLM, the block shows the concerns and the
+    epistemic constraint, and no Posture line made up by the code."""
     llm_output = {
         "matters": "yes",
         "concerns": ["homeostasis:strong", "attend_to_user:strong"],
@@ -279,8 +280,8 @@ def test_orientation_summary_from_greeting_assessment():
     assert "ORIENTATION" in summary
     assert "homeostasis" in summary
     assert "attend_to_user" in summary
-    assert "health-check" in summary.lower() or "diagnostics" in summary.lower()
-    assert "Posture:" in summary
+    assert "Epistemic constraint:" in summary and "health-check" in summary
+    assert "Posture:" not in summary
 
 
 def test_orientation_summary_empty_when_no_assessment():
@@ -288,8 +289,7 @@ def test_orientation_summary_empty_when_no_assessment():
 
 
 def test_orientation_summary_uses_llm_posture_when_present():
-    """When the LLM emits a posture string, the orientation block surfaces
-    it directly rather than falling back to the deterministic mapping."""
+    """When the LLM emits a posture string, the orientation block shows it."""
     llm_output = {
         "matters": "yes",
         "concerns": ["attend_to_user:moderate"],
