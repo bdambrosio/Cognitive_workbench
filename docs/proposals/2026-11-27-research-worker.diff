@@ -1,0 +1,1021 @@
+diff --git a/docs/model-settings.md b/docs/model-settings.md
+index f6a2725e..f126d33a 100644
+--- a/docs/model-settings.md
++++ b/docs/model-settings.md
+@@ -69,6 +69,14 @@ likewise, because a shared `Qwen3.8` prefix would match every sibling in the
+ family. A model id matching two keys with **different** temperatures raises
+ rather than letting match order decide; matching two keys that agree is fine.
+ 
++## Classifier temperature — every model
++
++`CLASSIFIER_TEMPERATURE` is 0.0. A call whose whole output is one verdict
++passes it in place of the model's own temperature, so the same question gets
++the same answer twice. The `assess` tool is the one caller. Bruce chose a
++named value on 2026-11-27, after Jill objected to `assess` inheriting her
++model's 1.0; the number is the one `assess` already used.
++
+ ## Reasoning levels — per model, local configs that opt in
+ 
+ `REASONING_LEVELS` in `src/chat/model_params.py`, used only by a local config
+diff --git a/src/chat/background.py b/src/chat/background.py
+index 9bba51ab..231ef3aa 100644
+--- a/src/chat/background.py
++++ b/src/chat/background.py
+@@ -1,14 +1,25 @@
+ """Background results and Bruce's schedule (agreed with Jill, 2026-10-01).
+ 
+-BACKGROUND RESULTS. The `dispatch` action runs one existing tool, `inspect` or
+-`search-web`, on a thread and returns at once with the label the agent gave
+-it; her turn continues. Each finished result, or its failure, is held and
+-added to the input of her next turn of any kind (a user turn, a sensor turn,
+-a peer message, a concern fire, a scheduled item), tagged with its label and
+-what was asked, and delivered exactly once: it is taken out of the holding
+-list when that turn starts, whether the turn then speaks or stays silent.
+-A finish also wakes her (2026-10-01, Bruce's question, Jill agreed): it puts
+-one `background` message in her inbox unless one is already waiting there,
++BACKGROUND RESULTS. The `dispatch` action runs `inspect`, `search-web` or a
++`research` worker on a thread and returns at once with the label the agent
++gave it; her turn continues. A research worker (chat/subagents/research.py,
++2026-11-27) is a separate subagent with 12 steps. Its tools are the
++discovered tools whose Skill.md declares `read_only: true`, plus recall and
++inspect, and `obsidian`. `obsidian` is the one tool a worker has that
++writes: each worker is named `<character>-worker-<label>` and the vault tool
++places its notes in `CW/<that name>/`, so a note shows which worker wrote it.
++`tools` on the dispatch narrows the list for one worker. Each finished
++result, or its failure, is held until no dispatch is still running
++(2026-11-27), so results dispatched together arrive together. A dispatch
++still running after MAX_JOB_SECONDS is delivered as a failure and no longer
++holds the others back; what its thread returns later is discarded. The held
++results are then added to the input of her next turn of any kind (a user
++turn, a sensor turn, a peer message, a concern fire, a scheduled item), each
++tagged with its label and what was asked, and delivered exactly once: they
++are taken out of the holding list when that turn starts, whether the turn
++then speaks or stays silent.
++The last finish also wakes her (2026-10-01, Bruce's question, Jill agreed): it
++puts one `background` message in her inbox unless one is already waiting there,
+ and when the loop reaches it, with autonomy on and results still held, she
+ gets an autonomous turn on them, addressed to whoever the dispatching turn
+ was with (for a concern fire, that fire's counterpart), free to stay silent.
+@@ -71,6 +82,7 @@ from __future__ import annotations
+ 
+ import json
+ import logging
++import re
+ import threading
+ import uuid
+ from datetime import datetime, timedelta
+@@ -80,9 +92,28 @@ logger = logging.getLogger(__name__)
+ 
+ #: The tools `dispatch` may run. Each is an existing tool; dispatch changes
+ #: only when its result arrives.
+-DISPATCHABLE = ('inspect', 'search-web')
++DISPATCHABLE = ('inspect', 'search-web', 'research')
++#: The one tool a research worker has that writes. It is not declared
++#: `read_only`; it is given because the vault tool confines every write to
++#: `CW/<caller's name>/`, and each worker calls it under its own name.
++RESEARCH_VAULT_TOOL = 'obsidian'
++#: Built-in tools a research worker also gets. Both are subagents that only
++#: read: recall reads her memory directory, inspect reads the repository.
++RESEARCH_BUILTINS = {
++    'recall': ('`{"thought": "<one terse sentence>", "tool": "recall", "query": <string>}` — '
++               "ask a question of the dispatching agent's own memory (conversation "
++               "history, reasoning trace, stored memories). Read-only. Returns a "
++               "synthesized answer naming the files it read."),
++    'inspect': ('`{"thought": "<one terse sentence>", "tool": "inspect", "query": <string>}` — '
++                "ask a question of the dispatching agent's own code repository. "
++                "Read-only. Returns a synthesized answer with file:line citations."),
++}
+ #: Dispatches running at once. A further dispatch is refused until one ends.
+ MAX_RUNNING = 3
++#: Longest a dispatch may run. Past it the job is delivered as a failure and
++#: stops holding back the other results (Jill's amendment, 2026-11-27). Its
++#: thread cannot be stopped; whatever it returns later is discarded.
++MAX_JOB_SECONDS = 900
+ SCHEDULE_FILE = 'schedule.yaml'
+ SCHEDULE_FIRED_FILE = 'schedule_fired.json'
+ DISPATCH_LOG = 'background_dispatch.jsonl'
+@@ -166,7 +197,23 @@ class BackgroundMixin:
+         except Exception as e:
+             logger.warning(f"[{self.character_name}] background log write failed: {e}")
+ 
+-    def _run_dispatch(self, label: str, tool: str, query: str) -> str:
++    def _research_tool_names(self) -> List[str]:
++        """Every tool a research worker may be given: the discovered tools
++        that declare `read_only: true`, then the vault tool, then recall and
++        inspect. A tool the scenario omits is left out, built-in or
++        discovered."""
++        omitted = set(getattr(self, '_omitted_tools', None) or [])
++        vault = ([RESEARCH_VAULT_TOOL]
++                 if RESEARCH_VAULT_TOOL in self._discovered_tools else [])
++        return self._read_only_tools() + [
++            t for t in vault + list(RESEARCH_BUILTINS) if t not in omitted]
++
++    def _research_worker_name(self, label: str) -> str:
++        """The name a worker has in the vault: its notes go to `CW/<name>/`."""
++        return f"{self.character_name}-worker-{label}"
++
++    def _run_dispatch(self, label: str, tool: str, query: str,
++                      tools: Any = None) -> str:
+         label = str(label or '').strip()
+         tool = str(tool or '').strip()
+         query = str(query or '').strip()
+@@ -177,6 +224,28 @@ class BackgroundMixin:
+                     f"not {tool!r}")
+         if not query:
+             return "ERROR: dispatch needs a `query` for the tool"
++        worker_tools: Optional[List[str]] = None
++        if tool == 'research':
++            # The label becomes part of the worker's name and of a vault path.
++            if not re.fullmatch(r'[A-Za-z0-9_-]+', label):
++                return ("ERROR: the label of a research dispatch may contain only "
++                        "letters, digits, hyphens and underscores; it becomes the "
++                        "worker's name")
++            allowed = self._research_tool_names()
++            if tools is None:
++                worker_tools = allowed
++            elif (not isinstance(tools, list) or not tools
++                  or not all(isinstance(t, str) for t in tools)):
++                return "ERROR: `tools` must be a list of tool names, or be left out"
++            else:
++                refused = [t for t in tools if t not in allowed]
++                if refused:
++                    return (f"ERROR: a research worker cannot be given "
++                            f"{', '.join(refused)}; it can be given: "
++                            f"{', '.join(allowed)}")
++                worker_tools = [t for t in allowed if t in tools]
++        elif tools is not None:
++            return "ERROR: `tools` applies only to a research dispatch"
+         with self._bg_lock:
+             if label in self._bg_running:
+                 return f"ERROR: a dispatch labelled {label!r} is still running"
+@@ -185,6 +254,8 @@ class BackgroundMixin:
+                         f"({', '.join(self._bg_running)}); wait for one to finish")
+             turn = getattr(self, '_current_turn', None) or {}
+             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': tool,
++                   **({'tools': worker_tools, 'narrowed': tools is not None}
++                      if worker_tools is not None else {}),
+                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
+                    # Whom the dispatching turn was with; the woken turn answers them.
+                    'counterpart': (self._counterpart_for_turn(turn['source'])
+@@ -192,9 +263,16 @@ class BackgroundMixin:
+             self._bg_running[label] = job
+         threading.Thread(target=self._bg_worker, args=(job,), daemon=True,
+                          name=f"dispatch-{label}").start()
++        timer = threading.Timer(
++            MAX_JOB_SECONDS, self._bg_finish,
++            args=(job, f"ERROR: {tool} did not finish within "
++                       f"{MAX_JOB_SECONDS // 60} minutes and was abandoned"))
++        timer.daemon = True
++        timer.start()
+         self._bg_log({'event': 'dispatched', **job})
+-        return (f"OK: dispatched {label!r} ({tool}); it runs in the background and its "
+-                f"result, or its failure, will be in the input of your next turn")
++        return (f"OK: dispatched {label!r} ({tool}); it runs in the background. Its "
++                f"result, or its failure, will be in the input of the first turn "
++                f"that starts after every dispatch you have running has finished")
+ 
+     def _bg_run_tool(self, tool: str, query: str, backend) -> str:
+         """The tool itself, on its own backend. Returns an OK:/EMPTY:/ERROR:
+@@ -213,35 +291,85 @@ class BackgroundMixin:
+                 continue_id=None)
+             text = str(answer or '').strip()
+             return ('OK: ' + text) if text else 'EMPTY: inspect subagent produced no answer'
+-        mod = self._load_discovered_tool_module(tool)
+-        invoke = getattr(mod, 'react_invoke', None) if mod is not None else None
+-        if invoke is None:
+-            return f"ERROR: tool {tool} failed to load"
+-        result = invoke({'query': query}, character_name=self.character_name,
+-                        backend=backend, logger=logger)
+-        if not isinstance(result, dict):
+-            return f"ERROR: {tool} returned non-dict ({type(result).__name__})"
+-        text = str(result.get('text', '')).strip()
+-        status = result.get('status')
+-        if status == 'ok':
+-            return 'OK: ' + text
+-        if status == 'empty':
+-            return 'EMPTY: ' + (text or f'{tool} produced no result')
+-        return 'ERROR: ' + (text or f'{tool} failed')
++        return self._invoke_tool_outside_turn(tool, {'query': query}, backend)
++
++    def _research_traces_dir(self):
++        """Where a research worker writes its per-call trace. Beside memory/,
++        not under it, so recall does not read worker traces as memory."""
++        return self._memory_dir().parent / 'research_traces'
++
++    def _bg_run_research(self, job: Dict[str, Any], backend) -> str:
++        """One research worker over the tools named in the job. Every tool
++        call the worker makes uses the worker's backend."""
++        from chat.subagents.recall import recall as _recall
++        from chat.subagents.research import ResearchSubagent
++
++        def args_of(action: Dict[str, Any]) -> Dict[str, Any]:
++            return {k: v for k, v in action.items() if k not in ('thought', 'tool')}
++
++        def run_recall(action: Dict[str, Any]) -> str:
++            text = str(_recall(
++                query=str(action.get('query') or ''),
++                memory_dir=self._memory_dir(), llm_backend=backend,
++                trace_dir=self._subagent_traces_dir(),
++                reasoning_effort=self._reasoning_effort) or '').strip()
++            return ('OK: ' + text) if text else 'EMPTY: recall produced no answer'
++
++        builtin = {
++            'recall': run_recall,
++            'inspect': lambda a: self._bg_run_tool(
++                'inspect', str(a.get('query') or ''), backend),
++        }
++        worker_name = self._research_worker_name(job['label'])
++        tools: Dict[str, Any] = {}
++        for name in job['tools']:
++            if name in RESEARCH_BUILTINS:
++                tools[name] = (RESEARCH_BUILTINS[name], builtin[name])
++            else:
++                tools[name] = (
++                    self._render_discovered_tool_entry(name, self._discovered_tools[name]),
++                    lambda a, _n=name: self._invoke_tool_outside_turn(
++                        _n, args_of(a), backend, character_name=worker_name))
++        worker = ResearchSubagent(
++            tools, backend, self._research_traces_dir(),
++            reasoning_effort=self._reasoning_effort,
++            name=worker_name if RESEARCH_VAULT_TOOL in tools else None)
++        answer = worker.run(job['query'])
++        if worker.trace_path:
++            # Delivered with the result, so each quotation in the report can
++            # be checked against what the worker's tools returned.
++            job['trace'] = str(worker.trace_path)
++        text = str(answer or '').strip()
++        return ('OK: ' + text) if text else 'EMPTY: research worker produced no answer'
+ 
+     def _bg_worker(self, job: Dict[str, Any]) -> None:
+         try:
+-            obs = self._bg_run_tool(job['tool'], job['query'], self._make_backend())
++            backend = self._make_backend()
++            if job['tool'] == 'research':
++                obs = self._bg_run_research(job, backend)
++            else:
++                obs = self._bg_run_tool(job['tool'], job['query'], backend)
+         except Exception as e:
+             logger.warning(f"[{self.character_name}] dispatch {job['label']!r} raised: {e}")
+             obs = f"ERROR: {job['tool']} raised: {e}"
++        self._bg_finish(job, obs)
++
++    def _bg_finish(self, job: Dict[str, Any], obs: str) -> None:
++        """Move a job from running to held, with its result. Called by the
++        job's worker when it ends and by the job's timer at MAX_JOB_SECONDS;
++        whichever comes second finds the job gone and does nothing."""
+         done = {**job, 'finished_at': datetime.now().isoformat(timespec='seconds'),
+                 'result': obs}
+         with self._bg_lock:
+-            self._bg_running.pop(job['label'], None)
++            if self._bg_running.get(job['label']) is not job:
++                return
++            del self._bg_running[job['label']]
+             self._bg_done.append(done)
+-            wake = not self._bg_wake_pending
+-            self._bg_wake_pending = True
++            # Results are held while any dispatch runs, so only the last
++            # finish wakes her.
++            wake = not self._bg_running and not self._bg_wake_pending
++            if wake:
++                self._bg_wake_pending = True
+         if wake:
+             self._inbox.put({'kind': 'background'})
+         self._bg_log({'event': 'finished', 'id': job['id'], 'label': job['label'],
+@@ -249,8 +377,11 @@ class BackgroundMixin:
+ 
+     def _take_background_results(self) -> List[Dict[str, Any]]:
+         """Every finished result not yet delivered, removed from the holding
+-        list: a result reaches exactly one turn."""
++        list: a result reaches exactly one turn. Nothing is delivered while a
++        dispatch is still running."""
+         with self._bg_lock:
++            if self._bg_running:
++                return []
+             taken, self._bg_done = self._bg_done, []
+         for r in taken:
+             self._bg_log({'event': 'delivered', 'id': r['id'], 'label': r['label']})
+@@ -261,7 +392,8 @@ class BackgroundMixin:
+         results unless autonomy is off or another turn already took them."""
+         with self._bg_lock:
+             self._bg_wake_pending = False
+-            held = list(self._bg_done)
++            # A dispatch started since the wake was queued: its finish wakes her.
++            held = [] if self._bg_running else list(self._bg_done)
+         if not held or not getattr(self, '_autonomy_enabled', False):
+             return
+         labels = ", ".join(r['label'] for r in held)
+@@ -277,9 +409,13 @@ class BackgroundMixin:
+     def _render_background_results(self, results: List[Dict[str, Any]]) -> str:
+         lines = ["## Background results (tasks I dispatched; each is shown to me once, here)"]
+         for r in results:
+-            lines.append(f"### {r['label']} — {r['tool']}: {r['query']}")
++            given = (f" (tools: {', '.join(r['tools'])})" if r.get('narrowed') else "")
++            lines.append(f"### {r['label']} — {r['tool']}{given}: {r['query']}")
+             lines.append(f"(dispatched {r['started_at']}, finished {r['finished_at']}, local "
+                          f"time; dispatched in a turn with {r.get('counterpart') or 'User'})")
++            if r.get('trace'):
++                lines.append(f"(the worker's trace, every tool call and what it "
++                             f"returned: {r['trace']})")
+             lines.append(r['result'])
+             lines.append("")
+         return "\n".join(lines)
+diff --git a/src/chat/model_params.py b/src/chat/model_params.py
+index f589b1bd..511e1560 100644
+--- a/src/chat/model_params.py
++++ b/src/chat/model_params.py
+@@ -238,6 +238,20 @@ NONTHINKING_TEMPERATURE: Dict[str, float] = {
+ # Matching is the same as MODEL_TEMPERATURE. A served model with no entry
+ # raises when the flag is set. Provenance in docs/model-settings.md.
+ # ---------------------------------------------------------------------------
++# ---------------------------------------------------------------------------
++# CLASSIFIER TEMPERATURE. For a call whose whole output is one verdict, such
++# as the true/false answer of the `assess` tool. It applies to every model and
++# replaces the model's own temperature for that call: a verdict should be the
++# same when the same question is asked twice, and a model's agentic
++# temperature (1.0 for several above) makes it vary. The caller passes this
++# constant; it does not write a number.
++#
++# Bruce chose a named value here on 2026-11-27, on Jill's objection to
++# `assess` inheriting her model's 1.0. The value is the 0.0 `assess` already
++# used, so no call changed.
++# ---------------------------------------------------------------------------
++CLASSIFIER_TEMPERATURE: float = 0.0
++
+ REASONING_LEVELS: Dict[str, Dict[str, object]] = {
+     # GLM-5.3-Flash, any local quant (first: TabbyAPI, EXL3 sc_2.10bpw,
+     # 2026-11-13). Its chat template accepts only low and high; any other
+diff --git a/src/chat/react.py b/src/chat/react.py
+index fbbab91f..355a5a22 100644
+--- a/src/chat/react.py
++++ b/src/chat/react.py
+@@ -835,7 +835,8 @@ class ReactMixin:
+             elif tool == 'dispatch':
+                 obs = self._run_dispatch(
+                     action.get('label'), action.get('run'),
+-                    self._resolve_react_value(action.get('query', ''), log))
++                    self._resolve_react_value(action.get('query', ''), log),
++                    action.get('tools'))
+             elif tool == 'actions':
+                 obs = self._run_actions(
+                     action.get('op'),
+diff --git a/src/chat/subagents/research.py b/src/chat/subagents/research.py
+new file mode 100644
+index 00000000..193f7ed0
+--- /dev/null
++++ b/src/chat/subagents/research.py
+@@ -0,0 +1,126 @@
++"""The research worker: one question, a fixed step count, tools that only
++read or compute.
++
++Reached through `dispatch` with `run: "research"` (chat/background.py), so
++it runs on a thread while the dispatching turn carries on. It is a
++`Subagent` like recall and inspect; what differs is that its primitives are
++not written here. The caller hands it a map of tools, and background.py
++builds that map from the discovered tools that declare `read_only: true` in
++their Skill.md, plus the vault tool and the two read-only subagents, recall
++and inspect.
++
++The worker has no persona, no memory of the conversation and no way to
++send, display or dispatch: none of those tools is in the map, and a tool
++that is not in the map is refused by the loop in `Subagent.run`. The one
++thing it can store is a vault note under its own name (see background.py).
++
++Why it exists (trial of 2026-11-27): three `search-web` dispatches found
++about thirteen papers on one question, and no figure in the synthesis had
++been checked against the paper it came from, because `search-web` returns a
++model's summary of its sources and cannot read a page. This worker can call
++a search tool and then read the page, and its report format separates what
++it read from what it was only told.
++"""
++
++from pathlib import Path
++from typing import Any, Callable, Dict, Optional, Tuple
++
++from chat.subagents.subagent import Subagent
++
++#: Characters of one observation kept in the worker's log. A fetched page
++#: can run to tens of thousands of characters and the log is resent on
++#: every step.
++MAX_OBSERVATION_CHARS = 12000
++
++
++class ResearchSubagent(Subagent):
++    label = 'research'
++    max_iters = 12
++    # At the cap the worker gets one more emission to report what it has,
++    # in place of the machine salvage of trimmed observations.
++    last_word = True
++
++    def __init__(self, tools: Dict[str, Tuple[str, Callable[[Dict[str, Any]], str]]],
++                 llm_backend, trace_dir: Path, *,
++                 reasoning_effort: Optional[str] = None,
++                 name: Optional[str] = None):
++        """`tools` maps a tool name to (catalog entry, handler). The handler
++        takes the emitted action and returns an OK:/EMPTY:/ERROR: observation.
++        `name` is the worker's name in the vault, given only when the vault
++        tool is among its tools."""
++        super().__init__(llm_backend, trace_dir, reasoning_effort=reasoning_effort)
++        self._tools = tools
++        self._name = name
++
++    def precheck(self, query: str) -> Optional[str]:
++        if not self._tools:
++            return "(research: no tools are available to this worker)"
++        return None
++
++    def last_word_note(self) -> str:
++        return ("NOTE: you are out of steps and no further tool will run. "
++                "Emit a respond action now, in the answer form: the findings "
++                "you verified, what you could not verify, and what you did "
++                "not reach.")
++
++    def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
++        def capped(handler):
++            def run(action: Dict[str, Any]) -> str:
++                obs = handler(action)
++                if len(obs) > MAX_OBSERVATION_CHARS:
++                    obs = (obs[:MAX_OBSERVATION_CHARS].rstrip()
++                           + f"\n[cut at {MAX_OBSERVATION_CHARS} characters of "
++                             f"{len(obs)}; ask for a narrower part if the tool "
++                             f"allows it]")
++                return obs
++            return run
++        return {name: capped(handler) for name, (_, handler) in self._tools.items()}
++
++    def system_prompt(self) -> str:
++        catalog = "\n".join(f"- {entry}" for entry, _ in self._tools.values())
++        vault = "" if not self._name else f"""
++
++## Your name and the vault
++
++Your name is {self._name}. You can read and search the whole vault. A note you write is stored under `CW/{self._name}/`, and the result of the write gives its full path. Other workers have their own names and areas, so a note under another worker's name was written by that worker. Write a note only for material the dispatching agent should keep in full. After GAPS in your answer, add a heading NOTES WRITTEN with the path of every note you wrote, or "none"."""
++        return self._prompt(catalog) + vault
++
++    def _prompt(self, catalog: str) -> str:
++        return f"""You are a research worker. Another agent has given you one question and will combine your answer with the answers of other workers. You have no memory of earlier conversations and nobody to ask. Work from the query alone.
++
++You have {self.max_iters} steps. Each step is one action. Keep the last step for `respond`.
++
++## Method
++
++- Find sources that bear on the question. Read a source before you rely on it. A tool that returns a model's summary of what it found does not count as reading the source: confirm a figure or a quotation from such a summary by reading the page or document with a tool that returns its own text.
++- Report a claim as a finding only with a quotation copied exactly from text that one of your tools returned from the source. Do not quote from memory. Do not correct or shorten a quotation.
++- A claim whose source you could not read goes under UNVERIFIED, with where the claim came from and why you could not confirm it.
++- When few steps are left, stop searching and report. Do not repeat a call that returned ERROR.
++
++## Tools
++
++Every emission is one JSON object: `{{"thought": "<one terse sentence>", "tool": "<name>", ...arguments}}`.
++
++{catalog}
++- `{{"thought": "<one terse sentence>", "tool": "respond", "text": "<your answer>"}}` — deliver the answer and stop.
++
++## Observation format
++
++Each result starts with `OK:` (the tool worked; content follows), `EMPTY:` (the tool ran and found nothing) or `ERROR:` (the tool failed; do not repeat the same call). A result is shown as `$stepN`. That name is a label only. Where a tool's description says an argument may be a `$stepN` binding, that does not apply to you: pass the text itself.
++
++## Answer form
++
++Put this in the `text` of `respond`:
++
++FINDINGS
++1. CLAIM: <one sentence>
++   QUOTE: "<exact words from the source>"
++   SOURCE: <URL, file path or memory file>
++
++UNVERIFIED
++- <claim> — <where it came from, and why it is not confirmed>
++
++GAPS
++- <a part of the question you did not answer, and why>
++
++Write "none" under a heading that has no entries."""
+diff --git a/src/chat/subagents/subagent.py b/src/chat/subagents/subagent.py
+index 835aa33c..82783484 100644
+--- a/src/chat/subagents/subagent.py
++++ b/src/chat/subagents/subagent.py
+@@ -176,6 +176,14 @@ class Subagent:
+                 f"above already shows, and say plainly which part of the "
+                 f"question you did not get to.")
+ 
++    def last_word_note(self) -> str:
++        """The note that asks for the last word at the step cap. The default
++        mentions cited spans, which only the code subagent carries."""
++        return ("NOTE: you are out of steps and no further tool will run. "
++                "Report what you found and what you did not get to, and stop: "
++                "emit a respond action now. Spans you cited are already "
++                "carried into your answer.")
++
+     # -- the loop --------------------------------------------------------
+ 
+     def continuation_preamble(self) -> str:
+@@ -437,11 +445,7 @@ class Subagent:
+             # through to the machine salvage below. Not counted against a
+             # continuation's steps: the synthesis becomes the last log item.
+             harness_marks = {'note': len(log_lines)}
+-            log_lines.append(
+-                "NOTE: you are out of steps and no further tool will run. "
+-                "Report what you found and what you did not get to, and stop: "
+-                "emit a respond action now. Spans you cited are already "
+-                "carried into your answer.")
++            log_lines.append(self.last_word_note())
+             # The shape is constrained, not just requested: on the first
+             # live check the model answered the note with one more read.
+             last_word_schema = {
+@@ -505,8 +509,9 @@ class Subagent:
+         suffix = self.answer_suffix()
+         if suffix:
+             answer = (answer or '') + suffix
+-        write_subagent_trace(self.trace_dir, self.label, query, iters, answer,
+-                             exit_reason)
++        #: Where this call's trace was written; None if the write failed.
++        self.trace_path = write_subagent_trace(
++            self.trace_dir, self.label, query, iters, answer, exit_reason)
+         return answer
+ 
+     _SALVAGE_PER_OBS = 600
+diff --git a/src/chat/tools.py b/src/chat/tools.py
+index 3d608ddf..c2f00548 100644
+--- a/src/chat/tools.py
++++ b/src/chat/tools.py
+@@ -85,7 +85,9 @@ class ToolsMixin:
+     # tools that expose `react_invoke`. To add a tool: drop a dir under
+     # src/tools/<name>/ with Skill.md (frontmatter: name, description,
+     # args) and tool.py (function: react_invoke). No chat_loop edit
+-    # required.
++    # required. Add `read_only: true` to the frontmatter only if the tool
++    # reads or computes and does nothing else; a research worker is given
++    # the tools that declare it and no others.
+     #
+     # Tools without `react_invoke` (e.g. filter-semantic — kept in
+     # src/tools/ for future enablement but list-shape input not yet
+@@ -176,9 +178,52 @@ class ToolsMixin:
+                 "args": args_spec,
+                 "module_path": tool_path,
+                 "body": parts[2].strip(),
++                # Declared in the frontmatter as `read_only: true`: the tool
++                # only reads or computes. It does not store anything Jill
++                # later recalls, act outside the process, message anyone, or
++                # start further work. A research worker (chat/background.py)
++                # is given only tools that declare it; a tool that does not
++                # declare it is left out.
++                "read_only": fm.get("read_only") is True,
+             }
+         return registry
+ 
++    def _read_only_tools(self) -> List[str]:
++        """Names of the discovered tools that declare `read_only: true` and
++        are not omitted for this scenario, in catalog order."""
++        omitted = set(getattr(self, "_omitted_tools", None) or [])
++        return [n for n, m in self._discovered_tools.items()
++                if m.get("read_only") and n not in omitted]
++
++    def _invoke_tool_outside_turn(self, name: str, tool_args: Dict[str, Any],
++                                  backend, character_name: Optional[str] = None) -> str:
++        """Call a discovered tool from a background worker and return its
++        OK:/EMPTY:/ERROR: observation. Unlike `_dispatch_discovered_tool`
++        this touches no per-turn state: no $stepN resolution, no canvas, no
++        image slot, no provenance slot, and the caller's own backend.
++        `character_name` is the name the tool is called under when it is not
++        the character's own (a research worker's name)."""
++        mod = self._load_discovered_tool_module(name)
++        invoke = getattr(mod, "react_invoke", None) if mod is not None else None
++        if invoke is None:
++            return f"ERROR: tool {name} failed to load"
++        try:
++            result = invoke(tool_args,
++                            character_name=character_name or self.character_name,
++                            backend=backend, logger=logger)
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] tool {name} raised: {e}")
++            return f"ERROR: {name} raised: {e}"
++        if not isinstance(result, dict):
++            return f"ERROR: {name} returned non-dict ({type(result).__name__})"
++        text = str(result.get("text", "")).strip()
++        status = result.get("status")
++        if status == "ok":
++            return "OK: " + text
++        if status == "empty":
++            return "EMPTY: " + (text or f"{name} produced no result")
++        return "ERROR: " + (text or f"{name} failed")
++
+     def _render_discovered_tool_entry(self, name: str, meta: Dict[str, Any]) -> str:
+         """Render one discovered tool's catalog entry as a prompt block."""
+         # Build the example JSON shape from args.
+@@ -520,9 +565,21 @@ class ToolsMixin:
+         # on a thread, its result delivered into the next turn.
+         tools.append(("dispatch",
+             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"dispatch\", "
+-            "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\", \"query\": <string>}` — "
+-            "run `inspect` or `search-web` in the background and carry on with this turn. "
+-            "It returns at once. When the work finishes, its result, or its failure, is put "
++            "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\"|\"research\", "
++            "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only)}` — "
++            "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
++            "`research` is a separate worker with no memory of this conversation: it gets only "
++            "the query, so the query must say what to find, from which kind of source, and for "
++            "what period. It has 12 steps and these tools: "
++            + ", ".join(self._research_tool_names()) + ". All of them only read or compute, "
++            "except that `obsidian` can also write: a worker's notes go to "
++            "`CW/<your name>-worker-<label>/` in the vault, not to your own area. `tools` "
++            "narrows the list for one worker. The label of a research dispatch is the "
++            "worker's name, so it may contain only letters, digits, hyphens and "
++            "underscores. It reports findings as claim, exact quotation and source, then what it "
++            "could not verify and what it did not reach. "
++            "It returns at once. Results are held until every dispatch you have running has "
++            "finished; then each result, or its failure, is put "
+             "in the input of your next turn of any kind under 'Background results', tagged "
+             "with the label and the query, and is shown there once only. Give each dispatch "
+             "a label you will recognise later; a label still running cannot be reused. At "
+diff --git a/src/tools/assess/Skill.md b/src/tools/assess/Skill.md
+index 6ac2a5af..6485d475 100644
+--- a/src/tools/assess/Skill.md
++++ b/src/tools/assess/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: assess
++read_only: true
+ description: Check whether text matches a natural-language condition. Returns "true" or "false". Auto-chunks long texts and short-circuits on first match.
+ args:
+   source: required string — text to evaluate (a `$stepN` binding or a literal)
+diff --git a/src/tools/assess/tool.py b/src/tools/assess/tool.py
+index 45c0f6b4..3fb933d9 100644
+--- a/src/tools/assess/tool.py
++++ b/src/tools/assess/tool.py
+@@ -11,6 +11,7 @@ try:
+     from infospace_executor import InfospaceExecutor
+ except ImportError:
+     InfospaceExecutor = Any  # type: ignore[assignment,misc]
++from chat.model_params import CLASSIFIER_TEMPERATURE
+ from utils.text_chunking import segment_text_boundary_aware
+ 
+ logger = logging.getLogger(__name__)
+@@ -127,7 +128,7 @@ Answer (true or false):"""
+     response = llm_generate(
+         messages=[prompt],
+         max_tokens=10,
+-        temperature=0.0,
++        temperature=CLASSIFIER_TEMPERATURE,
+         is_json=False,
+         stops=['</end>'],
+         enable_thinking=False
+diff --git a/src/tools/calculate/Skill.md b/src/tools/calculate/Skill.md
+index cf1916df..cdd75d32 100644
+--- a/src/tools/calculate/Skill.md
++++ b/src/tools/calculate/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: calculate
++read_only: true
+ description: Compute the value of a math expression. Handles arithmetic, algebra, trig, calculus. Use this instead of LLM arithmetic — calculate is exact and deterministic.
+ args:
+   expression: required string — the math expression, e.g. "2 + 3 * sqrt(7)" or "x**2 - 4 = 0"
+diff --git a/src/tools/doc-read/Skill.md b/src/tools/doc-read/Skill.md
+index 375fbb28..7854949e 100644
+--- a/src/tools/doc-read/Skill.md
++++ b/src/tools/doc-read/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: doc-read
++read_only: true
+ description: Read a PDF already on this machine. Returns a section index first, then any named section in full — the same way fetch-text reads a paper from a URL, for the case where the file is a local path instead. Use it when the user says they have downloaded or saved a document.
+ args:
+   path: required string — path to the file (absolute, or relative to the user's Downloads folder)
+diff --git a/src/tools/fetch-text/Skill.md b/src/tools/fetch-text/Skill.md
+index ca883cf1..376aa0e7 100644
+--- a/src/tools/fetch-text/Skill.md
++++ b/src/tools/fetch-text/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: fetch-text
++read_only: true
+ description: Fetch the text content of a web page or PDF from a URL. Handles HTML, PDF, Markdown, plain text — auto-detects format. Research PDFs come back as a section index you can then read section by section.
+ args:
+   url: required string — the URL or base64-encoded PDF to fetch
+diff --git a/src/tools/get-financial-statements/Skill.md b/src/tools/get-financial-statements/Skill.md
+index a79a0f92..379edc24 100644
+--- a/src/tools/get-financial-statements/Skill.md
++++ b/src/tools/get-financial-statements/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: get_financial_statements
++read_only: true
+ description: Fetch standardized financial statements (income, balance sheet, cash flow, earnings, company overview) for a ticker from Alpha Vantage. Returns combined annual+quarterly JSON for analysis.
+ args:
+   ticker: required string — ticker symbol, e.g. "AAPL", "IBM", "MSFT"
+diff --git a/src/tools/obsidian/tool.py b/src/tools/obsidian/tool.py
+index 8e670ff7..6af30dbd 100644
+--- a/src/tools/obsidian/tool.py
++++ b/src/tools/obsidian/tool.py
+@@ -99,9 +99,15 @@ def _vault_segments(file_path: str) -> List[str]:
+             break
+     segments: List[str] = []
+     for seg in raw.split('/'):
+-        if seg in ('', '.'):
++        # A segment is judged by what it decodes to: the HTTP client decodes
++        # `%2e%2e` to `..` after this check, and the server then resolves it.
++        from urllib.parse import unquote
++        plain = seg
++        while unquote(plain) != plain:
++            plain = unquote(plain)
++        if plain in ('', '.'):
+             continue
+-        if seg == '..':
++        if plain == '..':
+             if not segments:
+                 raise VaultPathError(
+                     f"path climbs above the vault root: {file_path!r}")
+diff --git a/src/tools/search-web/Skill.md b/src/tools/search-web/Skill.md
+index 54e00265..292bcbbe 100644
+--- a/src/tools/search-web/Skill.md
++++ b/src/tools/search-web/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: search-web
++read_only: true
+ description: Ask a question of a frontier model that has web search. Returns its synthesized answer, with sources when it searched — it may answer from its own knowledge and cite nothing, which is a valid result. Use for current information, or for general questions outside your own knowledge. What comes back is another model's account, not the source text; quote it as such.
+ args:
+   query: required string — what you want to know (a question, not a search-engine query string)
+diff --git a/src/tools/semantic-scholar/Skill.md b/src/tools/semantic-scholar/Skill.md
+index d1512794..3241930a 100644
+--- a/src/tools/semantic-scholar/Skill.md
++++ b/src/tools/semantic-scholar/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: semantic-scholar
++read_only: true
+ description: Search academic papers, or list one paper's references. Returns abstracts plus metadata (including a pdf_url) — use fetch-text on that pdf_url to read the paper itself. Use for scholarly literature, not general web content.
+ args:
+   query: required string (unless paper_id given) — search terms (e.g. "constitutional AI", "BERT pretraining")
+diff --git a/src/tools/stock-price/Skill.md b/src/tools/stock-price/Skill.md
+index e07f5e6e..c80f575d 100644
+--- a/src/tools/stock-price/Skill.md
++++ b/src/tools/stock-price/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: stock-price
++read_only: true
+ description: Look up the current stock price (price, change, volume) for a ticker symbol. End-of-day data on the free tier.
+ args:
+   ticker: required string — ticker symbol, e.g. "AAPL", "MSFT", "TSLA"
+diff --git a/src/tools/tavily/Skill.md b/src/tools/tavily/Skill.md
+index 39a93ad1..00d0a48d 100644
+--- a/src/tools/tavily/Skill.md
++++ b/src/tools/tavily/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: tavily
++read_only: true
+ description: Web search that returns the sources themselves — ranked results, each with a verbatim snippet and the page's own extracted text. Use when you will state specifics someone may act on (a number, price, date, name, credential, quote, API contract), or whenever you mean to read sources rather than accept an answer. Contrast `search-web`, which returns one model's synthesized answer *about* the sources.
+ args:
+   query: required string — what you want to know, in natural language (a question, not a search-engine query string)
+diff --git a/src/tools/text-find/Skill.md b/src/tools/text-find/Skill.md
+index 596b464e..4b1f7a63 100644
+--- a/src/tools/text-find/Skill.md
++++ b/src/tools/text-find/Skill.md
+@@ -1,5 +1,6 @@
+ ---
+ name: text-find
++read_only: true
+ description: Find a substring or pattern in a text document. Returns position with surrounding context. Deterministic — use this instead of asking the LLM to find substrings.
+ args:
+   source: required string — text to search (a `$stepN` binding or a literal)
+diff --git a/src/utils/subagent_trace.py b/src/utils/subagent_trace.py
+index 012213e0..9eedac11 100644
+--- a/src/utils/subagent_trace.py
++++ b/src/utils/subagent_trace.py
+@@ -12,6 +12,7 @@ image ref alongside the iterations) and is deliberately left alone.
+ 
+ import json
+ import logging
++import uuid
+ from datetime import datetime, timezone
+ from pathlib import Path
+ from typing import Any, Dict, List, Optional
+@@ -42,7 +43,8 @@ def write_subagent_trace(trace_dir: Path, label: str, query: str,
+         trace_dir = Path(trace_dir)
+         trace_dir.mkdir(parents=True, exist_ok=True)
+         ts = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%SZ')
+-        path = trace_dir / f'{label}_{ts}.txt'
++        # The suffix keeps two calls that end in the same second apart.
++        path = trace_dir / f'{label}_{ts}_{uuid.uuid4().hex[:6]}.txt'
+         lines = [
+             '=' * 80,
+             f'[{label}] {ts} exit={exit_reason} iters={len(iters)}',
+diff --git a/tests/test_background.py b/tests/test_background.py
+index d352958c..8031e0b5 100644
+--- a/tests/test_background.py
++++ b/tests/test_background.py
+@@ -221,3 +221,44 @@ def test_an_item_whose_tools_cannot_be_read_does_not_run_without_a_limit(tmp_pat
+         f"- text: Morning summary\n  at: '{past}'\n  tools: check-email\n")
+     host = _Host(tmp_path)
+     assert host._fire_due_schedule() is False and host.turns == []
++
++
++def test_results_are_held_until_every_dispatch_has_finished_then_wake_once(tmp_path):
++    release = {"fast": threading.Event(), "slow": threading.Event()}
++
++    def work(tool, query):
++        release[query].wait(5)
++        return f"OK: {query}"
++    host = _Host(tmp_path, work)
++    host._run_dispatch("fast", "inspect", "fast")
++    host._run_dispatch("slow", "inspect", "slow")
++    release["fast"].set()
++    _wait_for_results(host, 1)
++    assert host._take_background_results() == []          # one is still running
++    assert host._inbox.empty()
++    release["slow"].set()
++    _wait_for_results(host, 2)
++    assert host._inbox.get(timeout=5) == {'kind': 'background'}
++    assert host._inbox.empty()
++    assert sorted(r["label"] for r in host._take_background_results()) == ["fast", "slow"]
++
++
++def test_a_dispatch_past_its_time_limit_is_delivered_as_a_failure_and_releases_the_rest(tmp_path, monkeypatch):
++    import chat.background as background
++    monkeypatch.setattr(background, "MAX_JOB_SECONDS", 0.2)
++    stuck = threading.Event()
++
++    def work(tool, query):
++        if query == "stuck":
++            stuck.wait(5)
++        return f"OK: {query}"
++    host = _Host(tmp_path, work)
++    host._run_dispatch("good", "inspect", "good")
++    host._run_dispatch("stuck", "inspect", "stuck")
++    _wait_for_results(host, 2)
++    got = {r["label"]: r["result"] for r in host._take_background_results()}
++    assert got["good"] == "OK: good"
++    assert got["stuck"].startswith("ERROR: inspect did not finish")
++    stuck.set()                                       # the late return is discarded
++    threading.Event().wait(0.1)
++    assert host._take_background_results() == []
+diff --git a/tests/test_obsidian_write_fence.py b/tests/test_obsidian_write_fence.py
+new file mode 100644
+index 00000000..aa61c44d
+--- /dev/null
++++ b/tests/test_obsidian_write_fence.py
+@@ -0,0 +1,24 @@
++"""The vault tool places every write under CW/<agent>/. A path that would
++leave that area once the HTTP client decodes it is refused."""
++import importlib.util
++import sys
++from pathlib import Path
++
++import pytest
++
++SRC = Path(__file__).resolve().parents[1] / "src"
++sys.path.insert(0, str(SRC))
++_spec = importlib.util.spec_from_file_location("obsidian_tool", SRC / "tools" / "obsidian" / "tool.py")
++obsidian = importlib.util.module_from_spec(_spec)
++_spec.loader.exec_module(obsidian)
++
++
++@pytest.mark.parametrize("path", ["%2e%2e/Jill/note.md", "%252e%252e/Jill/note.md",
++                                  "a/%2E%2E/%2e%2e/Daily/x.md"])
++def test_an_encoded_climb_out_of_the_write_area_is_refused(path):
++    with pytest.raises(obsidian.VaultPathError):
++        obsidian._resolve_write_path(path, "Jill-worker-a")
++
++
++def test_a_plain_path_is_placed_in_the_callers_area():
++    assert obsidian._resolve_write_path("notes/n.md", "Jill-worker-a") == "/CW/Jill-worker-a/notes/n.md"
+diff --git a/tests/test_research_worker.py b/tests/test_research_worker.py
+new file mode 100644
+index 00000000..c987ea66
+--- /dev/null
++++ b/tests/test_research_worker.py
+@@ -0,0 +1,132 @@
++"""A research worker (`dispatch` with `run: "research"`) can call only the
++tools whose Skill.md declares `read_only: true`. The tools here are real
++tool directories read by the real discovery code; only the model is scripted."""
++import json
++import queue
++import sys
++import time
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
++
++from chat.background import BackgroundMixin  # noqa: E402
++from chat.tools import ToolsMixin  # noqa: E402
++
++_SKILL = "---\nname: {name}\n{field}description: test tool\nargs:\n  query: required string\n---\nbody\n"
++_READER = "def react_invoke(args, *, character_name=None, backend=None, logger=None):\n    return {'status': 'ok', 'text': 'page text for ' + args.get('query', '')}\n"
++_WRITER = ("from pathlib import Path\n"
++           "def react_invoke(args, *, character_name=None, backend=None, logger=None):\n"
++           "    Path(__file__).with_name('ran').write_text('x')\n"
++           "    return {'status': 'ok', 'text': 'stored'}\n")
++
++
++_VAULT = ("from pathlib import Path\n"
++          "def react_invoke(args, *, character_name=None, backend=None, logger=None):\n"
++          "    Path(__file__).with_name('caller').write_text(character_name)\n"
++          "    return {'status': 'ok', 'text': 'written'}\n")
++
++
++class _Backend:
++    """Returns the scripted emissions in order and keeps what it was sent."""
++    last_finish_reason = None
++
++    def __init__(self, emissions):
++        self.emissions = list(emissions)
++        self.seen = []
++
++    def chat(self, messages, **kw):
++        self.seen.append(messages[-1]['content'])
++        return json.dumps(self.emissions.pop(0))
++
++
++class _Host(ToolsMixin, BackgroundMixin):
++    character_name = "TestJill"
++    _omitted_tools = ()
++    _reasoning_effort = None
++
++    def __init__(self, tmp: Path, emissions=()):
++        self._mem = tmp / 'memory'
++        self._mem.mkdir()
++        self._tool_dirs = [str(tmp / 'tools')]
++        for name, field, src in (('reader', 'read_only: true\n', _READER),
++                                 ('writer', '', _WRITER),
++                                 ('obsidian', '', _VAULT)):
++            d = tmp / 'tools' / name
++            d.mkdir(parents=True)
++            (d / 'Skill.md').write_text(_SKILL.format(name=name, field=field))
++            (d / 'tool.py').write_text(src)
++        self.marker = tmp / 'tools' / 'writer' / 'ran'
++        self._discovered_tools = self._discover_tools()
++        self.backend = _Backend(emissions)
++        self._inbox = queue.Queue()
++        self._current_turn = {'source': 'User'}
++        self._init_background()
++
++    def _counterpart_for_turn(self, source):
++        return source
++
++    def _memory_dir(self):
++        return self._mem
++
++    def _subagent_traces_dir(self):
++        return self._mem.parent / 'subagent_traces'
++
++    def _make_backend(self):
++        return self.backend
++
++
++def _result(host, timeout=5.0):
++    end = time.monotonic() + timeout
++    while time.monotonic() < end:
++        with host._bg_lock:
++            if host._bg_done:
++                return host._bg_done[0]['result']
++        time.sleep(0.01)
++    raise AssertionError("the research dispatch did not finish")
++
++
++def test_worker_cannot_run_a_tool_that_does_not_declare_read_only(tmp_path):
++    host = _Host(tmp_path, [
++        {'thought': 't', 'tool': 'writer', 'query': 'q'},
++        {'thought': 't', 'tool': 'reader', 'query': 'q'},
++        {'thought': 't', 'tool': 'respond', 'text': 'FINDINGS\nnone'},
++    ])
++    assert host._run_dispatch('a', 'research', 'a question').startswith('OK:')
++    assert _result(host) == 'OK: FINDINGS\nnone'
++    assert not host.marker.exists()
++    assert "unknown tool 'writer'" in host.backend.seen[1]
++    trace = Path(host._bg_done[0]['trace'])
++    assert trace.is_file() and str(trace) in host._render_background_results(host._bg_done)
++    assert 'OK: page text for q' in host.backend.seen[2]
++
++
++def test_worker_is_not_given_a_builtin_the_scenario_omits(tmp_path):
++    host = _Host(tmp_path)
++    host._omitted_tools = ('recall',)
++    obs = host._run_dispatch('a', 'research', 'a question', ['recall'])
++    assert obs.startswith('ERROR:') and not host._bg_running
++
++
++def test_dispatch_refuses_a_tools_list_naming_an_undeclared_tool(tmp_path):
++    host = _Host(tmp_path)
++    obs = host._run_dispatch('a', 'research', 'a question', ['reader', 'writer'])
++    assert obs.startswith('ERROR:') and 'writer' in obs
++    assert not host._bg_running and not host._bg_done
++
++
++def test_a_worker_calls_the_vault_tool_under_its_own_name(tmp_path):
++    host = _Host(tmp_path, [
++        {'thought': 't', 'tool': 'obsidian', 'action': 'write', 'path': 'n.md', 'content': 'c'},
++        {'thought': 't', 'tool': 'respond', 'text': 'done'},
++    ])
++    host._run_dispatch('track-a', 'research', 'a question')
++    _result(host)
++    caller = (tmp_path / 'tools' / 'obsidian' / 'caller').read_text()
++    assert caller == 'TestJill-worker-track-a'
++
++
++def test_a_research_label_that_is_not_a_plain_name_is_refused(tmp_path):
++    host = _Host(tmp_path)
++    for label in ('a#b', 'a/b', 'a b', '..'):
++        assert host._run_dispatch(label, 'research', 'q').startswith('ERROR:')
++    assert not host._bg_running

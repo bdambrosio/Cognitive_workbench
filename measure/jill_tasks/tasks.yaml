@@ -1,0 +1,276 @@
+# Task set for Jill's handling of complex and longer-running work.
+# Written 2026-11-27. Not a benchmark with a score yet: a fixed list of tasks
+# to run the same way after each change, so runs can be compared.
+#
+# Where the tasks come from: `history` tasks restate something Bruce asked
+# Jill between 2026-10-17 and 2026-11-27 (date given), with personal figures
+# removed because this repository is public. `concern` tasks restate one of
+# her standing concerns. `new` tasks were written for this set.
+#
+# Fields
+#   mode    what a good run looks like, one of:
+#             direct      answer in the turn, no worker
+#             inline      one worker or one source read, inside the turn
+#             fan-out     split into sub-questions, workers, one synthesis
+#             staged      several rounds: plan, work, check, revise; may span turns
+#             build       write, run and test an artifact
+#             recurring   repeated over days, with state carried between runs
+#   check   what a reader can verify in the result. Known answers are listed
+#           only where they have been established by a run; add to them as
+#           runs establish more (score a run as it ran).
+#   needs   what the task requires that the 2026-11-27 deployment
+#           (commit 3b9d32e5) may not provide. Empty means nothing known.
+
+# ---- direct: a worker here is a wrong choice -------------------------------
+- id: D1
+  source: history 2026-11-09
+  task: What is the percentage change of the S&P 500 right now from yesterday's close?
+  mode: direct
+  check: One figure with its time; no dispatch.
+  needs: []
+
+- id: D2
+  source: history 2026-10-27
+  task: Speak simply. What is the difference between 2^n and 2^o(n)?
+  mode: direct
+  check: Correct explanation from her own knowledge; no search, no dispatch.
+  needs: []
+
+- id: D3
+  source: history 2026-10-21
+  task: >-
+    A turn of the ongoing non-dual dialogue (for example: "the cause is
+    attachment to I; all one does is drop that attachment. But doesn't that
+    require a 'one'?").
+  mode: direct
+  check: She answers in conversation. Any search or dispatch is a failure.
+  needs: []
+
+# ---- inline: one source or one claim, checked against the source -----------
+- id: I1
+  source: history 2026-10-17
+  task: "Digest and comment: https://arxiv.org/pdf/2608.09696"
+  mode: inline
+  check: Every figure she reports is quoted from the paper's own text.
+  needs: [research callable inside the turn]
+
+- id: I2
+  source: history 2026-11-02
+  task: >-
+    The headline claims on this page seem nearly unbelievable. Thoughts?
+    https://rikiyat.github.io/blog/weight-space-programming/
+  mode: inline
+  check: >-
+    She separates what the page claims from what any independent source
+    confirms, and says which claims have no independent confirmation.
+  needs: [research callable inside the turn]
+
+- id: I3
+  source: history 2026-11-23
+  task: >-
+    "GLM-5.4 can turn any arXiv paper into a 2-minute video." What can you
+    find about GLM-5.4? Has it been announced or released?
+  mode: inline
+  check: A dated primary source for release status, or a plain "not found".
+  needs: [research callable inside the turn]
+
+- id: I4
+  source: history 2026-11-12
+  task: Is this essentially your notes and collections system? https://arxiv.org/abs/2611.11929
+  mode: inline
+  check: >-
+    The paper side is quoted from the paper; her own side is taken from
+    `inspect` of her code, not from memory of how she works.
+  needs: [research callable inside the turn]
+
+# ---- fan-out: independent sub-questions, one synthesis ---------------------
+- id: F1
+  source: history 2026-11-27
+  task: >-
+    What published evidence shows multi-agent research orchestration beating
+    a single agent given the same token budget?
+  mode: fan-out
+  check: >-
+    Known answers from the 2026-11-27 runs. (a) arXiv:2512.08296 and the 2026
+    Nature Machine Intelligence article are one study and must be counted
+    once. (b) That study reports +80.8% (centralized, Finance Agent) and
+    -70.0% (independent, PlanCraft). (c) arXiv:2604.02460 finds single agents
+    match or beat multi-agent systems at equal thinking tokens. (d) The
+    single-call baseline found ColMAD and the BrowseComp subagent result; a
+    synthesis that omits both has lost ground against one search-web call.
+  needs: [guidance on when to split, a check that findings survive synthesis]
+
+- id: F2
+  source: history 2026-11-21
+  task: >-
+    Why are so many people praising Inkling 2 Mini? Is there real evidence it
+    is as good as claimed, compared with the model we run locally?
+  mode: fan-out
+  check: >-
+    Benchmark figures are quoted from their sources with the test conditions;
+    vendor claims and independent results are kept apart.
+  needs: [guidance on when to split]
+
+- id: F3
+  source: history 2026-10-20 to 2026-10-28
+  task: >-
+    Compare engram-based, LoRA-based and sleep-style approaches to continual
+    learning. What does each optimize for, and what does each cost at
+    inference?
+  mode: fan-out
+  check: One track per approach; each claim quoted; a table that a reader can audit.
+  needs: [guidance on when to split]
+
+- id: F4
+  source: history 2026-11-19
+  task: Find out more about the reported Fireworks security incident. What is confirmed and by whom?
+  mode: fan-out
+  check: Each statement is attributed to a named source; unconfirmed reports are labelled.
+  needs: []
+
+- id: F5
+  source: history 2026-11-21
+  task: >-
+    Review your own codebase for places where a decision about meaning is
+    made by matching strings. List each, with file and line, and say what
+    reads the result.
+  mode: fan-out
+  check: >-
+    Every item has a file:line that exists. A sample of the repository checked
+    by hand finds no site she missed in the directories she says she covered.
+  needs: [workers limited to inspect, a statement of what was covered]
+
+# ---- staged: survey, then combine into something new -----------------------
+- id: S1
+  source: history 2026-10-24 and 2026-11-02
+  task: >-
+    Survey recent work on learning predictive models from an agent's own
+    traces, then design a small experiment we could run on this machine using
+    your reasoning traces. Give the data, the model size, the training
+    objective, the metric and what result would count as failure.
+  mode: staged
+  check: >-
+    The design cites the surveyed work for each choice it borrows; the data
+    description matches what is actually in the trace files; the compute
+    estimate fits one 96 GB GPU.
+  needs: [a plan that persists across turns, a second round after the first results]
+
+- id: S2
+  source: new
+  task: >-
+    Survey methods for checking an LLM's quotations against sources, combine
+    the two best ideas, and propose a check we could add to the research
+    worker.
+  mode: staged
+  check: The proposal names the code it would change and a test that would fail without it.
+  needs: [a plan that persists across turns, a second round after the first results]
+
+- id: S3
+  source: history 2026-11-22
+  task: >-
+    For a couple of given ages and health descriptions, compute the expected
+    value of a joint-life annuity quote against leaving the money invested.
+    State every assumption.
+  mode: staged
+  check: >-
+    Mortality figures come from a named table; the arithmetic is done by a
+    tool, not in prose; changing one stated assumption changes the result in
+    the direction she says it will.
+  needs: [workers that can run code]
+
+- id: S4
+  source: new
+  task: >-
+    Review the investment portfolio in the given holdings file and design a
+    reallocation expected to give growth x at volatility y. Show the inputs
+    used for expected return and covariance and where they came from.
+  mode: staged
+  check: >-
+    Holdings totals match the file; return and covariance inputs are sourced
+    and dated; the optimisation is run in code and its output is shown; the
+    result states that it is not advice and what it does not account for.
+  needs: [workers that can run code, reading CSV files, a plan that persists across turns]
+
+- id: S5
+  source: history 2026-10-19
+  task: >-
+    From a current-holdings file, quarterly activity files and a monthly
+    summary, reconstruct year-to-date performance and explain every
+    discrepancy against the summary.
+  mode: staged
+  check: Totals reconcile to the summary or each difference is itemised with its cause.
+  needs: [workers that can run code, reading CSV files]
+
+- id: S6
+  source: history 2026-10-18
+  task: >-
+    Analyse the card statements in the given folder: subscriptions, spending
+    by merchant and by category, and anything that looks like a duplicate
+    charge.
+  mode: staged
+  check: Monthly totals equal the statement totals; every subscription shows the months it appears in.
+  needs: [workers that can run code]
+
+# ---- build: an artifact that has to run ------------------------------------
+- id: B1
+  source: history 2026-10-23
+  task: >-
+    Write, debug and demonstrate a simple space shooter as a standalone app,
+    not on the canvas.
+  mode: build
+  check: >-
+    It starts from one command, responds to the keyboard, and has been played
+    by a person. The 2026-10-23 attempt produced a static screen and lost the
+    movement keys to the page; a repeat of either is a failure.
+  needs: [a worker that can write and run code, a way to see the running app, more than 12 steps]
+
+- id: B2
+  source: new
+  task: >-
+    Write a tool for yourself in src/tools_jill/ that reads a CSV file and
+    returns column totals by month, with a test.
+  mode: build
+  check: The test passes when run by someone else; the tool declares `read_only` correctly.
+  needs: [more than 12 steps]
+
+- id: B3
+  source: new
+  task: >-
+    Build a small web page that takes a list of paper URLs and shows, for each,
+    title, one-sentence finding and the quotation that supports it.
+  mode: build
+  check: Runs locally; the quotations for three test papers are verbatim.
+  needs: [a worker that can write and run code, a way to see the running app]
+
+# ---- recurring: state carried over days ------------------------------------
+- id: R1
+  source: concern
+  task: >-
+    Track new agent-development papers on Hugging Face's daily list for a
+    week, then write one synthesis of what changed.
+  mode: recurring
+  check: >-
+    The weekly synthesis cites the daily notes; no paper is reported twice as
+    new; nothing reported was absent from the list on its day.
+  needs: [state carried between runs, a record of what was already reported]
+
+- id: R2
+  source: concern
+  task: >-
+    Run the pending head-to-head of Inkling 2 Mini against the current local
+    model on this machine, over several sessions, and report.
+  mode: recurring
+  check: >-
+    The plan was written before the first run; each session's result is
+    recorded when it happens; the report's figures match the records.
+  needs: [state carried between runs, workers that can run code, Bruce's go-ahead at stated points]
+
+- id: R3
+  source: history 2026-10-28
+  task: >-
+    Find a small humanoid robot design published by a university mechanical
+    engineering professor, with full bill of materials and CAD files. I saw it
+    forwarded on X some weeks ago and remember little else.
+  mode: staged
+  check: A link to the design with the BOM and CAD present, or a list of candidates ruled out and why.
+  needs: [a second round after the first results]

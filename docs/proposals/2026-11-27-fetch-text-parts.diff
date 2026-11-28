@@ -1,0 +1,223 @@
+diff --git a/src/tools/fetch-text/Skill.md b/src/tools/fetch-text/Skill.md
+index 376aa0e7..94aba54c 100644
+--- a/src/tools/fetch-text/Skill.md
++++ b/src/tools/fetch-text/Skill.md
+@@ -1,10 +1,11 @@
+ ---
+ name: fetch-text
+ read_only: true
+-description: Fetch the text content of a web page or PDF from a URL. Handles HTML, PDF, Markdown, plain text — auto-detects format. Research PDFs come back as a section index you can then read section by section.
++description: Fetch the text content of a web page or PDF from a URL. Handles HTML, PDF, Markdown, plain text — auto-detects format. Research PDFs come back as a section index you can then read section by section. Any other long page comes back as its first part with an outline of the remaining parts, which you can then read one at a time.
+ args:
+   url: required string — the URL or base64-encoded PDF to fetch
+   section: optional string — for a research PDF, return just this section's text. Use a name exactly as it appeared in the section index from the first call.
++  part: optional whole number — for a long page that is not a research PDF, return this numbered part in full. Use a number from the outline the first call returned.
+   render_js: optional boolean — render the page in a headless browser before extracting text. Use for a JS-gated page that returns a shell of navigation and "Loading…" rather than content. The automatic browser fallback only fires when static extraction yields under 100 characters, so a few hundred characters of boilerplate never trips it. Slower than a plain fetch, so reach for it when a normal call came back with chrome and no substance, or for a portal already known to be gated. It errors rather than falling back silently when the browser is unavailable or renders nothing.
+ ---
+ 
+@@ -21,9 +22,19 @@ PDF / Markdown / plain text).
+   plus `section` to read one section. A long paper runs to tens of
+   thousands of words; the index lets you read the two sections that
+   answer the question instead of flooding the conversation with the rest.
+-- **Other PDFs**: page-by-page text extraction, truncated at 8000 chars.
++- **Other PDFs**: page-by-page text extraction.
+ - HTML: structured text with links and image references preserved.
+ - Markdown / plain: returned as-is.
++- **Any of those three over 8,000 characters** (not a research PDF,
++  which has its section index): the first call returns part 1 and an
++  outline of the remaining parts. Each outline line gives the part's
++  number, its size and words copied from that part: its headings where
++  the text marks them, otherwise its first line. The outline is not a
++  summary. Call again with the same `url` plus `part` to read one part
++  in full; if the first call used `render_js`, pass it again. Nothing
++  is cached, so each call fetches the page again, and a page that
++  changed in between can give parts that do not line up. A very long
++  page lists its first 30 parts and counts the rest.
+ - Page candidate images (Open Graph, Twitter cards, in-page `<img>` tags)
+   are surfaced as part of the result so a downstream `display` can pick a
+   primary image without re-fetching.
+diff --git a/src/tools/fetch-text/tool.py b/src/tools/fetch-text/tool.py
+index 4d78f907..29ef9fd5 100644
+--- a/src/tools/fetch-text/tool.py
++++ b/src/tools/fetch-text/tool.py
+@@ -21,6 +21,7 @@ import warnings
+ # Annotations widened to Any to keep the signatures honest about that.
+ 
+ from utils.grobid import parse_pdf_grobid
++from utils.text_chunking import segment_text_boundary_aware
+ 
+ try:
+     from unstructured.partition.html import partition_html
+@@ -58,6 +59,31 @@ def _success(executor: Any, result: str, extra: dict | None = None):
+ 
+ 
+ _REACT_OBS_CAP = 8000  # cap fetched text in the ReAct working log
++_PART_CHARS = 7000     # size of one part of a long page; leaves room for the outline
++_PART_LABEL_CHARS = 100
++_OUTLINE_MAX_LINES = 30  # parts listed in the outline; the rest are counted
++
++
++def _part_label(part: str) -> str:
++    """What the outline shows for one part: its markdown heading lines if it
++    has any, otherwise its first line. Always words that are in the part."""
++    lines = [ln.strip() for ln in part.splitlines() if ln.strip()]
++    heads = [m.group(1).strip() for ln in lines
++             if (m := re.match(r'#{1,6}\s+(\S.*)', ln))][:4]
++    label = '; '.join(heads) or (lines[0] if lines else '')
++    return label[:_PART_LABEL_CHARS]
++
++
++def _part_number(value: Any) -> Optional[int]:
++    """The `part` argument as a whole number, or None if it is not one.
++    Accepts 2, 2.0 and "2", as the other tools do for numbers."""
++    if isinstance(value, bool):
++        return None
++    try:
++        number = float(value)
++    except (TypeError, ValueError):
++        return None
++    return int(number) if number == int(number) else None
+ 
+ # GROBID gives research PDFs a section structure pymupdf cannot; it is
+ # optional, and any failure falls back to pymupdf's flat page text.
+@@ -129,6 +155,11 @@ def react_invoke(args, *, character_name=None, backend=None, logger=None):
+     section_text = extra.get("section_text") or {}
+     if out["status"] == "ok" and sections:
+         names = [s["name"] for s in sections]
++        if args.get("part") is not None:
++            return {"status": "error",
++                    "text": ("this document has a section index, not numbered "
++                             "parts; use `section` with one of: "
++                             + ", ".join(names))}
+         requested = args.get("section")
+         if isinstance(requested, str) and requested.strip():
+             name = _resolve_section(requested, names)
+@@ -158,9 +189,41 @@ def react_invoke(args, *, character_name=None, backend=None, logger=None):
+         out["text"] = "\n".join(lines)
+         return out
+ 
++    # A long page with no section index is returned in numbered parts: the
++    # first call gives part 1 and an outline of the rest, built from the
++    # page's own lines, and a later call with `part` gives one part whole.
++    # Before 2026-11-27 the text was cut at the cap and the rest could not be
++    # read at all (a worker spent 9 of its 12 steps re-fetching one page).
+     if out["status"] == "ok" and len(out["text"]) > _REACT_OBS_CAP:
+-        out["text"] = out["text"][:_REACT_OBS_CAP].rstrip() + \
+-            f"\n…[truncated at {_REACT_OBS_CAP} chars]"
++        parts = [c for c, _ in segment_text_boundary_aware(out["text"], _PART_CHARS)]
++        if args.get("part") is not None:
++            wanted = _part_number(args.get("part"))
++            if wanted is None or not 1 <= wanted <= len(parts):
++                return {"status": "error",
++                        "text": (f"`part` must be a whole number from 1 to "
++                                 f"{len(parts)} for this page")}
++            out["text"] = f"[part {wanted} of {len(parts)}]\n\n{parts[wanted - 1]}"
++            return out
++        outline = [f"  - part {n}  ({len(p):,} chars): {_part_label(p)}"
++                   for n, p in enumerate(parts[1:], 2)][:_OUTLINE_MAX_LINES]
++        unlisted = len(parts) - 1 - len(outline)
++        if unlisted:
++            outline.append(f"  - parts {len(outline) + 2} to {len(parts)} are "
++                           f"not listed; request them by number")
++        again = ("the same url and `render_js`" if render_js else "the same url")
++        out["text"] = (
++            f"[part 1 of {len(parts)}; the page has {len(out['text']):,} chars]\n\n"
++            + parts[0].rstrip()
++            + f"\n\nNot shown: {len(parts) - 1} further part(s). Each line below "
++              f"is words copied from that part (its headings, or else its first "
++              f"line), not a summary. Request one with {again} plus "
++              f"`\"part\": <number>`. The page is fetched again each time, so "
++              f"if it has changed the parts may not line up:\n"
++            + "\n".join(outline))
++    elif (out["status"] == "ok" and args.get("part") is not None
++          and _part_number(args.get("part")) != 1):
++        return {"status": "error",
++                "text": "this page fits in one part; call again without `part`"}
+ 
+     # Surface HTML image candidates. Page text alone doesn't contain
+     # og:image meta-tag URLs, so without this a downstream `display`
+diff --git a/tests/test_fetch_text_parts.py b/tests/test_fetch_text_parts.py
+new file mode 100644
+index 00000000..5f88b1c1
+--- /dev/null
++++ b/tests/test_fetch_text_parts.py
+@@ -0,0 +1,79 @@
++"""A long page that is not a research PDF comes back from fetch-text in
++numbered parts: every character of the page can be read, and the outline
++shows only words that are in the page. The fetch itself is replaced; the
++shaping of what the caller sees is the code under test."""
++import importlib.util
++import sys
++from pathlib import Path
++
++SRC = Path(__file__).resolve().parents[1] / "src"
++sys.path.insert(0, str(SRC))
++_spec = importlib.util.spec_from_file_location("fetch_text_tool", SRC / "tools" / "fetch-text" / "tool.py")
++ft = importlib.util.module_from_spec(_spec)
++_spec.loader.exec_module(ft)
++
++PAGE = "\n\n".join(
++    f"# Heading {n}\n\n" + " ".join(f"word{n}_{k}." for k in range(400))
++    for n in range(1, 7))
++
++
++def _fetch(monkeypatch, text):
++    def fake_tool(url, **kw):
++        return kw["executor"]._create_uniform_return(
++            "success", value="ok", extra={"text": text, "metadata": {}})
++    monkeypatch.setattr(ft, "tool", fake_tool)
++
++
++def _parts(url="https://example.org/long"):
++    first = ft.react_invoke({"url": url})
++    assert first["status"] == "ok"
++    total = int(first["text"].split("[part 1 of ")[1].split(";")[0])
++    bodies = [first["text"].split("\n\n", 1)[1].split("\n\nNot shown:")[0]]
++    for n in range(2, total + 1):
++        part = ft.react_invoke({"url": url, "part": n})
++        assert part["status"] == "ok"
++        bodies.append(part["text"].split("\n\n", 1)[1])
++    return first["text"], bodies
++
++
++def test_the_parts_together_are_the_whole_page_and_none_is_oversized(monkeypatch):
++    _fetch(monkeypatch, PAGE)
++    _, bodies = _parts()
++    assert len(bodies) > 1
++    assert "".join("".join(b.split()) for b in bodies) == "".join(PAGE.split())
++    assert max(len(b) for b in bodies) <= 7001
++
++
++def test_each_outline_line_is_a_nonempty_run_of_words_from_its_part(monkeypatch):
++    _fetch(monkeypatch, PAGE)
++    first, bodies = _parts()
++    outline = [ln for ln in first.splitlines() if ln.startswith("  - part ")]
++    assert len(outline) == len(bodies) - 1
++    for ln, body in zip(outline, bodies[1:]):
++        label = ln.split("): ", 1)[1]
++        assert label.strip()
++        for piece in label.split("; "):
++            assert piece.strip() in body
++
++
++def test_a_very_long_page_does_not_return_an_unbounded_outline(monkeypatch):
++    _fetch(monkeypatch, PAGE * 60)
++    first = ft.react_invoke({"url": "https://example.org/huge"})["text"]
++    assert len(first) < 12000 and "are not listed; request them by number" in first
++
++
++def test_part_is_accepted_as_a_number_in_any_spelling(monkeypatch):
++    _fetch(monkeypatch, PAGE)
++    texts = {ft.react_invoke({"url": "https://example.org/long", "part": v})["text"]
++             for v in (2, 2.0, "2")}
++    assert len(texts) == 1 and next(iter(texts)).startswith("[part 2 of ")
++
++
++def test_a_part_number_the_page_does_not_have_is_refused(monkeypatch):
++    _fetch(monkeypatch, PAGE)
++    assert ft.react_invoke({"url": "https://example.org/long", "part": 99})["status"] == "error"
++
++
++def test_a_short_page_is_returned_as_before(monkeypatch):
++    _fetch(monkeypatch, "short page")
++    assert ft.react_invoke({"url": "https://example.org/s"})["text"] == "short page"

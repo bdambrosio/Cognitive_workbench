@@ -1,0 +1,47 @@
+diff --git a/src/character_evaluator.py b/src/character_evaluator.py
+index 38bcaea6..cf69183e 100644
+--- a/src/character_evaluator.py
++++ b/src/character_evaluator.py
+@@ -398,7 +398,6 @@ def _llm_evaluate(
+         result = llm_generate(
+             messages=[system_prompt, user_prompt],
+             max_tokens=1024,
+-            temperature=0.2,
+             is_json=True,
+         )
+         if not result.success or not result.text:
+diff --git a/tests/test_evaluator_temperature.py b/tests/test_evaluator_temperature.py
+new file mode 100644
+index 00000000..d68b5b4a
+--- /dev/null
++++ b/tests/test_evaluator_temperature.py
+@@ -0,0 +1,29 @@
++"""The per-turn evaluator leaves the temperature to the backend, which takes
++the served model's value from src/chat/model_params.py. Until 2026-11-28 it
++passed 0.2 and ran at that instead of the model's configured value."""
++import os
++import sys
++
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
++
++from character_evaluator import DEFAULT_CHARACTER_CONCERNS, build_event_dict, evaluate  # noqa: E402
++
++
++class RecordingLLM:
++    """Records the temperature of each call; None means none was passed."""
++
++    def __init__(self, text):
++        self.text = text
++        self.temperatures = []
++
++    def __call__(self, messages, bindings=None, max_tokens=400,
++                 temperature=None, stops=None, is_json=False):
++        self.temperatures.append(temperature)
++        return {"success": True, "text": self.text}
++
++
++def test_the_evaluator_passes_no_temperature():
++    llm = RecordingLLM('{"matters": "yes", "action": "inform_user"}')
++    evaluate(build_event_dict("user_text", "hello", "User"),
++             DEFAULT_CHARACTER_CONCERNS, [], [], "", "", llm_generate=llm)
++    assert llm.temperatures == [None]

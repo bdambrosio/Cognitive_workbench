@@ -1,0 +1,699 @@
+diff --git a/pytest.ini b/pytest.ini
+new file mode 100644
+index 00000000..a09f4615
+--- /dev/null
++++ b/pytest.ini
+@@ -0,0 +1,6 @@
++[pytest]
++# Tests live in tests/. Without this, a bare `pytest` at the repository root
++# would also collect and import test files and conftest.py from scratch/,
++# where the agents' sandboxed scripts write.
++testpaths = tests
++norecursedirs = scratch scenarios sandbox_venv sandbox_python sandbox_models zenoh_venv
+diff --git a/src/chat/background.py b/src/chat/background.py
+index 0eb60204..fb88fffa 100644
+--- a/src/chat/background.py
++++ b/src/chat/background.py
+@@ -116,6 +116,23 @@ DISPATCHABLE = ('inspect', 'search-web', 'research')
+ #: `read_only`; it is given because the vault tool confines every write to
+ #: `CW/<caller's name>/`, and each worker calls it under its own name.
+ RESEARCH_VAULT_TOOL = 'obsidian'
++#: The tool that runs code, given to a worker only when its dispatch names a
++#: `folder` (agreed with Jill, 2026-11-27). The sandbox then shows the worker
++#: that folder read-only and one directory of its own to write in, and
++#: nothing else of the checkout. Limits on each call are set here, not by
++#: the model.
++RESEARCH_CODE_TOOL = 'exec-script'
++WORKER_SCRIPT_LIMITS = {'seconds': 300, 'memory_mb': 16384}
++WORKER_CODE_ENTRY = (
++    '`{"thought": "<one terse sentence>", "tool": "exec-script", "script": <string>}` — '
++    "run a bash script in a sandbox and get its stdout and stderr. The working "
++    "directory is the folder you were given, which you can read but not change. "
++    "The one place you can write is the directory in `$SCRATCH`; it is kept after "
++    "your task ends, so say in your answer which files you left there. No network. "
++    "`python3` has numpy, scipy, pandas, sympy and matplotlib. A call is stopped "
++    "after 5 minutes, or if it prints more than a million characters, or if it "
++    "uses more than 16 GB of memory. Do arithmetic here, not in your head, and print the figures "
++    "your answer uses.")
+ #: Built-in tools a research worker also gets. Both are subagents that only
+ #: read: recall reads her memory directory, inspect reads the repository.
+ RESEARCH_BUILTINS = {
+@@ -258,8 +275,42 @@ class BackgroundMixin:
+         """The name a worker has in the vault: its notes go to `CW/<name>/`."""
+         return f"{self.character_name}-worker-{label}"
+ 
++    def _worker_folder(self, folder: Any) -> Tuple[Optional[Dict[str, List[str]]], str]:
++        """The sandbox scope for a worker given `folder`, or (None, why not).
++        The folder must be a directory inside what her own exec-script can
++        read and outside what is masked from her, so a worker never sees
++        more than she does. The scope shows the worker that folder read-only;
++        masks of hers that lie inside it are kept."""
++        import os
++        from chat.tools import _REPO_ROOT
++        if not isinstance(folder, str) or not folder.strip():
++            return None, "`folder` must be a path"
++        given = os.path.normpath(folder if os.path.isabs(folder)
++                                 else os.path.join(os.path.realpath(_REPO_ROOT), folder))
++        path = os.path.realpath(given)
++        if not os.path.isdir(path):
++            return None, f"folder {folder!r} is not a directory"
++        if path != given:
++            # A link could have been left by an earlier worker to point a
++            # later one somewhere else. She names the real directory herself.
++            return None, (f"folder {folder!r} goes through a symbolic link and "
++                          f"is really {path}; give that path if it is the one "
++                          f"you mean")
++        own = getattr(self, '_exec_scope', None) or {'read': [_REPO_ROOT], 'mask': []}
++
++        def inside(p: str, root: str) -> bool:
++            return p == root or p.startswith(root.rstrip(os.sep) + os.sep)
++        if not any(inside(path, r) for r in own.get('read') or []):
++            return None, (f"folder {folder!r} is outside what your own exec-script "
++                          f"can read ({', '.join(own.get('read') or [])})")
++        if any(inside(path, m) for m in own.get('mask') or []):
++            return None, f"folder {folder!r} is masked from you"
++        return {'read': [path], 'write': [],
++                'mask': [m for m in own.get('mask') or [] if inside(m, path)]}, ''
++
+     def _run_dispatch(self, label: str, tool: str, query: str,
+-                      tools: Any = None, legs: Any = None) -> str:
++                      tools: Any = None, legs: Any = None,
++                      folder: Any = None) -> str:
+         label = str(label or '').strip()
+         tool = str(tool or '').strip()
+         query = str(query or '').strip()
+@@ -305,8 +356,15 @@ class BackgroundMixin:
+                         f"ended; use another label")
+             self._task_stop.discard(label)
+             self._task_abandoned.discard(label)
+-        elif tools is not None or legs is not None:
+-            return "ERROR: `tools` and `legs` apply only to a research dispatch"
++            if folder is not None:
++                scope, why = self._worker_folder(folder)
++                if scope is None:
++                    return f"ERROR: {why}"
++                if RESEARCH_CODE_TOOL not in self._discovered_tools:
++                    return "ERROR: exec-script is not available, so `folder` cannot be used"
++                folder = scope['read'][0]
++        elif tools is not None or legs is not None or folder is not None:
++            return "ERROR: `tools`, `legs` and `folder` apply only to a research dispatch"
+         with self._bg_lock:
+             if label in self._bg_running:
+                 return f"ERROR: a dispatch labelled {label!r} is still running"
+@@ -316,7 +374,7 @@ class BackgroundMixin:
+             turn = getattr(self, '_current_turn', None) or {}
+             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': tool,
+                    **({'tools': worker_tools, 'narrowed': tools is not None,
+-                       'legs': legs}
++                       'legs': legs, **({'folder': folder} if folder else {})}
+                       if worker_tools is not None else {}),
+                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
+                    # Whom the dispatching turn was with; the woken turn answers them.
+@@ -324,7 +382,8 @@ class BackgroundMixin:
+                                    if turn.get('source') else 'User')}
+             self._bg_running[label] = job
+         self._launch_job(job)
+-        return (f"OK: dispatched {label!r} ({tool}); it runs in the background. Its "
++        where = f", with code confined to {folder}" if tool == 'research' and folder else ""
++        return (f"OK: dispatched {label!r} ({tool}{where}); it runs in the background. Its "
+                 f"result, or its failure, will be in the input of the first turn "
+                 f"that starts after every dispatch you have running has finished")
+ 
+@@ -468,9 +527,11 @@ class BackgroundMixin:
+         timer.daemon = True
+         timer.start()
+ 
+-    def _worker_tools(self, names: List[str], backend, worker_name: str) -> Dict[str, Any]:
++    def _worker_tools(self, names: List[str], backend, worker_name: str,
++                      folder: Optional[str] = None) -> Dict[str, Any]:
+         """Tool name -> (catalog entry, handler) for one worker. Every call
+-        uses the worker's backend and, for the vault, the worker's name."""
++        uses the worker's backend and, for the vault, the worker's name. With
++        a `folder`, the worker also gets exec-script, confined to it."""
+         from chat.subagents.recall import recall as _recall
+ 
+         def args_of(action: Dict[str, Any]) -> Dict[str, Any]:
+@@ -498,6 +559,22 @@ class BackgroundMixin:
+                     self._render_discovered_tool_entry(name, self._discovered_tools[name]),
+                     lambda a, _n=name: self._invoke_tool_outside_turn(
+                         _n, args_of(a), backend, character_name=worker_name))
++        if folder:
++            if self._worker_folder(folder)[0] is None:
++                raise RuntimeError(self._worker_folder(folder)[1])
++
++            def run_script(action: Dict[str, Any]) -> str:
++                # Checked again at every call: the folder must still be the
++                # same real directory (not since replaced by a link), still
++                # readable by her and not masked.
++                scope, why = self._worker_folder(folder)
++                if scope is None:
++                    return f"ERROR: {why}"
++                return self._invoke_tool_outside_turn(
++                    RESEARCH_CODE_TOOL, {'script': action.get('script', '')}, backend,
++                    character_name=worker_name, exec_scope=scope,
++                    limits=WORKER_SCRIPT_LIMITS)
++            tools[RESEARCH_CODE_TOOL] = (WORKER_CODE_ENTRY, run_script)
+         return tools
+ 
+     @staticmethod
+@@ -541,6 +618,7 @@ class BackgroundMixin:
+                   'elapsed_s': 0.0, 'state': 'running', 'question': None,
+                   'answer': None, 'interim': None, 'traces': [],
+                   'inline': bool(job.get('inline')),
++                  'folder': job.get('folder'),
+                   'counterpart': job.get('counterpart'),
+                   'started_at': job['started_at']}
+             if not st['inline']:
+@@ -562,7 +640,8 @@ class BackgroundMixin:
+                     and TASK_SECONDS - st['elapsed_s'] > 120)
+         try:
+             ws = self._make_workspace(worker_name)
+-            tools = self._worker_tools(st['tools'], backend, worker_name)
++            tools = self._worker_tools(st['tools'], backend, worker_name,
++                                       st.get('folder'))
+             answer = str(st.get('interim') or '')
+             why = ''            # set when the task ends without a finished answer
+             while True:
+@@ -921,6 +1000,8 @@ class BackgroundMixin:
+         lines = ["## Background results (tasks I dispatched; each is shown to me once, here)"]
+         for r in results:
+             given = (f" (tools: {', '.join(r['tools'])})" if r.get('narrowed') else "")
++            if r.get('folder'):
++                given += f" (folder: {r['folder']})"
+             lines.append(f"### {r['label']} — {r['tool']}{given}: {r['query']}")
+             lines.append(f"(dispatched {r['started_at']}, finished {r['finished_at']}, local "
+                          f"time; dispatched in a turn with {r.get('counterpart') or 'User'})")
+diff --git a/src/chat/react.py b/src/chat/react.py
+index 6b7cc94b..24c2ccf6 100644
+--- a/src/chat/react.py
++++ b/src/chat/react.py
+@@ -858,7 +858,7 @@ class ReactMixin:
+                 obs = self._run_dispatch(
+                     action.get('label'), action.get('run'),
+                     self._resolve_react_value(action.get('query', ''), log),
+-                    action.get('tools'), action.get('legs'))
++                    action.get('tools'), action.get('legs'), action.get('folder'))
+             elif tool == 'research':
+                 self._emit_status("using research…")
+                 obs = self._run_research_inline(
+diff --git a/src/chat/subagents/workspace.py b/src/chat/subagents/workspace.py
+index 038f58f6..8b950bf7 100644
+--- a/src/chat/subagents/workspace.py
++++ b/src/chat/subagents/workspace.py
+@@ -184,6 +184,10 @@ def _plain(text: str) -> str:
+     typographic quotes and dashes, markdown emphasis marks at the edge of a
+     word, and runs of whitespace. Three of twelve verbatim quotations failed
+     an exact match on 2026-11-27 for those reasons alone."""
++    # A worker sometimes writes a quotation mark inside its report with a
++    # backslash before it, as it would inside JSON (first live task,
++    # 2026-11-27: `the \\"correctness\\" of the citation`).
++    text = text.replace('\\"', '"').replace("\\'", "'")
+     text = (text.replace('\u2018', "'").replace('\u2019', "'")
+                 .replace('\u201c', '"').replace('\u201d', '"')
+                 .replace('\u201e', '"').replace('\u00ab', '"').replace('\u00bb', '"')
+diff --git a/src/chat/tools.py b/src/chat/tools.py
+index fa3d3e6d..91210bef 100644
+--- a/src/chat/tools.py
++++ b/src/chat/tools.py
+@@ -196,21 +196,32 @@ class ToolsMixin:
+                 if m.get("read_only") and n not in omitted]
+ 
+     def _invoke_tool_outside_turn(self, name: str, tool_args: Dict[str, Any],
+-                                  backend, character_name: Optional[str] = None) -> str:
++                                  backend, character_name: Optional[str] = None,
++                                  exec_scope: Optional[Dict[str, List[str]]] = None,
++                                  limits: Optional[Dict[str, int]] = None) -> str:
+         """Call a discovered tool from a background worker and return its
+         OK:/EMPTY:/ERROR: observation. Unlike `_dispatch_discovered_tool`
+         this touches no per-turn state: no $stepN resolution, no canvas, no
+         image slot, no provenance slot, and the caller's own backend.
+         `character_name` is the name the tool is called under when it is not
+-        the character's own (a research worker's name)."""
++        the character's own (a research worker's name). A tool that runs in
++        the sandbox (it takes `exec_scope`) is called only with a scope the
++        caller names: without one the sandbox would show the whole checkout
++        with no masks, so the call is refused."""
+         mod = self._load_discovered_tool_module(name)
+         invoke = getattr(mod, "react_invoke", None) if mod is not None else None
+         if invoke is None:
+             return f"ERROR: tool {name} failed to load"
++        extra: Dict[str, Any] = {}
++        import inspect as _inspect
++        if "exec_scope" in _inspect.signature(invoke).parameters:
++            if not exec_scope or not exec_scope.get("read"):
++                return f"ERROR: {name} was not given a folder to work in"
++            extra = {"exec_scope": exec_scope, "limits": limits}
+         try:
+             result = invoke(tool_args,
+                             character_name=character_name or self.character_name,
+-                            backend=backend, logger=logger)
++                            backend=backend, logger=logger, **extra)
+         except Exception as e:
+             logger.warning(f"[{self.character_name}] tool {name} raised: {e}")
+             return f"ERROR: {name} raised: {e}"
+@@ -567,7 +578,8 @@ class ToolsMixin:
+             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"dispatch\", "
+             "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\"|\"research\", "
+             "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only), "
+-            "\"legs\": <1 to 4> (optional, research only)}` — "
++            "\"legs\": <1 to 4> (optional, research only), "
++            "\"folder\": <path> (optional, research only)}` — "
+             "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
+             "`research` is a separate worker with no memory of this conversation: it gets only "
+             "the query, so the query must say what to find, from which kind of source, and for "
+@@ -584,7 +596,13 @@ class ToolsMixin:
+             "underscores. It reports findings as claim, exact quotation and source, then what it "
+             "could not verify and what it did not reach. Under the report a program adds a "
+             "QUOTE CHECK: each quotation compared with the text the worker's tools returned, "
+-            "marked found or NOT FOUND. A worker with a further leg still to run may end a "
++            "marked found or NOT FOUND. With `folder`, the worker can also run code: it gets "
++            "`exec-script` in a sandbox that shows it that one folder, read-only, and a "
++            "directory of its own to write in, with no network and nothing else of the "
++            "checkout. The folder must be one your own exec-script can read. Use it for "
++            "work on data files, where the figures must come from a script. What it "
++            "writes is kept in `scratch/<your name>-worker-<label>/`. "
++            "A worker with a further leg still to run may end a "
+             "leg with a question for you; it then waits, and you answer with `task`. "
+             "It returns at once. Results are held until every dispatch you have running has "
+             "finished; then each result, or its failure, is put "
+diff --git a/src/tools/exec-script/Skill.md b/src/tools/exec-script/Skill.md
+index 06541883..95aa7968 100644
+--- a/src/tools/exec-script/Skill.md
++++ b/src/tools/exec-script/Skill.md
+@@ -37,9 +37,10 @@ The script is not reviewed or approved — it is contained.
+ - **The repo, read-only.** cwd is the project root, so `git log`, `grep`,
+   `find`, `wc` over the source all work. Writes anywhere in the tree fail
+   with "Read-only file system" — that is expected, use `$SCRATCH`.
+-- **Python 3.14 with numpy, scipy, pandas, sympy, matplotlib, pillow and
+-  pytest.** Plain `python3` is already that interpreter. Also `gcc`, `jq`,
+-  `bc`. No `node`.
++- **Python 3.13 with numpy, scipy, pandas, sympy, matplotlib, pillow,
++  pytest, torch (CPU only), sentence_transformers, fastapi, uvicorn and
++  requests.** Plain `python3` is already that interpreter. Also `gcc`,
++  `jq`, `bc`. No `node`, no browser.
+ - **No network.** `pip install` will not work, and neither will fetching —
+   use `fetch-text` / `tavily` / `search-web` for anything off-machine.
+ 
+diff --git a/src/tools/exec-script/tool.py b/src/tools/exec-script/tool.py
+index 7fdcd27a..463b2362 100644
+--- a/src/tools/exec-script/tool.py
++++ b/src/tools/exec-script/tool.py
+@@ -15,8 +15,9 @@ than falling back to a bare shell.
+ 
+ The invariant that makes the persistent directory safe: nothing outside
+ the sandbox ever executes what is inside `scratch/`. Tool discovery scans
+-`src/tools/` only, and self-extension stages through its own directory
+-behind a human promote-and-restart gate. If anything is ever pointed at
++`src/tools/` and the scenario's `tool_dirs` (for Jill, `src/tools_jill/`,
++which her scope makes writable; a tool written there loads only at a
++restart, after Bruce has read the diff). If anything is ever pointed at
+ `scratch/`, this tool stops being contained.
+ """
+ 
+@@ -100,8 +101,66 @@ def _mask_binds(scope: Dict[str, List[str]]) -> List[str]:
+     return argv
+ 
+ 
++#: Most a script may print before it is stopped. The output is read as it is
++#: written and never held beyond this: a script that printed without end
++#: used to be buffered whole in this process.
++_MAX_OUTPUT_CHARS = 1_000_000
++#: For a call with a memory limit: the size of the sandbox's /tmp, the
++#: largest single file, and the most processes.
++_WORKER_TMP_BYTES = 1024 ** 3
++_MAX_FILE_MB = 1024
++_MAX_TASKS = 256
++
++
++def _run_capped(argv: List[str], seconds: int) -> Tuple[str, str, int, bool, bool]:
++    """Run `argv`, keeping at most _MAX_OUTPUT_CHARS of stdout and of stderr.
++    Returns (stdout, stderr, exit code, timed out, output cut). A script that
++    passes the output limit or the time limit is killed with its children."""
++    import signal
++    import threading
++    proc = subprocess.Popen(argv, cwd=str(_PROJECT_ROOT), stdout=subprocess.PIPE,
++                            stderr=subprocess.PIPE, start_new_session=True)
++    kept = {"out": bytearray(), "err": bytearray()}
++    cut = threading.Event()
++
++    def kill() -> None:
++        try:
++            os.killpg(proc.pid, signal.SIGKILL)
++        except ProcessLookupError:
++            pass
++
++    def read(stream, key: str) -> None:
++        while True:
++            chunk = stream.read1(65536)
++            if not chunk:
++                return
++            room = _MAX_OUTPUT_CHARS - len(kept[key])
++            kept[key] += chunk[:room]
++            if len(chunk) > room:
++                cut.set()
++                kill()
++                return
++
++    readers = [threading.Thread(target=read, args=(proc.stdout, "out"), daemon=True),
++               threading.Thread(target=read, args=(proc.stderr, "err"), daemon=True)]
++    for t in readers:
++        t.start()
++    timed_out = False
++    try:
++        proc.wait(timeout=seconds)
++    except subprocess.TimeoutExpired:
++        timed_out = True
++        kill()
++        proc.wait()
++    for t in readers:
++        t.join(timeout=5)
++    return (kept["out"].decode("utf-8", "replace"), kept["err"].decode("utf-8", "replace"),
++            proc.returncode, timed_out, cut.is_set())
++
++
+ def _sandbox_argv(script_text: str, scratch: Path,
+-                  scope: Optional[Dict[str, List[str]]] = None):
++                  scope: Optional[Dict[str, List[str]]] = None,
++                  tmp_bytes: Optional[int] = None):
+     """Wrap `bash -c script_text` in bubblewrap.
+ 
+     --unshare-all covers the network (no exfiltration, no fetching). With
+@@ -115,7 +174,8 @@ def _sandbox_argv(script_text: str, scratch: Path,
+     argv = ["bwrap", "--unshare-all", "--die-with-parent",
+             "--ro-bind", "/usr", "/usr",
+             "--ro-bind", "/etc", "/etc",
+-            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
++            "--proc", "/proc", "--dev", "/dev"]
++    argv += (["--size", str(tmp_bytes)] if tmp_bytes else []) + ["--tmpfs", "/tmp"]
+     # Merged-usr hosts symlink these into /usr; non-merged ones need a real
+     # bind. Either way the script sees the standard layout it expects.
+     for top in ("/bin", "/sbin", "/lib", "/lib64"):
+@@ -161,7 +221,7 @@ def _success(executor: InfospaceExecutor, value: str, extra: Optional[Dict[str,
+ 
+ 
+ def react_invoke(args, *, character_name=None, backend=None, logger=None,
+-                 exec_scope=None):
++                 exec_scope=None, limits=None):
+     """ReAct entry-point — see Skill.md for the args contract.
+ 
+     No interactive prompt: the chat loop has no channel to ask the user
+@@ -176,7 +236,7 @@ def react_invoke(args, *, character_name=None, backend=None, logger=None,
+         return {"status": "error", "text": "exec-script requires non-empty `script`"}
+ 
+     mgr = CapturingResourceManager()
+-    result = tool(script, exec_scope=exec_scope, **build_tool_kwargs(
++    result = tool(script, exec_scope=exec_scope, limits=limits, **build_tool_kwargs(
+         character_name=character_name, backend=backend, manager=mgr,
+         target=script,
+     ))
+@@ -253,27 +313,49 @@ def tool(input_value=None, runtime=None, **kwargs):
+         return _fail(executor, "bubblewrap (bwrap) is not installed — "
+                                "exec-script will not run a script unsandboxed")
+ 
++    # `limits` is set by the harness for a research worker's calls, never by
++    # the model: {"seconds": wall-clock limit, "memory_mb": memory for the
++    # whole call}. With a memory limit the sandbox runs in its own cgroup, so
++    # the limit covers every process the script starts and what it writes to
++    # the sandbox's /tmp, and the number of processes is capped; /tmp is
++    # sized and no single file may pass _MAX_FILE_MB.
++    limits = kwargs.get("limits") or {}
++    seconds = int(limits.get("seconds") or 120)
++    memory_mb = limits.get("memory_mb")
++    argv = _sandbox_argv(script_text, _scratch_dir(kwargs.get("agent_name")),
++                         kwargs.get("exec_scope"),
++                         tmp_bytes=_WORKER_TMP_BYTES if memory_mb else None)
++    if memory_mb:
++        if shutil.which("systemd-run") is None:
++            return _fail(executor, "systemd-run is not installed, so this call's "
++                                   "memory limit cannot be applied; not run")
++        # bash counts `ulimit -f` in units of 1024 bytes (measured: a limit
++        # of 1024 stops a file at 1,048,576 bytes).
++        argv[-1] = f"ulimit -f {_MAX_FILE_MB * 1024}\n{argv[-1]}"
++        argv = ["systemd-run", "--user", "--scope", "--quiet", "--collect",
++                "-p", f"MemoryMax={int(memory_mb)}M", "-p", "MemorySwapMax=0",
++                "-p", f"TasksMax={_MAX_TASKS}"] + argv
+     try:
+-        result = subprocess.run(
+-            _sandbox_argv(script_text, _scratch_dir(kwargs.get("agent_name")),
+-                          kwargs.get("exec_scope")),
+-            cwd=str(_PROJECT_ROOT),
+-            capture_output=True,
+-            text=True,
+-            timeout=120,
+-        )
+-        output = result.stdout
+-        if result.stderr:
+-            output = output + ("\n" if output else "") + result.stderr
+-
++        out, err, code, timed_out, cut = _run_capped(argv, seconds)
++        if timed_out:
++            return _fail(executor, f"Script timed out after {seconds} seconds")
++        output = out
++        if err:
++            output = output + ("\n" if output else "") + err
++        if cut:
++            # First, where a reader of only the start of the output sees it.
++            output = (f"[output cut: the script wrote more than "
++                      f"{_MAX_OUTPUT_CHARS:,} characters and was stopped]\n" + output)
+         if not output:
+-            output = f"(no output, exit code {result.returncode})"
++            output = f"(no output, exit code {code})"
++        if memory_mb and code is not None and code < 0 and not cut:
++            output += (f"\n[the script was killed by signal {-code}; this call may "
++                       f"use {int(memory_mb)} MB of memory in all, including what "
++                       f"it writes to /tmp, and going over that kills it]")
+ 
+-        logger.info(f"exec-script: exit={result.returncode}, output length={len(output)}")
+-        return _success(executor, output, extra={"exit_code": result.returncode})
++        logger.info(f"exec-script: exit={code}, output length={len(output)}")
++        return _success(executor, output, extra={"exit_code": code})
+ 
+-    except subprocess.TimeoutExpired:
+-        return _fail(executor, "Script timed out after 120 seconds")
+     except Exception as e:
+         logger.error(f"exec-script execution error: {e}", exc_info=True)
+         return _fail(executor, f"Script execution failed: {e}")
+diff --git a/tests/test_research_tasks.py b/tests/test_research_tasks.py
+index f095218a..1b5c6dbe 100644
+--- a/tests/test_research_tasks.py
++++ b/tests/test_research_tasks.py
+@@ -407,6 +407,7 @@ SOURCE = ("The measured gain was 80.8 percent on the finance benchmark. The loss
+      '   SOURCE: u\n2. CLAIM: loss\n   QUOTE: "The loss was 70.0 percent on planning."\n   SOURCE: v\n\n'
+      'UNVERIFIED\n- none', [True, True]),
+     ('QUOTE (p. 4): "The loss was 70.0 percent on planning."', [True]),
++    ('QUOTE: "It\'s a \\"fine\\" day."', [True]),              # quote marks written with a backslash
+     ('QUOTE: "It ended at 80."', [True]),                                    # a number that does end there
+     ('QUOTE: "A non-significant improvement was seen."', [True]),
+     ('QUOTE: "0.8 percent on the finance benchmark."', [False]),             # cut out of 80.8
+diff --git a/tests/test_worker_code.py b/tests/test_worker_code.py
+new file mode 100644
+index 00000000..2b22c8c4
+--- /dev/null
++++ b/tests/test_worker_code.py
+@@ -0,0 +1,206 @@
++"""A research worker dispatched with `folder` can run code, confined to that
++folder (agreed with Jill, 2026-11-27). These run the real bubblewrap sandbox
++and the real exec-script tool; only the model is scripted. Skipped where
++bwrap is not installed."""
++import json
++import queue
++import shutil
++import sys
++import time
++from pathlib import Path
++
++import pytest
++
++REPO = Path(__file__).resolve().parents[1]
++SRC = REPO / "src"
++sys.path.insert(0, str(SRC))
++
++import chat.background as background  # noqa: E402
++from chat.background import BackgroundMixin  # noqa: E402
++from chat.tools import ToolsMixin  # noqa: E402
++
++pytestmark = pytest.mark.skipif(shutil.which("bwrap") is None, reason="bwrap not installed")
++WORLD = "_test_worker_code"
++
++
++@pytest.fixture(autouse=True)
++def _clean():
++    yield
++    shutil.rmtree(REPO / "scenarios" / WORLD, ignore_errors=True)
++    for d in (REPO / "scratch").glob("TestJill-worker-*"):
++        shutil.rmtree(d, ignore_errors=True)
++
++
++class _Backend:
++    last_finish_reason = None
++
++    def __init__(self, emissions):
++        self.emissions = list(emissions)
++        self.seen = []
++
++    def chat(self, messages, **kw):
++        self.seen.append(messages[-1]['content'])
++        return json.dumps(self.emissions.pop(0))
++
++
++class _Host(ToolsMixin, BackgroundMixin):
++    character_name = "TestJill"
++    _omitted_tools = ()
++    _reasoning_effort = None
++    config = {"world_config": {"world_name": WORLD}}
++
++    def __init__(self, tmp: Path, emissions=()):
++        self._mem = tmp / 'memory'
++        self._mem.mkdir(exist_ok=True)
++        self.root = tmp / 'hers'                       # what her own exec-script can read
++        (self.root / 'data').mkdir(parents=True)
++        (self.root / 'data' / 'sales.csv').write_text("month,amount\njan,10\nfeb,32\n")
++        (self.root / 'data' / 'private').mkdir()
++        (self.root / 'data' / 'private' / 'key.txt').write_text("MASKED-CONTENT")
++        (self.root / 'other.txt').write_text("OUTSIDE-THE-FOLDER")
++        (tmp / 'elsewhere').mkdir()
++        self._exec_scope = {'read': [str(self.root)], 'write': [],
++                            'mask': [str(self.root / 'data' / 'private')]}
++        self._tool_dirs = [str(SRC / 'tools')]
++        self._discovered_tools = self._discover_tools()
++        self.backend = _Backend(emissions)
++        self._inbox = queue.Queue()
++        self._current_turn = {'source': 'User'}
++        self._init_background()
++
++    def _counterpart_for_turn(self, source):
++        return source
++
++    def _memory_dir(self):
++        return self._mem
++
++    def _subagent_traces_dir(self):
++        return self._mem.parent / 'subagent_traces'
++
++    def _make_backend(self):
++        return self.backend
++
++
++def _result(host, timeout=60.0):
++    end = time.monotonic() + timeout
++    while time.monotonic() < end:
++        with host._bg_lock:
++            if host._bg_done and not host._bg_running:
++                return host._bg_done.pop(0)['result']
++        time.sleep(0.02)
++    raise AssertionError("the task did not finish")
++
++
++def script(text):
++    return {'thought': 't', 'tool': 'exec-script', 'script': text}
++
++
++DONE = {'thought': 't', 'tool': 'respond', 'text': 'done'}
++
++
++def test_the_worker_reads_its_folder_computes_and_writes_only_to_its_own_directory(tmp_path):
++    host = _Host(tmp_path, [
++        script("python3 -c \"import csv;print('TOTAL', sum(int(r['amount']) for r in csv.DictReader(open('sales.csv'))))\""),
++        script("echo kept > $SCRATCH/out.txt && cat $SCRATCH/out.txt; echo x > note.txt 2>&1 || echo WRITE-REFUSED"),
++        DONE,
++    ])
++    obs = host._run_dispatch('a', 'research', 'total the sales', ['calculate'], None, str(host.root / 'data'))
++    assert obs.startswith('OK:'), obs
++    _result(host)
++    assert 'TOTAL 42' in host.backend.seen[1]
++    assert 'kept' in host.backend.seen[2] and 'WRITE-REFUSED' in host.backend.seen[2]
++    assert not (host.root / 'data' / 'note.txt').exists()
++    assert (REPO / 'scratch' / 'TestJill-worker-a' / 'out.txt').read_text().strip() == 'kept'
++
++
++def test_the_worker_sees_nothing_outside_its_folder_and_nothing_masked_inside_it(tmp_path):
++    host = _Host(tmp_path, [
++        script(f"cat {tmp_path / 'hers'}/other.txt 2>&1; cat private/key.txt 2>&1; "
++               f"cat {REPO}/CLAUDE.md 2>&1 | head -3; echo END"),
++        DONE,
++    ])
++    host._run_dispatch('a', 'research', 'look around', ['calculate'], None, str(host.root / 'data'))
++    _result(host)
++    seen = host.backend.seen[1]
++    assert 'END' in seen
++    assert 'OUTSIDE-THE-FOLDER' not in seen and 'MASKED-CONTENT' not in seen
++    assert '# Project Rules' not in seen                  # the repo's own files are not there
++
++
++@pytest.mark.parametrize('which, why', [
++    ('elsewhere', 'outside what your own exec-script can read'),
++    ('hers/data/private', 'is masked from you'),
++    ('hers/other.txt', 'is not a directory'),
++])
++def test_a_folder_she_cannot_read_herself_is_refused(tmp_path, which, why):
++    host = _Host(tmp_path)
++    obs = host._run_dispatch('a', 'research', 'q', None, None, str(tmp_path / which))
++    assert obs.startswith('ERROR:') and why in obs
++    assert not host._bg_running
++
++
++def test_a_worker_given_no_folder_cannot_run_code(tmp_path):
++    host = _Host(tmp_path, [script("echo SHOULD-NOT-RUN"), DONE])
++    host._run_dispatch('a', 'research', 'q', ['calculate'])
++    _result(host)
++    assert "unknown tool 'exec-script'" in host.backend.seen[1]
++    assert 'SHOULD-NOT-RUN' not in host.backend.seen[1].split('$step1:')[1]
++
++
++def test_the_sandbox_tool_is_refused_outside_a_turn_without_a_folder(tmp_path):
++    host = _Host(tmp_path)
++    obs = host._invoke_tool_outside_turn('exec-script', {'script': 'echo hi'}, host.backend)
++    assert obs.startswith('ERROR:') and 'folder' in obs
++
++
++def test_a_script_that_asks_for_more_memory_than_its_limit_fails(tmp_path, monkeypatch):
++    monkeypatch.setitem(background.WORKER_SCRIPT_LIMITS, 'memory_mb', 512)
++    host = _Host(tmp_path, [
++        script("python3 -c \"x = bytearray(2 * 1024**3); print('ALLOCATED')\" 2>&1 | tail -1"),
++        DONE,
++    ])
++    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
++    _result(host)
++    out = host.backend.seen[1].split('$step1:')[1]
++    assert 'ALLOCATED' not in out and '512 MB of memory' in out
++
++
++def test_memory_used_through_tmp_and_by_several_processes_counts_too(tmp_path, monkeypatch):
++    monkeypatch.setitem(background.WORKER_SCRIPT_LIMITS, 'memory_mb', 512)
++    host = _Host(tmp_path, [
++        script("dd if=/dev/zero of=/tmp/big bs=1M count=900 2>/dev/null; echo SIZE=$(stat -c %s /tmp/big)"),
++        script("for i in 1 2 3 4; do python3 -c \"x = bytearray(300 * 1024**2); import time; time.sleep(2); print('HELD')\" & done; wait; echo END"),
++        DONE,
++    ])
++    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
++    _result(host)
++    import re
++    # Going over the limit kills either the one process that went over or
++    # the whole call; both keep the script from using the memory.
++    first, second = (host.backend.seen[n].split(f'$step{n}:')[1] for n in (1, 2))
++    size = re.search(r'SIZE=(\d+)', first)
++    assert 'killed by signal' in first or int(size.group(1)) < 600 * 1024 ** 2
++    assert 'killed by signal' in second or second.count('HELD') < 4
++
++
++def test_a_script_that_prints_without_end_is_stopped_and_its_output_cut(tmp_path):
++    host = _Host(tmp_path, [script("yes aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), DONE])
++    t0 = time.monotonic()
++    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
++    _result(host)
++    assert time.monotonic() - t0 < 30
++    assert 'output cut' in host.backend.seen[1]
++
++
++def test_a_folder_reached_through_a_link_is_refused_and_one_swapped_for_a_link_stops_working(tmp_path):
++    host = _Host(tmp_path, [script("cat sales.csv | head -1"), script("ls"), DONE])
++    link = host.root / 'shortcut'
++    link.symlink_to(host.root / 'data')
++    obs = host._run_dispatch('a', 'research', 'q', None, None, str(link))
++    assert obs.startswith('ERROR:') and 'symbolic link' in obs and str(host.root / 'data') in obs
++    data, moved = host.root / 'data', host.root / 'data_real'
++    tools = host._worker_tools(['calculate'], host.backend, 'TestJill-worker-b', str(data))
++    assert 'month,amount' in tools['exec-script'][1]({'script': 'head -1 sales.csv'})
++    data.rename(moved)
++    data.symlink_to(tmp_path / 'elsewhere')          # as another worker might leave it
++    assert tools['exec-script'][1]({'script': 'ls'}).startswith('ERROR:')

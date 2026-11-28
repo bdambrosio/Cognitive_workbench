@@ -1,0 +1,1976 @@
+diff --git a/src/chat/background.py b/src/chat/background.py
+index 1dae6f3e..0eb60204 100644
+--- a/src/chat/background.py
++++ b/src/chat/background.py
+@@ -8,7 +8,24 @@ discovered tools whose Skill.md declares `read_only: true`, plus recall and
+ inspect, and `obsidian`. `obsidian` is the one tool a worker has that
+ writes: each worker is named `<character>-worker-<label>` and the vault tool
+ places its notes in `CW/<that name>/`, so a note shows which worker wrote it.
+-`tools` on the dispatch narrows the list for one worker. Each finished
++`tools` on the dispatch narrows the list for one worker.
++
++A research dispatch is a TASK (2026-11-27, agreed with Jill). The worker has
++a private workspace, its own Notes store, made when the task starts and
++deleted when it ends (chat/subagents/workspace.py): every tool result is kept
++whole there. A task runs in legs of 12 steps; when a leg runs out of steps the
++next starts from the worker's own notes, without waking her, up to the
++dispatch's `legs` (1 unless it says more, 4 at most), 30 minutes and 60 steps. A worker may end a
++leg with a question for her; the task then waits, off the running list, until
++she answers with the `task` action or two hours pass. When a task ends, by
++finishing, by a limit or by her `stop`, a program compares each quotation in
++the report with the text the worker's tools returned and writes the result
++under the report. Each task has a directory `<agent>/tasks/<label>/` with its
++status and its report; a task cut off by a restart is reported to her at
++startup and she resumes or stops it. The `research` action runs the same
++worker inside a turn, one leg, at most three minutes.
++
++Each finished
+ result, or its failure, is held until no dispatch is still running
+ (2026-11-27), so results dispatched together arrive together. A dispatch
+ still running after MAX_JOB_SECONDS is delivered as a failure and no longer
+@@ -68,8 +85,10 @@ a list of tool names:
+ 
+ The turn that item fires can use only the tools listed, and `respond`. Every
+ other tool, built-in or discovered, is left out of that turn's catalog and
+-refused if she emits it. `yield` and `dispatch` are refused even when listed,
+-because each hands work to something that runs after the turn. Her reply in a
++refused if she emits it. `yield`, `dispatch`, `research` and `task` are refused
++even when listed: the first two and `task` hand work to something that runs
++after the turn, and `research` hands what the turn read to a worker that has
++the web tools. Her reply in a
+ limited turn is not copied to the canvas, which would render an image tag in
+ it. An item without `tools` is not limited. An item whose `tools` is not a list of names is left out, not
+ run without a limit. The limit is for a turn that reads content written by
+@@ -114,6 +133,23 @@ MAX_RUNNING = 3
+ #: stops holding back the other results (Jill's amendment, 2026-11-27). Its
+ #: thread cannot be stopped; whatever it returns later is discarded.
+ MAX_JOB_SECONDS = 900
++# A research worker's task (agreed with Jill, 2026-11-27). A task is one or
++# more legs. A leg is one run of the worker, at most 12 steps and
++# MAX_JOB_SECONDS long; when a leg runs out of steps the next leg starts from
++# the worker's own notes, without waking her.
++#: Legs a task runs when the dispatch does not say, and the most it may ask
++#: for (Jill, 2026-11-27: default 1, cap 4). Four full legs are 52 of the 60
++#: steps.
++TASK_DEFAULT_LEGS = 1
++TASK_MAX_LEGS = 4
++#: Limits on a whole task: time spent running, and the worker's own steps.
++TASK_SECONDS = 1800
++TASK_STEPS = 60
++#: How long a task waits for an answer to the worker's question before its
++#: next leg starts without one.
++QUESTION_SECONDS = 7200
++#: Longest a `research` call made inside a turn may run; her turn waits for it.
++INLINE_SECONDS = 180
+ SCHEDULE_FILE = 'schedule.yaml'
+ SCHEDULE_FIRED_FILE = 'schedule_fired.json'
+ DISPATCH_LOG = 'background_dispatch.jsonl'
+@@ -122,6 +158,8 @@ SCHEDULE_PROMPT_ITEMS = 5
+ #: The turn sources that are a person talking to her. A scheduled item is told
+ #: when one of them last spoke (Jill's request, 2026-10-03).
+ HUMAN_SOURCES = ('User', 'Voice')
++#: Tools a tool-limited scheduled turn can never use, listed or not.
++NEVER_IN_A_LIMITED_TURN = ('yield', 'dispatch', 'research', 'task')
+ #: How many stored turns per source are searched for the last one from a
+ #: person. Her own messages to that person are stored in the same list.
+ HUMAN_TURN_LOOKBACK = 200
+@@ -188,6 +226,14 @@ class BackgroundMixin:
+         # Results taken at the start of the current turn; rendered into its
+         # input by _build_react_user_prefix.
+         self._background_turn_results: List[Dict[str, Any]] = []
++        # Research tasks: the worker now running for each label, and the
++        # labels she has asked to stop.
++        self._task_workers: Dict[str, Any] = {}
++        self._task_stop: set = set()
++        # Labels of tasks the hard timer gave up on; their threads are still
++        # ending.
++        self._task_abandoned: set = set()
++        self._report_interrupted_tasks()
+ 
+     def _bg_log(self, event: Dict[str, Any]) -> None:
+         from utils.file_utils import append_jsonl
+@@ -213,7 +259,7 @@ class BackgroundMixin:
+         return f"{self.character_name}-worker-{label}"
+ 
+     def _run_dispatch(self, label: str, tool: str, query: str,
+-                      tools: Any = None) -> str:
++                      tools: Any = None, legs: Any = None) -> str:
+         label = str(label or '').strip()
+         tool = str(tool or '').strip()
+         query = str(query or '').strip()
+@@ -244,8 +290,23 @@ class BackgroundMixin:
+                             f"{', '.join(refused)}; it can be given: "
+                             f"{', '.join(allowed)}")
+                 worker_tools = [t for t in allowed if t in tools]
+-        elif tools is not None:
+-            return "ERROR: `tools` applies only to a research dispatch"
++            if legs is None:
++                legs = TASK_DEFAULT_LEGS
++            if isinstance(legs, bool) or not isinstance(legs, int) \
++                    or not 1 <= legs <= TASK_MAX_LEGS:
++                return (f"ERROR: `legs` must be a whole number from 1 to "
++                        f"{TASK_MAX_LEGS}, or be left out")
++            state = (self._task_load(label) or {}).get('state')
++            if state in ('waiting', 'interrupted'):
++                return (f"ERROR: a task labelled {label!r} is {state}; answer, "
++                        f"resume or stop it with `task`, or use another label")
++            if label in self._task_workers:
++                return (f"ERROR: an earlier task labelled {label!r} has not "
++                        f"ended; use another label")
++            self._task_stop.discard(label)
++            self._task_abandoned.discard(label)
++        elif tools is not None or legs is not None:
++            return "ERROR: `tools` and `legs` apply only to a research dispatch"
+         with self._bg_lock:
+             if label in self._bg_running:
+                 return f"ERROR: a dispatch labelled {label!r} is still running"
+@@ -254,25 +315,54 @@ class BackgroundMixin:
+                         f"({', '.join(self._bg_running)}); wait for one to finish")
+             turn = getattr(self, '_current_turn', None) or {}
+             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': tool,
+-                   **({'tools': worker_tools, 'narrowed': tools is not None}
++                   **({'tools': worker_tools, 'narrowed': tools is not None,
++                       'legs': legs}
+                       if worker_tools is not None else {}),
+                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
+                    # Whom the dispatching turn was with; the woken turn answers them.
+                    'counterpart': (self._counterpart_for_turn(turn['source'])
+                                    if turn.get('source') else 'User')}
+             self._bg_running[label] = job
++        self._launch_job(job)
++        return (f"OK: dispatched {label!r} ({tool}); it runs in the background. Its "
++                f"result, or its failure, will be in the input of the first turn "
++                f"that starts after every dispatch you have running has finished")
++
++    def _launch_job(self, job: Dict[str, Any]) -> None:
++        """Start a job's thread and the timer that gives up on it. The job is
++        already in `_bg_running`. A research task is given its whole task
++        time plus five minutes: its legs end themselves at their own limits,
++        and the timer is only for a thread that never returns."""
++        label, tool = job['label'], job['tool']
++        limit = TASK_SECONDS + 300 if tool == 'research' else MAX_JOB_SECONDS
+         threading.Thread(target=self._bg_worker, args=(job,), daemon=True,
+                          name=f"dispatch-{label}").start()
+-        timer = threading.Timer(
+-            MAX_JOB_SECONDS, self._bg_finish,
+-            args=(job, f"ERROR: {tool} did not finish within "
+-                       f"{MAX_JOB_SECONDS // 60} minutes and was abandoned"))
++        timer = threading.Timer(limit, self._abandon_job, args=(job, limit))
+         timer.daemon = True
+         timer.start()
+         self._bg_log({'event': 'dispatched', **job})
+-        return (f"OK: dispatched {label!r} ({tool}); it runs in the background. Its "
+-                f"result, or its failure, will be in the input of the first turn "
+-                f"that starts after every dispatch you have running has finished")
++
++    def _abandon_job(self, job: Dict[str, Any], limit: int) -> None:
++        """The hard time limit on a job. Its result is delivered as a failure
++        and it stops holding back the others. A research task is also told to
++        stop, so that its thread ends, writes its report to the task
++        directory and deletes its workspace when the call it is in returns."""
++        with self._bg_lock:
++            if self._bg_running.get(job['label']) is not job:
++                return
++        where = ''
++        if job['tool'] == 'research':
++            import time
++            self._task_abandoned.add(job['label'])
++            self._task_stop.add(job['label'])
++            worker = self._task_workers.get(job['label'])
++            if worker is not None:
++                worker.deadline = time.monotonic()
++            where = (f". When the call it is in returns, what it had found is "
++                     f"written to {self._tasks_dir() / job['label'] / 'report.md'}; "
++                     f"it will not be delivered as a result")
++        self._bg_finish(job, f"ERROR: {job['tool']} did not finish within "
++                             f"{limit // 60} minutes and was abandoned{where}")
+ 
+     def _bg_run_tool(self, tool: str, query: str, backend) -> str:
+         """The tool itself, on its own backend. Returns an OK:/EMPTY:/ERROR:
+@@ -298,11 +388,90 @@ class BackgroundMixin:
+         not under it, so recall does not read worker traces as memory."""
+         return self._memory_dir().parent / 'research_traces'
+ 
+-    def _bg_run_research(self, job: Dict[str, Any], backend) -> str:
+-        """One research worker over the tools named in the job. Every tool
+-        call the worker makes uses the worker's backend."""
++    # ---- research tasks ----------------------------------------------------
++
++    def _tasks_dir(self):
++        """One directory per research task, beside memory/: its brief, its
++        status and its final report."""
++        return self._memory_dir().parent / 'tasks'
++
++    def _task_load(self, label: str) -> Optional[Dict[str, Any]]:
++        path = self._tasks_dir() / label / 'status.json'
++        if not path.is_file():
++            return None
++        try:
++            return json.loads(path.read_text(encoding='utf-8'))
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] task {label}: status unreadable: {e}")
++            return None
++
++    def _task_save(self, st: Dict[str, Any]) -> None:
++        if st.get('inline'):
++            return          # a `research` call inside a turn keeps no record
++        d = self._tasks_dir() / st['label']
++        try:
++            d.mkdir(parents=True, exist_ok=True)
++            # Written whole and then moved into place: her turn thread reads
++            # this file while the task's thread writes it.
++            tmp = d / 'status.json.tmp'
++            tmp.write_text(json.dumps(st, indent=1), encoding='utf-8')
++            tmp.replace(d / 'status.json')
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] task {st['label']}: status not saved: {e}")
++
++    def _make_workspace(self, worker_name: str):
++        from chat.subagents.workspace import Workspace
++        return Workspace((getattr(self, 'config', None) or {}).get('world_config') or {},
++                         worker_name)
++
++    def _report_interrupted_tasks(self) -> None:
++        """At startup. A task whose status says it was running was cut off by
++        the restart: mark it and put a result in the holding list, so her
++        next turn is told and she resumes or stops it. A task that was
++        waiting for her answer is reported again, with its question, and its
++        question timer is started again."""
++        try:
++            root = self._tasks_dir()
++            labels = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] task scan failed: {e}")
++            return
++        for label in labels:
++            st = self._task_load(label)
++            if not st or st.get('state') not in ('running', 'waiting'):
++                continue
++            if st['state'] == 'running':
++                st['state'] = 'interrupted'
++                self._task_save(st)
++                result = (f"ERROR: this task was cut off by a restart during leg "
++                          f"{st.get('legs_used', 0) + 1}. What its workspace held at "
++                          f"the end of the last finished leg is kept; the leg that "
++                          f"was cut off is lost. `task` with op `resume` continues "
++                          f"it; op `stop` ends it and reports what it had found.")
++            else:
++                self._start_question_timer(st)
++                result = (f"OK: QUESTION from the worker, repeated after a restart; "
++                          f"the task is waiting. Answer with `task`, op `answer`, "
++                          f"label {label!r}.\n\nQuestion: {st.get('question')}\n\n"
++                          f"What the worker has so far:\n{st.get('interim') or ''}")
++            now = datetime.now().isoformat(timespec='seconds')
++            self._bg_done.append({
++                'id': uuid.uuid4().hex[:8], 'label': label, 'tool': 'research',
++                'query': st.get('query', ''), 'started_at': st.get('started_at', now),
++                'finished_at': now, 'counterpart': st.get('counterpart') or 'User',
++                'result': result})
++
++    def _start_question_timer(self, st: Dict[str, Any]) -> None:
++        timer = threading.Timer(
++            QUESTION_SECONDS, self._task_unanswered,
++            args=(st['label'], st.get('started_at'), st.get('legs_used')))
++        timer.daemon = True
++        timer.start()
++
++    def _worker_tools(self, names: List[str], backend, worker_name: str) -> Dict[str, Any]:
++        """Tool name -> (catalog entry, handler) for one worker. Every call
++        uses the worker's backend and, for the vault, the worker's name."""
+         from chat.subagents.recall import recall as _recall
+-        from chat.subagents.research import ResearchSubagent
+ 
+         def args_of(action: Dict[str, Any]) -> Dict[str, Any]:
+             return {k: v for k, v in action.items() if k not in ('thought', 'tool')}
+@@ -320,9 +489,8 @@ class BackgroundMixin:
+             'inspect': lambda a: self._bg_run_tool(
+                 'inspect', str(a.get('query') or ''), backend),
+         }
+-        worker_name = self._research_worker_name(job['label'])
+         tools: Dict[str, Any] = {}
+-        for name in job['tools']:
++        for name in names:
+             if name in RESEARCH_BUILTINS:
+                 tools[name] = (RESEARCH_BUILTINS[name], builtin[name])
+             else:
+@@ -330,17 +498,337 @@ class BackgroundMixin:
+                     self._render_discovered_tool_entry(name, self._discovered_tools[name]),
+                     lambda a, _n=name: self._invoke_tool_outside_turn(
+                         _n, args_of(a), backend, character_name=worker_name))
+-        worker = ResearchSubagent(
+-            tools, backend, self._research_traces_dir(),
+-            reasoning_effort=self._reasoning_effort,
+-            name=worker_name if RESEARCH_VAULT_TOOL in tools else None)
+-        answer = worker.run(job['query'])
+-        if worker.trace_path:
+-            # Delivered with the result, so each quotation in the report can
+-            # be checked against what the worker's tools returned.
+-            job['trace'] = str(worker.trace_path)
+-        text = str(answer or '').strip()
+-        return ('OK: ' + text) if text else 'EMPTY: research worker produced no answer'
++        return tools
++
++    @staticmethod
++    def _leg_prompt(st: Dict[str, Any], ws) -> str:
++        """What a leg is given. The first leg gets the query. A later leg
++        gets the query, the worker's own notes, the index of its Notes and
++        what it wrote at the end of the leg before, and not the earlier log."""
++        if not st['legs_used']:
++            return st['query']
++        parts = [st['query'], "",
++                 f"## This task so far",
++                 f"This is leg {st['legs_used'] + 1} of at most {st['legs']}. The "
++                 f"logs of earlier legs are not shown; your workspace holds what "
++                 f"they gathered."]
++        own = ws.own_notes()
++        parts.append("### Your own notes")
++        parts += [f"[{name}]\n{text}" for name, text in own] or ["(none)"]
++        parts.append("### Your Notes (tool results), read them with `read`")
++        parts += ws.index() or ["(none)"]
++        if st.get('interim'):
++            parts += ["### What you wrote at the end of the last leg", st['interim']]
++        if st.get('question'):
++            parts += ["### Your question, and the answer",
++                      f"You asked: {st['question']}",
++                      f"Answer: {st.get('answer') or '(none)'}"]
++        return "\n".join(parts)
++
++    def _bg_run_research(self, job: Dict[str, Any], backend) -> str:
++        """Run one research task until it is done, is waiting for an answer
++        to the worker's question, or reaches a limit. Returns the observation
++        delivered to her."""
++        import time
++        from chat.subagents.research import ResearchSubagent
++
++        label = job['label']
++        worker_name = self._research_worker_name(label)
++        st = self._task_load(label) if job.get('resume') else None
++        if st is None:
++            st = {'label': label, 'query': job['query'], 'tools': job['tools'],
++                  'legs': job.get('legs') or 1, 'legs_used': 0, 'steps': 0,
++                  'elapsed_s': 0.0, 'state': 'running', 'question': None,
++                  'answer': None, 'interim': None, 'traces': [],
++                  'inline': bool(job.get('inline')),
++                  'counterpart': job.get('counterpart'),
++                  'started_at': job['started_at']}
++            if not st['inline']:
++                # A label used again: the earlier task's report is not this one's.
++                (self._tasks_dir() / label / 'report.md').unlink(missing_ok=True)
++        if job.get('answer') is not None:
++            st['answer'] = job['answer']
++        st['state'] = 'running'
++        self._task_save(st)
++        # Present from here on, so `task stop` knows a thread owns the task
++        # before the first worker exists.
++        self._task_workers[label] = None
++        ws = None
++
++        def leg_allowed(after: int) -> bool:
++            """Whether a leg may start once `after` legs have run, by the
++            counts as they now stand."""
++            return (after < st['legs'] and st['steps'] + 13 <= TASK_STEPS
++                    and TASK_SECONDS - st['elapsed_s'] > 120)
++        try:
++            ws = self._make_workspace(worker_name)
++            tools = self._worker_tools(st['tools'], backend, worker_name)
++            answer = str(st.get('interim') or '')
++            why = ''            # set when the task ends without a finished answer
++            while True:
++                if label in self._task_stop:
++                    break
++                if not leg_allowed(st['legs_used']):
++                    why = "The task reached its limit of legs, steps or time"
++                    break
++                another = leg_allowed(st['legs_used'] + 1) and not st['inline']
++                t0 = time.monotonic()
++                leg_seconds = (INLINE_SECONDS if st['inline'] else
++                               min(MAX_JOB_SECONDS, TASK_SECONDS - st['elapsed_s']))
++                worker = ResearchSubagent(
++                    tools, backend, self._research_traces_dir(),
++                    reasoning_effort=self._reasoning_effort,
++                    name=worker_name if RESEARCH_VAULT_TOOL in tools else None,
++                    workspace=ws, deadline=t0 + leg_seconds,
++                    legs_left=1 if another else 0,
++                    can_ask=another)
++                self._task_workers[label] = worker
++                said = str(worker.run(self._leg_prompt(st, ws)) or '').strip()
++                st['legs_used'] += 1
++                st['steps'] += worker.steps
++                st['elapsed_s'] += time.monotonic() - t0
++                st['question'] = st['answer'] = None
++                if worker.trace_path:
++                    st['traces'].append(str(worker.trace_path))
++                    # Delivered with the result, so the run can be audited.
++                    job['trace'] = str(worker.trace_path)
++                ws.save()
++                if worker.exit_reason not in ('respond', 'max_iters'):
++                    # The loop gave up (a failed model call, replies it could
++                    # not parse). `said` is its own error line, not a report.
++                    # What earlier legs reported is kept.
++                    why = f"The worker failed in leg {st['legs_used']} ({said})"
++                    break
++                if not said:
++                    why = f"The worker reported nothing in leg {st['legs_used']}"
++                    break
++                answer = said
++                if label in self._task_stop:
++                    break
++                # The leg ended without finishing the task: out of steps, or
++                # told to report because its time was up.
++                ran_out = worker.exit_reason == 'max_iters' or worker.hit_deadline
++                may_go_on = leg_allowed(st['legs_used']) and not st['inline']
++                if worker.question and may_go_on:
++                    st.update(state='waiting', question=worker.question, interim=answer)
++                    self._task_save(st)
++                    if label not in self._task_stop:
++                        self._start_question_timer(st)
++                        return (f"OK: QUESTION from the worker; the task is waiting. "
++                                f"Answer with `task`, op `answer`, label {label!r}. If "
++                                f"no answer comes within {QUESTION_SECONDS // 3600} "
++                                f"hours the worker goes on without one.\n\n"
++                                f"Question: {worker.question}\n\n"
++                                f"What the worker has so far:\n{answer}")
++                    break
++                if ran_out and may_go_on:
++                    st['interim'] = answer
++                    self._task_save(st)
++                    continue
++                if worker.question or (ran_out and another) or worker.hit_deadline:
++                    # It expected to go on, or was cut off by the clock.
++                    why = "The task reached its limit of legs, steps or time"
++                break
++            return self._task_finish(st, ws, answer, why)
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] research task {label} failed: {e}")
++            st['state'] = 'failed'
++            self._task_save(st)
++            if ws is not None:
++                ws.delete()
++            self._task_stop.discard(label)
++            self._task_abandoned.discard(label)
++            return f"ERROR: research task failed: {e}"
++        finally:
++            self._task_workers.pop(label, None)
++
++    def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '') -> str:
++        """End a task: check the report's quotations against the workspace,
++        record the report, delete the workspace. `why` says why it ended
++        without a finished answer, when it did."""
++        from chat.subagents.workspace import quote_check_block
++        label = st['label']
++        stopped = label in self._task_stop
++        abandoned = label in self._task_abandoned
++        self._task_stop.discard(label)
++        self._task_abandoned.discard(label)
++        if abandoned:
++            note = ("(The task ran past its hard time limit and was ended by the "
++                    "harness; the text above is what the worker had.)")
++        elif stopped:
++            note = ("(You stopped this task; the text above is what the worker "
++                    "had when it stopped.)")
++        elif why:
++            note = (f"({why}; the text above is the worker's last interim "
++                    f"report, not a finished answer.)")
++        else:
++            note = ''
++        if not answer:
++            note = (note.replace("; the text above is what the worker had when it "
++                                 "stopped", " before the worker had reported anything")
++                        .replace("; the text above is what the worker had", "")
++                        .replace("; the text above is the worker's last interim "
++                                 "report, not a finished answer", "; the worker had "
++                                 "reported nothing"))
++        try:
++            block = quote_check_block(answer, ws.source_text())
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] task {label}: quote check failed: {e}")
++            block = "QUOTE CHECK could not be run; the quotations above are unchecked."
++        report = "\n\n".join(p for p in (answer, note, block) if p)
++        st.update(state=('abandoned' if abandoned else 'stopped' if stopped
++                         else 'failed' if (why and not answer)
++                         else 'unfinished' if why else 'done'),
++                  interim=None, question=None)
++        self._task_save(st)
++        if not st.get('inline'):
++            try:
++                (self._tasks_dir() / label / 'report.md').write_text(report, encoding='utf-8')
++            except Exception as e:
++                logger.warning(f"[{self.character_name}] task {label}: report not written: {e}")
++        ws.delete()
++        if not report:
++            return 'EMPTY: research worker produced no answer'
++        # Nothing reported: her own stop is not a failure of the tool.
++        return ('OK: ' if answer else 'EMPTY: ' if stopped else 'ERROR: ') + report
++
++    def _task_continue(self, label: str, answer: Optional[str]) -> str:
++        """Start the next leg of a task that is waiting or was interrupted."""
++        st = self._task_load(label)
++        if not st or st.get('state') not in ('waiting', 'interrupted'):
++            return f"ERROR: no task labelled {label!r} is waiting or interrupted"
++        with self._bg_lock:
++            if label in self._bg_running or label in self._task_workers:
++                return f"ERROR: task {label!r} is already running"
++            if len(self._bg_running) >= MAX_RUNNING:
++                return (f"ERROR: {MAX_RUNNING} dispatches are running, so task "
++                        f"{label!r} was not continued and nothing you gave was "
++                        f"kept; do this again when one has finished")
++            job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': 'research',
++                   'tools': st['tools'], 'narrowed': False, 'legs': st['legs'],
++                   'query': st['query'], 'resume': True, 'answer': answer,
++                   'started_at': datetime.now().isoformat(timespec='seconds'),
++                   'counterpart': st.get('counterpart') or 'User'}
++            self._bg_running[label] = job
++        self._launch_job(job)
++        return (f"OK: task {label!r} is running again; its result will come as "
++                f"a background result")
++
++    def _task_unanswered(self, label: str, started_at: Any, legs_used: Any) -> None:
++        """The question timer. Does nothing unless the same task is still
++        waiting on the same question. If no dispatch slot is free it tries
++        again in five minutes."""
++        st = self._task_load(label)
++        if not (st and st.get('state') == 'waiting'
++                and st.get('started_at') == started_at
++                and st.get('legs_used') == legs_used):
++            return
++        with self._bg_lock:
++            full = len(self._bg_running) >= MAX_RUNNING
++        if full:
++            timer = threading.Timer(300, self._task_unanswered,
++                                    args=(label, started_at, legs_used))
++            timer.daemon = True
++            timer.start()
++            return
++        self._task_continue(
++            label, f"No answer came within {QUESTION_SECONDS // 3600} hours. "
++                   f"Go on by your own judgment.")
++
++    def _run_task(self, op: Any, label: Any, text: Any = None) -> str:
++        """The `task` action: list, status, answer, stop, resume."""
++        op, label = str(op or '').strip(), str(label or '').strip()
++        if op == 'list':
++            root = self._tasks_dir()
++            rows = []
++            for p in sorted(root.iterdir()) if root.is_dir() else []:
++                st = self._task_load(p.name) if p.is_dir() else None
++                if st:
++                    rows.append(f"{st['label']}: {st['state']}, {st['legs_used']} of "
++                                f"up to {st['legs']} legs, {st['steps']} steps, "
++                                f"{int(st['elapsed_s'])} s")
++            return ("OK: " + "\n".join(rows)) if rows else "EMPTY: no research tasks on record"
++        if op not in ('status', 'answer', 'stop', 'resume'):
++            return "ERROR: task `op` is one of list, status, answer, stop, resume"
++        with self._bg_lock:
++            running = self._bg_running.get(label)
++        if op == 'stop' and ((running and running.get('tool') == 'research')
++                             or label in self._task_workers):
++            # A thread owns the task, perhaps before it has written any
++            # status. It ends itself: at once if no leg has started,
++            # otherwise after the step it is on.
++            import time
++            self._task_stop.add(label)
++            worker = self._task_workers.get(label)
++            if worker is not None:
++                worker.deadline = time.monotonic()
++            if not running:
++                return (f"OK: task {label!r} overran its time limit and is already "
++                        f"ending; its report is written to "
++                        f"{self._tasks_dir() / label / 'report.md'}, not delivered")
++            return (f"OK: task {label!r} is told to stop; it ends after the step "
++                    f"it is on and its report will come as a background result")
++        st = self._task_load(label)
++        if not st:
++            return f"ERROR: no task labelled {label!r}"
++        if op == 'status':
++            lines = [f"{label}: {st['state']}; leg {st['legs_used']} of up to "
++                     f"{st['legs']}; {st['steps']} steps; {int(st['elapsed_s'])} s of "
++                     f"{TASK_SECONDS} s", f"query: {st['query']}"]
++            if st.get('question'):
++                lines.append(f"waiting for your answer to: {st['question']}")
++            if st.get('interim'):
++                lines.append(f"last interim report:\n{st['interim']}")
++            report = self._tasks_dir() / label / 'report.md'
++            if report.is_file() and st['state'] not in ('running', 'waiting', 'interrupted'):
++                lines.append(f"its report: {report}")
++            return "OK: " + "\n".join(lines)
++        if op == 'answer':
++            answer = str(text or '').strip()
++            if st['state'] != 'waiting':
++                return f"ERROR: task {label!r} is {st['state']}, not waiting for an answer"
++            if not answer:
++                return "ERROR: task answer needs `text`"
++            return self._task_continue(label, answer)
++        if op == 'resume':
++            if st['state'] != 'interrupted':
++                return f"ERROR: task {label!r} is {st['state']}; only an interrupted task is resumed"
++            return self._task_continue(label, None)
++        # stop, for a task no thread owns
++        if st['state'] in ('waiting', 'interrupted'):
++            self._task_stop.add(label)
++            ws = self._make_workspace(self._research_worker_name(label))
++            return self._task_finish(st, ws, str(st.get('interim') or '').strip())
++        return f"ERROR: task {label!r} is {st['state']}; there is nothing to stop"
++
++    def _run_research_inline(self, query: Any, tools: Any = None) -> str:
++        """The `research` action: one worker, one leg, run inside the turn,
++        which waits for it. Same worker and same tools as a research
++        dispatch; it cannot ask a question and stops at INLINE_SECONDS."""
++        query = str(query or '').strip()
++        if not query:
++            return "ERROR: research needs a `query`"
++        allowed = self._research_tool_names()
++        if tools is None:
++            names = allowed
++        elif (not isinstance(tools, list) or not tools
++              or not all(isinstance(t, str) for t in tools)):
++            return "ERROR: `tools` must be a list of tool names, or be left out"
++        else:
++            refused = [t for t in tools if t not in allowed]
++            if refused:
++                return (f"ERROR: a research worker cannot be given "
++                        f"{', '.join(refused)}; it can be given: {', '.join(allowed)}")
++            names = [t for t in allowed if t in tools]
++        job = {'id': uuid.uuid4().hex[:8], 'label': f"inline-{uuid.uuid4().hex[:8]}",
++               'tool': 'research', 'tools': names, 'legs': 1, 'inline': True,
++               'query': query,
++               'started_at': datetime.now().isoformat(timespec='seconds')}
++        try:
++            return self._bg_run_research(job, self._make_backend())
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] inline research raised: {e}")
++            return f"ERROR: research raised: {e}"
+ 
+     def _bg_worker(self, job: Dict[str, Any]) -> None:
+         try:
+@@ -588,7 +1076,7 @@ class BackgroundMixin:
+         tools = item.get('tools')
+         if tools is not None:
+             text += ("\n\nBruce limited this turn's tools to: "
+-                     + ", ".join(tuple(t for t in tools if t not in ('yield', 'dispatch'))
++                     + ", ".join(tuple(t for t in tools if t not in NEVER_IN_A_LIMITED_TURN)
+                                  + ('respond',))
+                      + ". No other tool is available in this turn.")
+         self._turn_allowed_tools = None if tools is None else frozenset(tools)
+diff --git a/src/chat/concerns.py b/src/chat/concerns.py
+index df769a03..ff7f0654 100644
+--- a/src/chat/concerns.py
++++ b/src/chat/concerns.py
+@@ -1898,8 +1898,13 @@ class ConcernsMixin:
+             emb = getattr(rm, 'embedder', None)
+         if emb is None:
+             return None
+-        return lambda texts: emb.encode(list(texts), convert_to_tensor=False,
+-                                        show_progress_bar=False)
++        def encode(texts):
++            # One model for every loop and worker in the process; the
++            # store's own calls hold this lock too.
++            with type(rm)._embedder_lock:
++                return emb.encode(list(texts), convert_to_tensor=False,
++                                  show_progress_bar=False)
++        return encode
+ 
+     def _log_expectation_checks(self, checks: List[Dict[str, Any]],
+                                 shown: Dict[str, Tuple[str, str, Dict[str, Any], str, float]],
+diff --git a/src/chat/disposition.py b/src/chat/disposition.py
+index fa6287e0..fd88fe31 100644
+--- a/src/chat/disposition.py
++++ b/src/chat/disposition.py
+@@ -40,6 +40,12 @@ from typing import Any, Dict, List, Optional, Tuple
+ 
+ logger = logging.getLogger('chat_loop')
+ 
++
++def _embedder_lock():
++    """The process-wide lock around the shared embedding model."""
++    from infospace_resource_manager import InfospaceResourceManager
++    return InfospaceResourceManager._embedder_lock
++
+ _SCHEMA_VERSION = 1
+ _STATE_FILE = 'disposition_state.jsonl'
+ 
+@@ -198,8 +204,9 @@ class DispositionMixin:
+                     f"[{self.character_name}] disposition topic_fit: embedder unavailable")
+                 return None
+             import numpy as np
+-            emb = embedder.encode(text, normalize_embeddings=True,
+-                                  convert_to_numpy=True, show_progress_bar=False)
++            with _embedder_lock():
++                emb = embedder.encode(text, normalize_embeddings=True,
++                                      convert_to_numpy=True, show_progress_bar=False)
+             best_name, best_cos = None, None
+             for t in threads:
+                 c = t.get('centroid_embedding') or []
+@@ -379,8 +386,9 @@ def derive_precedent_density(prior_states: List[Dict[str, Any]],
+         if not window:
+             return {'n_precedents': 0, 'n_judged': 0}
+         texts = [((r.get('concern') or {}).get('text') or '') for r in window]
+-        embs = embedder.encode(texts + [text], normalize_embeddings=True,
+-                               convert_to_numpy=True, show_progress_bar=False)
++        with _embedder_lock():
++            embs = embedder.encode(texts + [text], normalize_embeddings=True,
++                                   convert_to_numpy=True, show_progress_bar=False)
+         sims = np.dot(embs[:-1], embs[-1])
+         near = [r for r, s in zip(window, sims) if float(s) >= _PRECEDENT_SIM]
+         judged = judged_concern_ids or set()
+diff --git a/src/chat/react.py b/src/chat/react.py
+index 3ff028ed..6b7cc94b 100644
+--- a/src/chat/react.py
++++ b/src/chat/react.py
+@@ -30,6 +30,7 @@ if _SRC_DIR not in sys.path:
+ # reach; only the 16 tracked scenario YAMLs are visible.
+ _REPO_ROOT = os.path.dirname(_SRC_DIR)
+ 
++from chat.background import NEVER_IN_A_LIMITED_TURN  # noqa: E402
+ from utils.json_utils import (repair_json_string,  # noqa: E402
+                               unparseable_action_note)
+ 
+@@ -94,7 +95,7 @@ REACT_ACTION_SCHEMA: Dict[str, Any] = {
+ 
+ # Tools the model can emit. Validated structurally in _parse_react_action;
+ # the dispatcher in _run_react_loop knows how to run each.
+-_REACT_TOOLS = ('process_text', 'recall', 'inspect', 'inspect_external', 'security', 'justify', 'agent-say', 'mint', 'concern-state', 'retire', 'dispatch', 'actions', 'display', 'respond', 'yield')
++_REACT_TOOLS = ('process_text', 'recall', 'inspect', 'inspect_external', 'security', 'justify', 'agent-say', 'mint', 'concern-state', 'retire', 'dispatch', 'research', 'task', 'actions', 'display', 'respond', 'yield')
+ 
+ # Per-iteration auto-binding: $step1, $step2, ... names the result of each
+ # action so subsequent actions can reference it. Scoped to the current turn
+@@ -442,14 +443,14 @@ class ReactMixin:
+ 
+     def _turn_refuses_tool(self, tool: Any) -> bool:
+         """True when this turn is limited and may not use `tool`. `respond`
+-        is always allowed. `yield` and `dispatch` are always refused, listed
+-        or not: each hands work to something that runs after the turn, where
+-        the limit no longer holds. A name is matched in either spelling, `-`
++        is always allowed. `yield`, `dispatch`, `research` and `task` are
++        always refused, listed or not: each hands work, or what the turn
++        read, to something the limit does not cover. A name is matched in either spelling, `-`
+         or `_`. An emission with no tool name is not refused here; it gets
+         the unknown-tool error."""
+         if not self._turn_is_limited() or tool == 'respond' or not isinstance(tool, str):
+             return False
+-        if tool in ('yield', 'dispatch'):
++        if tool in NEVER_IN_A_LIMITED_TURN:
+             return True
+         return not ({tool, tool.replace('_', '-'), tool.replace('-', '_')}
+                     & self._turn_allowed_tools)
+@@ -786,7 +787,7 @@ class ReactMixin:
+                 # (chat/background.py). Checked before every branch below,
+                 # so the limit holds for built-in and discovered tools alike.
+                 avail = ", ".join(sorted(self._turn_allowed_tools
+-                                         - {'yield', 'dispatch'}) + ['respond'])
++                                         - set(NEVER_IN_A_LIMITED_TURN)) + ['respond'])
+                 obs = (f"ERROR: {tool!r} is not available in this turn. Bruce's "
+                        f"schedule item limits this turn to: {avail}")
+             elif tool == 'process_text':
+@@ -856,8 +857,17 @@ class ReactMixin:
+             elif tool == 'dispatch':
+                 obs = self._run_dispatch(
+                     action.get('label'), action.get('run'),
++                    self._resolve_react_value(action.get('query', ''), log),
++                    action.get('tools'), action.get('legs'))
++            elif tool == 'research':
++                self._emit_status("using research…")
++                obs = self._run_research_inline(
+                     self._resolve_react_value(action.get('query', ''), log),
+                     action.get('tools'))
++            elif tool == 'task':
++                obs = self._run_task(
++                    action.get('op'), action.get('label'),
++                    self._resolve_react_value(action.get('text', ''), log))
+             elif tool == 'actions':
+                 obs = self._run_actions(
+                     action.get('op'),
+@@ -922,7 +932,8 @@ class ReactMixin:
+                 # Tool list shown to the model on bad emission. Built-ins
+                 # are stable; the discovered set comes from the registry.
+                 builtin = ["process_text", "recall", "inspect", "security",
+-                           "justify", "concern-state", "retire", "dispatch", "actions", "display", "respond"]
++                           "justify", "concern-state", "retire", "dispatch", "research", "task",
++                           "actions", "display", "respond"]
+                 if self._get_external_repo() is not None:
+                     builtin.insert(builtin.index("inspect") + 1, "inspect_external")
+                 if getattr(self, '_peers', None):
+diff --git a/src/chat/subagents/research.py b/src/chat/subagents/research.py
+index 193f7ed0..56ba8f6e 100644
+--- a/src/chat/subagents/research.py
++++ b/src/chat/subagents/research.py
+@@ -22,15 +22,22 @@ a search tool and then read the page, and its report format separates what
+ it read from what it was only told.
+ """
+ 
++import re
+ from pathlib import Path
+ from typing import Any, Callable, Dict, Optional, Tuple
+ 
+ from chat.subagents.subagent import Subagent
+ 
+-#: Characters of one observation kept in the worker's log. A fetched page
+-#: can run to tens of thousands of characters and the log is resent on
+-#: every step.
++#: Characters of one observation kept in the worker's log when there is no
++#: workspace to hold the rest.
+ MAX_OBSERVATION_CHARS = 12000
++#: With a workspace, a result up to this size is shown whole in the log; a
++#: longer one is shown up to SHOWN_CHARS and the worker reads the rest from
++#: its Note.
++INLINE_CHARS = 6000
++SHOWN_CHARS = 3000
++#: Most that one `read` returns.
++READ_CHARS = 8000
+ 
+ 
+ class ResearchSubagent(Subagent):
+@@ -43,14 +50,37 @@ class ResearchSubagent(Subagent):
+     def __init__(self, tools: Dict[str, Tuple[str, Callable[[Dict[str, Any]], str]]],
+                  llm_backend, trace_dir: Path, *,
+                  reasoning_effort: Optional[str] = None,
+-                 name: Optional[str] = None):
++                 name: Optional[str] = None,
++                 workspace=None,
++                 deadline: Optional[float] = None,
++                 legs_left: int = 0,
++                 can_ask: bool = True):
+         """`tools` maps a tool name to (catalog entry, handler). The handler
+         takes the emitted action and returns an OK:/EMPTY:/ERROR: observation.
+         `name` is the worker's name in the vault, given only when the vault
+-        tool is among its tools."""
+-        super().__init__(llm_backend, trace_dir, reasoning_effort=reasoning_effort)
++        tool is among its tools. `workspace` is the worker's private Notes
++        store (chat/subagents/workspace.py). `legs_left` is how many further
++        legs the task may run after this one."""
++        super().__init__(llm_backend, trace_dir, reasoning_effort=reasoning_effort,
++                         deadline=deadline)
+         self._tools = tools
+         self._name = name
++        self._ws = workspace
++        self._legs_left = legs_left
++        self._can_ask = can_ask
++        #: Set by the `ask` primitive: a question for the dispatching agent.
++        self.question: Optional[str] = None
++        #: True once the worker was refused a tool because its time was up.
++        self.hit_deadline = False
++
++    def budget_exhausted_observation(self) -> str:
++        self.hit_deadline = True
++        if self._legs_left:
++            return ("ERROR: this leg has used its time and no further tool will "
++                    "run in it. Another leg will follow from your notes. Respond "
++                    "NOW with what is established, what is still to do and which "
++                    "Notes matter.")
++        return super().budget_exhausted_observation()
+ 
+     def precheck(self, query: str) -> Optional[str]:
+         if not self._tools:
+@@ -58,23 +88,127 @@ class ResearchSubagent(Subagent):
+         return None
+ 
+     def last_word_note(self) -> str:
++        if self._legs_left:
++            return ("NOTE: you are out of steps for this leg and no further "
++                    "tool will run in it. Another leg will follow and will be "
++                    "given your named notes, the index of your Notes and what "
++                    "you write now, but not this log. Emit a respond action "
++                    "now saying what is established, what is still to do and "
++                    "which Notes matter.")
+         return ("NOTE: you are out of steps and no further tool will run. "
+                 "Emit a respond action now, in the answer form: the findings "
+                 "you verified, what you could not verify, and what you did "
+                 "not reach.")
+ 
++    # -- primitives ----------------------------------------------------------
++
++    def _resolve(self, action: Dict[str, Any]) -> Dict[str, Any]:
++        """The action with any argument that is exactly a Note id replaced by
++        that Note's text."""
++        from chat.subagents.workspace import NOTE_ID
++        out = dict(action)
++        for k, v in action.items():
++            if k in ('thought', 'tool') or not isinstance(v, str):
++                continue
++            if NOTE_ID.fullmatch(v.strip()):
++                text = self._ws.text(v.strip())
++                if text is not None:
++                    # The Note holds the observation as it was returned; the
++                    # tool is given the content without the status prefix.
++                    out[k] = re.sub(r'^(?:OK|EMPTY): ', '', text, count=1)
++        return out
++
++    def _kept(self, tool: str, action: Dict[str, Any], obs: str) -> str:
++        """Store one tool result as a Note and return what the log shows."""
++        asked = next((str(action[k]) for k in ('query', 'url', 'path', 'expression')
++                      if isinstance(action.get(k), str)), '')
++        try:
++            nid = self._ws.store(obs, tool, asked)
++        except Exception as e:                                   # noqa: BLE001
++            return obs[:MAX_OBSERVATION_CHARS] + f"\n[not stored as a Note: {e}]"
++        if len(obs) <= INLINE_CHARS:
++            return f"{obs}\n[{nid}]"
++        return (obs[:SHOWN_CHARS].rstrip()
++                + f"\n[{nid}: {len(obs):,} chars in all; the first "
++                  f"{SHOWN_CHARS:,} are shown. Read more with "
++                  f'{{"tool": "read", "note": "{nid}", "start": {SHOWN_CHARS}}}]')
++
++    def _read(self, action: Dict[str, Any]) -> str:
++        text = self._ws.text(str(action.get('note') or '').strip())
++        if text is None:
++            return (f"ERROR: no Note {action.get('note')!r} in your workspace; give a "
++                    f"Note id, or the name of a note you wrote")
++        try:
++            start = max(0, int(action.get('start') or 0))
++        except (TypeError, ValueError):
++            return "ERROR: `start` must be a whole number of characters"
++        part = text[start:start + READ_CHARS]
++        if not part:
++            return f"EMPTY: that Note has {len(text):,} chars; nothing at {start:,}"
++        more = len(text) - (start + len(part))
++        return (f"OK: [{action.get('note')} chars {start:,} to {start + len(part):,} "
++                f"of {len(text):,}]\n{part}"
++                + (f"\n[{more:,} more; continue with start {start + len(part)}]"
++                   if more > 0 else ''))
++
++    def _search(self, action: Dict[str, Any]) -> str:
++        query = str(action.get('query') or '').strip()
++        if not query:
++            return "ERROR: search needs a `query`"
++        try:
++            hits = self._ws.search(query)
++        except Exception as e:                                   # noqa: BLE001
++            return f"ERROR: search failed: {e}"
++        if not hits:
++            return "EMPTY: nothing in your workspace matches"
++        return "OK: " + "\n\n".join(
++            f"[{nid}, similarity {score:.2f}]\n{passage}" for nid, score, passage in hits)
++
++    def _write(self, action: Dict[str, Any]) -> str:
++        name = str(action.get('name') or '').strip()
++        content = str(action.get('content') or '').strip()
++        if not name or not content:
++            return "ERROR: write needs a `name` and `content`"
++        try:
++            self._ws.write(name, content)
++        except Exception as e:                                   # noqa: BLE001
++            return f"ERROR: note not written: {e}"
++        return f"OK: your note {name!r} now holds {len(content):,} chars"
++
++    def _ask(self, action: Dict[str, Any]) -> str:
++        question = str(action.get('question') or '').strip()
++        if not question:
++            return "ERROR: ask needs a `question`"
++        self.question = question
++        return ("OK: your question is recorded and will be put to the agent "
++                "that dispatched you when this leg ends. End the leg now: emit "
++                "respond with what is established so far and what you will do "
++                "if no answer comes.")
++
+     def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
+-        def capped(handler):
++        if self._ws is None:
++            def capped(handler):
++                def run(action: Dict[str, Any]) -> str:
++                    obs = handler(action)
++                    if len(obs) > MAX_OBSERVATION_CHARS:
++                        obs = (obs[:MAX_OBSERVATION_CHARS].rstrip()
++                               + f"\n[cut at {MAX_OBSERVATION_CHARS} characters of "
++                                 f"{len(obs)}; ask for a narrower part if the tool "
++                                 f"allows it]")
++                    return obs
++                return run
++            return {name: capped(handler) for name, (_, handler) in self._tools.items()}
++
++        def kept(name, handler):
+             def run(action: Dict[str, Any]) -> str:
+-                obs = handler(action)
+-                if len(obs) > MAX_OBSERVATION_CHARS:
+-                    obs = (obs[:MAX_OBSERVATION_CHARS].rstrip()
+-                           + f"\n[cut at {MAX_OBSERVATION_CHARS} characters of "
+-                             f"{len(obs)}; ask for a narrower part if the tool "
+-                             f"allows it]")
+-                return obs
++                return self._kept(name, action, handler(self._resolve(action)))
+             return run
+-        return {name: capped(handler) for name, (_, handler) in self._tools.items()}
++        prims = {name: kept(name, handler) for name, (_, handler) in self._tools.items()}
++        prims.update({'read': self._read, 'search': self._search,
++                      'write': self._write})
++        if self._can_ask:
++            prims['ask'] = self._ask
++        return prims
+ 
+     def system_prompt(self) -> str:
+         catalog = "\n".join(f"- {entry}" for entry, _ in self._tools.values())
+@@ -83,12 +217,53 @@ class ResearchSubagent(Subagent):
+ ## Your name and the vault
+ 
+ Your name is {self._name}. You can read and search the whole vault. A note you write is stored under `CW/{self._name}/`, and the result of the write gives its full path. Other workers have their own names and areas, so a note under another worker's name was written by that worker. Write a note only for material the dispatching agent should keep in full. After GAPS in your answer, add a heading NOTES WRITTEN with the path of every note you wrote, or "none"."""
+-        return self._prompt(catalog) + vault
++        return self._prompt(catalog) + vault + self._workspace_prompt()
++
++    def _workspace_prompt(self) -> str:
++        if self._ws is None:
++            return ""
++        text = """
++
++## Your workspace
++
++Every tool result is kept whole as a Note in a workspace that only you can see. The result shown to you ends with its Note id in square brackets. A long result is shown only in part; the rest is in its Note.
++
++- `{"thought": "<one terse sentence>", "tool": "read", "note": "<Note id, or the name of a note you wrote>", "start": <character position, optional>}` — read a Note, up to 8,000 characters from `start`.
++- `{"thought": "<one terse sentence>", "tool": "search", "query": <string>}` — find passages by meaning across all your Notes and your own notes.
++- `{"thought": "<one terse sentence>", "tool": "write", "name": <short name>, "content": <string>}` — keep a note of your own: a plan, or findings so far. Writing a name again replaces that note.
++- `{"thought": "<one terse sentence>", "tool": "ask", "question": <string>}` — put a question to the agent that dispatched you, when you cannot go on without its answer. The leg ends and you are started again with the answer.
++
++Where a tool takes text as an argument, you may give a Note id in place of the text and the tool receives that Note's text.
++
++A quotation in your answer must come from a Note. After you answer, a program compares each QUOTE line with your Notes and reports any that is not found in them.
++
++The workspace is deleted when your task ends. What is to be kept goes in your answer."""
++        if not self._can_ask:
++            # A worker run inside a turn has nobody waiting to answer.
++            text = "\n".join(ln for ln in text.split("\n")
++                             if '"tool": "ask"' not in ln)
++        return text
+ 
+     def _prompt(self, catalog: str) -> str:
+-        return f"""You are a research worker. Another agent has given you one question and will combine your answer with the answers of other workers. You have no memory of earlier conversations and nobody to ask. Work from the query alone.
++        if self._legs_left:
++            steps = (f"You have {self.max_iters} steps in this leg. Each step is one "
++                     f"action. If the question needs more than that, do not cut the "
++                     f"work short: when the steps run out you are asked for an interim "
++                     f"report and another leg starts from your own notes. `respond` "
++                     f"ends the whole task, so use it when the answer is complete or "
++                     f"you can get no further. The exceptions are a `respond` you "
++                     f"are told to give because steps or time ran out, and one "
++                     f"that follows `ask`: those end only the leg.")
++        else:
++            steps = (f"You have {self.max_iters} steps. Each step is one action. Keep "
++                     f"the last step for `respond`.")
++        alone = ("You have no memory of earlier conversations. Work from the query "
++                 "alone" + ("; if you cannot go on without a decision from the agent "
++                            "that dispatched you, use `ask`." if self._can_ask and self._ws is not None
++                            else ", and there is nobody to ask."))
++        return f"""You are a research worker. Another agent has given you one question and will combine your answer with the answers of other workers. {alone}
+ 
+-You have {self.max_iters} steps. Each step is one action. Keep the last step for `respond`.
++{steps}
+ 
+ ## Method
+ 
+diff --git a/src/chat/subagents/subagent.py b/src/chat/subagents/subagent.py
+index 82783484..8c3efc92 100644
+--- a/src/chat/subagents/subagent.py
++++ b/src/chat/subagents/subagent.py
+@@ -145,6 +145,11 @@ class Subagent:
+                 f"{self.label}: reasoning_effort {reasoning_effort!r} -> "
+                 f"{self.reasoning_effort!r} (subagent ceiling)")
+         self.deadline = deadline
++        # Set by run(); present from the start so a caller can read them
++        # after a run that ended at precheck.
++        self.trace_path = None
++        self.exit_reason: Optional[str] = None
++        self.steps = 0
+ 
+     # -- subclass surface ------------------------------------------------
+ 
+@@ -512,6 +517,10 @@ class Subagent:
+         #: Where this call's trace was written; None if the write failed.
+         self.trace_path = write_subagent_trace(
+             self.trace_dir, self.label, query, iters, answer, exit_reason)
++        #: How the loop ended ('respond', 'max_iters', ...) and how many
++        #: model emissions it made, for a caller that runs several legs.
++        self.exit_reason = exit_reason
++        self.steps = len(iters)
+         return answer
+ 
+     _SALVAGE_PER_OBS = 600
+diff --git a/src/chat/subagents/workspace.py b/src/chat/subagents/workspace.py
+new file mode 100644
+index 00000000..038f58f6
+--- /dev/null
++++ b/src/chat/subagents/workspace.py
+@@ -0,0 +1,291 @@
++"""A research worker's private workspace: its own Notes store, made when its
++task starts and deleted when the task ends (Bruce's design, agreed with Jill,
++2026-11-27).
++
++The store is an ordinary `InfospaceResourceManager` scoped by the worker's
++name, so it lives in `scenarios/<world>/resources/<worker name>/`, apart from
++the character's own store, with its own indexes. Nothing in it is ever
++deleted note by note; the whole directory is removed at the end.
++
++What the worker gets from it:
++- every tool result is kept whole as a Note, so nothing is lost when the
++  working log shows only the start of a long result;
++- a tool argument may name a Note and receives its text;
++- `search` over everything gathered, by meaning;
++- its own named notes (a plan, findings), which are what a later leg of the
++  same task starts from in place of the whole log.
++
++The harness uses it for one more thing: `check_quotes` compares each
++quotation in the worker's report with the text its tools returned, before
++the store is deleted.
++"""
++
++import logging
++import re
++import shutil
++from typing import Any, Dict, List, Optional, Tuple
++
++logger = logging.getLogger(__name__)
++
++#: A Note id as the store writes it. A tool argument that is exactly one of
++#: these is replaced by that Note's text.
++NOTE_ID = re.compile(r'Note_\d+')
++_COLLECTION = 'workspace'
++_TOOL_RESULT = 'tool_result'
++_OWN_NOTE = 'own_note'
++
++
++class Workspace:
++    def __init__(self, world_config: Dict[str, Any], name: str):
++        """`name` is the worker's name; it is also the directory name, so it
++        must be the `<character>-worker-<label>` form the dispatcher builds."""
++        from infospace_resource_manager import InfospaceResourceManager
++        world = (world_config or {}).get('world_name') or 'chat'
++        self.name = name
++        self._mgr = InfospaceResourceManager(
++            world_name=world, world_config={'world_name': world}, agent_name=name)
++        # Notes are searched through the collection's own index, built on the
++        # first `search`. The store's per-note index is not needed here.
++        self._mgr.indexing_deferred = True
++        self.dir = self._mgr.base_dir
++        if self._mgr.resources_file.is_file():
++            self._mgr.load_from_file()
++        cid = self._mgr.named_collections.get(_COLLECTION)
++        if not cid:
++            ok, cid, err, _ = self._mgr.create_collection(
++                name, [], 'list', 'research-worker', '', _COLLECTION,
++                {'kind': 'workspace'})
++            if not ok or not cid:
++                raise RuntimeError(f"workspace for {name}: {err}")
++            self._mgr.mark_persistent(cid, name)
++        self._cid = cid
++
++    # -- notes -------------------------------------------------------------
++
++    def _add(self, text: str, kind: str, source: str, value: str,
++             note_name: str) -> str:
++        ok, nid, err, _ = self._mgr.create_note(
++            self.name, text, 'text', source, value, note_name, {'kind': kind})
++        if not ok or not nid:
++            raise RuntimeError(f"workspace note not created: {err}")
++        self._mgr.mark_persistent(nid, self.name)
++        self._mgr.add_to_collection(self._cid, nid, self.name)
++        return nid
++
++    def store(self, text: str, tool: str, asked: str = '') -> str:
++        """Keep one tool result whole. Returns its Note id."""
++        return self._add(text, _TOOL_RESULT, tool, asked[:200], '')
++
++    def write(self, name: str, content: str) -> str:
++        """Create or replace one of the worker's own named notes."""
++        return self._add(content, _OWN_NOTE, 'research-worker', '', name)
++
++    def _notes(self, kind: Optional[str] = None) -> List[Tuple[str, Dict[str, Any]]]:
++        out = []
++        for rid, res in self._mgr.resource_registry.items():
++            if not NOTE_ID.fullmatch(rid):
++                continue
++            props = res.get('properties') or {}
++            if kind is None or props.get('kind') == kind:
++                out.append((rid, props))
++        return sorted(out, key=lambda x: int(x[0].split('_')[1]))
++
++    def text(self, note_id: str) -> Optional[str]:
++        """The text of a tool-result Note by id, or of one of the worker's
++        own notes by id or by the name it was written under."""
++        note_id = self._mgr.named_notes.get(note_id or '', note_id or '')
++        res = self._mgr.resource_registry.get(note_id) if NOTE_ID.fullmatch(note_id) else None
++        if not res:
++            return None
++        props = res.get('properties') or {}
++        if props.get('kind') not in (_TOOL_RESULT, _OWN_NOTE):
++            return None
++        return str(props.get('content') or '')
++
++    def own_notes(self) -> List[Tuple[str, str]]:
++        """The worker's own notes as (name, text), oldest first."""
++        return [(str(p.get('note_name') or rid), str(p.get('content') or ''))
++                for rid, p in self._notes(_OWN_NOTE)]
++
++    def index(self) -> List[str]:
++        """One line per tool-result Note: id, tool, size and its first words."""
++        lines = []
++        for rid, p in self._notes(_TOOL_RESULT):
++            text = str(p.get('content') or '')
++            head = ' '.join(text[:90].split())
++            asked = str(p.get('source_value') or '')
++            lines.append(f"{rid}  {p.get('source_skill')}"
++                         + (f" ({asked[:60]})" if asked else '')
++                         + f"  {len(text):,} chars: {head}")
++        return lines
++
++    def source_text(self) -> str:
++        """What the worker's tools returned, for the quote check. A result
++        that was an error or empty is left out: such a line often repeats the
++        worker's own query, which is not a source."""
++        texts = (str(p.get('content') or '') for _, p in self._notes(_TOOL_RESULT))
++        return "\n".join(t for t in texts if not t.startswith(('ERROR:', 'EMPTY:')))
++
++    def search(self, query: str, limit: int = 5) -> List[Tuple[str, float, str]]:
++        """Passages nearest in meaning to `query`: (Note id, score, passage)."""
++        if self._cid not in self._mgr.vector_stores:
++            self._mgr.index_collection(self.name, self._cid, index_type='semantic')
++        ok, results, err = self._mgr.search_collection(
++            self.name, self._cid, query, limit=limit)
++        if not ok:
++            raise RuntimeError(err or 'search failed')
++        return [(str((r.get('metadata') or {}).get('source_note_id') or '?'),
++                 float(r.get('score') or 0.0), str(r.get('document') or ''))
++                for r in results or []]
++
++    # -- lifetime ----------------------------------------------------------
++
++    def save(self) -> None:
++        """Write the store to disk, so a restart can resume the task."""
++        self._mgr.save_to_file()
++
++    def delete(self) -> None:
++        """Remove the whole store. Refuses any directory that is not a
++        worker's own store."""
++        d = self.dir
++        if d.name != self.name or '-worker-' not in d.name or d.parent.name != 'resources':
++            logger.error(f"workspace delete refused for {d}")
++            return
++        shutil.rmtree(d, ignore_errors=True)
++
++
++# -- quote check -------------------------------------------------------------
++
++# The QUOTE label as a worker may write it: any case, a list mark or a
++# number before it; a number, a short bracketed note or emphasis marks after
++# it. The repeat counts are bounded so a long run of marks cannot make the
++# match slow.
++_LABEL = (r'[^\w\n]{0,12}(?:\d{1,3}[.)][ \t]{0,4})?\*{0,3}[ \t]{0,4}(?i:quote)'
++          r'(?:[ \t]{0,4}(?:\d{1,3}|\([^)\n]{0,24}\)|\[[^\]\n]{0,24}\]))?'
++          r'[ \t]{0,4}\*{0,3}[ \t]{0,4}:[ \t]{0,4}\*{0,3}[ \t]{0,4}')
++# An entry runs from its label to the next field of the answer form: a
++# SOURCE or QUOTE label, a numbered CLAIM, or a section heading. It does not
++# stop at a blank line, at a numbered line or at a line that merely begins
++# "Claim:", because a quotation may contain any of them.
++_QUOTE_ENTRY = re.compile(
++    r'^' + _LABEL + r'(.+?)'
++    r'(?=\n[^\w\n]{0,12}(?:\d{1,3}[.)][ \t]{0,4})?\*{0,3}[ \t]{0,4}(?i:source|quote)\b[^\n:]{0,28}:'
++    r'|\n[^\w\n]{0,12}\d{1,3}[.)][ \t]{0,4}\*{0,3}[ \t]{0,4}(?i:claim)\b[^\n:]{0,8}:'
++    r'|\n[ \t#*]{0,8}(?:FINDINGS|UNVERIFIED|GAPS|NOTES WRITTEN|QUOTE CHECK)\b|\Z)',
++    re.MULTILINE | re.DOTALL)
++# Anything that looks like a quotation label, for counting what was not read.
++_ANY_LABEL = re.compile(r'(?i)\bquot(?:e|es|ation|ations)\b[^\n:\u2014-]{0,28}[:\u2014-]')
++_OPEN, _CLOSE = '"\u201c\u201e\u00ab', '"\u201d\u201c\u00bb'
++_JOIN = re.compile(r'"\s*(?:…|\.\.\.)\s*"|\[(?:…|\.\.\.)\]|…|\.\.\.')
++
++
++def _plain(text: str) -> str:
++    """Text with the differences that do not change wording removed:
++    typographic quotes and dashes, markdown emphasis marks at the edge of a
++    word, and runs of whitespace. Three of twelve verbatim quotations failed
++    an exact match on 2026-11-27 for those reasons alone."""
++    text = (text.replace('\u2018', "'").replace('\u2019', "'")
++                .replace('\u201c', '"').replace('\u201d', '"')
++                .replace('\u201e', '"').replace('\u00ab', '"').replace('\u00bb', '"')
++                .replace('\u2013', '-').replace('\u2014', '-'))
++    text = re.sub(r'(?<!\w)[*_`]+|[*_`]+(?!\w)', '', text)
++    return re.sub(r'\s+', ' ', text).strip().lower()
++
++
++def _quoted(value: str) -> str:
++    """The quotation in a QUOTE entry. When the entry opens with a quotation
++    mark, the text from that mark to the last closing mark, so a page
++    reference after it is left out. Otherwise the whole entry: words the
++    worker put before or around a quoted phrase are part of what it claims
++    the source says."""
++    value = value.strip()
++    if value and value[0] in _OPEN:
++        ends = [i for i, c in enumerate(value) if c in _CLOSE and i > 0]
++        if ends:
++            return value[1:ends[-1]]
++    return value
++
++
++def _cut(source: str, start: int, end: int) -> bool:
++    """Whether source[start:end] is cut out of a longer word or number:
++    "gain was 80." out of "gain was 80.8", ".8 percent" out of "80.8
++    percent", "significant" out of "non-significant". Text in a script
++    written without spaces is never treated as cut."""
++    def word(c: str) -> bool:
++        return c.isascii() and c.isalnum()
++    before, after = source[max(0, start - 2):start], source[end:end + 2]
++    first, last = source[start], source[end - 1]
++    if before:
++        b1 = before[-1]
++        if word(first) and (word(b1) or (b1 in '.,-' and len(before) > 1
++                                         and word(before[-2])
++                                         and (b1 == '-' or first.isdigit()))):
++            return True
++        if first in '.,' and b1.isdigit() and end - start > 1 and source[start + 1].isdigit():
++            return True
++    if after:
++        a1 = after[0]
++        if word(last) and (word(a1) or (a1 in '.,-' and len(after) > 1
++                                        and word(after[1])
++                                        and (a1 == '-' or last.isdigit()))):
++            return True
++        if last in '.,' and a1.isdigit() and end - start > 1 and source[end - 2].isdigit():
++            return True
++    return False
++
++
++def _has(source: str, piece: str) -> bool:
++    """`piece` occurs in `source` at least once without being cut out of a
++    longer word or number."""
++    if not piece:
++        return False
++    at = source.find(piece)
++    while at >= 0:
++        if not _cut(source, at, at + len(piece)):
++            return True
++        at = source.find(piece, at + 1)
++    return False
++
++
++def check_quotes(report: str, source_text: str) -> List[Tuple[str, bool, int]]:
++    """For each QUOTE entry in a worker's report: the quotation, whether all
++    of its words are in the text the worker's tools returned, and how many
++    separate passages it was joined from with ellipses (1 for an ordinary
++    quotation). A joined quotation is found only if every passage is. This
++    compares copied text with its source; it judges no meaning."""
++    source = _plain(source_text)
++    out = []
++    for m in _QUOTE_ENTRY.finditer(report or ''):
++        quote = _quoted(m.group(1))
++        pieces = [p for p in (_plain(x).strip(' "\'') for x in _JOIN.split(quote)) if p]
++        out.append((' '.join(quote.split()),
++                    bool(pieces) and all(_has(source, p) for p in pieces),
++                    len(pieces)))
++    return out
++
++
++def quote_check_block(report: str, source_text: str) -> str:
++    """The lines the harness adds under a worker's report. '' when the report
++    has no QUOTE label at all."""
++    results = check_quotes(report, source_text)
++    labels = len(_ANY_LABEL.findall(report or ''))
++    if not labels:
++        return ''
++    lines = ["QUOTE CHECK (by the harness: each quotation above compared with "
++             "the text this worker's tools returned)"]
++    for n, (quote, found, pieces) in enumerate(results, 1):
++        verdict = ('NOT FOUND' if not found else
++                   'found' if pieces == 1 else
++                   f'found, as {pieces} separate passages joined by the worker')
++        lines.append(f"{n}. {verdict}: \"{quote[:70]}{'…' if len(quote) > 70 else ''}\"")
++    missing = sum(1 for _, f, _ in results if not f)
++    if results:
++        lines.append(f"{len(results) - missing} of {len(results)} found."
++                     + (" NOT FOUND means these exact words were not in the text "
++                        "the worker's tools returned. Treat such a quotation as "
++                        "unverified." if missing else ""))
++    if labels > len(results):
++        lines.append(f"{labels - len(results)} QUOTE label(s) in the report could "
++                     f"not be read as an entry and were not checked. Treat those "
++                     f"quotations as unchecked.")
++    return "\n".join(lines)
+diff --git a/src/chat/threads.py b/src/chat/threads.py
+index 6f4616e3..1520e5a6 100644
+--- a/src/chat/threads.py
++++ b/src/chat/threads.py
+@@ -10,6 +10,12 @@ from typing import Any, Dict, List, Optional, Tuple
+ 
+ logger = logging.getLogger('chat_loop')
+ 
++
++def _embedder_lock():
++    """The process-wide lock around the shared embedding model."""
++    from infospace_resource_manager import InfospaceResourceManager
++    return InfospaceResourceManager._embedder_lock
++
+ _AGENT_THREADS_COLLECTION_NAME  = "agent_threads"
+ 
+ 
+@@ -220,9 +226,12 @@ class ThreadsMixin:
+                     f"embedder unavailable")
+                 return []
+             import numpy as np
+-            turn_emb = embedder.encode(
+-                text, normalize_embeddings=True, convert_to_numpy=True,
+-                show_progress_bar=False)
++            # The model is one instance shared by every loop and worker in
++            # the process; the store's own calls hold this lock too.
++            with _embedder_lock():
++                turn_emb = embedder.encode(
++                    text, normalize_embeddings=True, convert_to_numpy=True,
++                    show_progress_bar=False)
+             # Cache for reuse by _update_thread_centroids in
+             # _post_turn_work — same embedding feeds both activation
+             # readout and post-turn centroid drift.
+diff --git a/src/chat/tools.py b/src/chat/tools.py
+index c2f00548..fa3d3e6d 100644
+--- a/src/chat/tools.py
++++ b/src/chat/tools.py
+@@ -566,18 +566,26 @@ class ToolsMixin:
+         tools.append(("dispatch",
+             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"dispatch\", "
+             "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\"|\"research\", "
+-            "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only)}` — "
++            "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only), "
++            "\"legs\": <1 to 4> (optional, research only)}` — "
+             "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
+             "`research` is a separate worker with no memory of this conversation: it gets only "
+             "the query, so the query must say what to find, from which kind of source, and for "
+-            "what period. It has 12 steps and these tools: "
++            "what period. It works in legs of 12 steps and runs one leg unless you give "
++            "`legs`. With more, when a leg runs out of steps the next starts from the "
++            "worker's own notes, without waking you, up to `legs` legs, 30 minutes and 60 "
++            "steps in all; give more than one for a question that needs several sources "
++            "read. Its tools: "
+             + ", ".join(self._research_tool_names()) + ". All of them only read or compute, "
+             "except that `obsidian` can also write: a worker's notes go to "
+             "`CW/<your name>-worker-<label>/` in the vault, not to your own area. `tools` "
+             "narrows the list for one worker. The label of a research dispatch is the "
+             "worker's name, so it may contain only letters, digits, hyphens and "
+             "underscores. It reports findings as claim, exact quotation and source, then what it "
+-            "could not verify and what it did not reach. "
++            "could not verify and what it did not reach. Under the report a program adds a "
++            "QUOTE CHECK: each quotation compared with the text the worker's tools returned, "
++            "marked found or NOT FOUND. A worker with a further leg still to run may end a "
++            "leg with a question for you; it then waits, and you answer with `task`. "
+             "It returns at once. Results are held until every dispatch you have running has "
+             "finished; then each result, or its failure, is put "
+             "in the input of your next turn of any kind under 'Background results', tagged "
+@@ -585,6 +593,32 @@ class ToolsMixin:
+             "a label you will recognise later; a label still running cannot be reused. At "
+             "most three run at once. The result is a tool's output, not your own reasoning: "
+             "check it as you would any other observation. Non-terminal — the loop continues."))
++        # Research inside the turn, and the control of research tasks
++        # (2026-11-27, agreed with Jill).
++        tools.append(("research",
++            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"research\", "
++            "\"query\": <string>, \"tools\": [<tool name>, ...] (optional)}` — "
++            "the same worker as a research dispatch, run inside this turn: the turn waits "
++            "for it: one leg of 12 steps, and after 3 minutes it is told to report (a tool "
++            "call already under way finishes first). Use it when your reply will "
++            "state a figure, a quotation or what a document says, and you have not read "
++            "that source in this turn: the worker reads the source and its report carries "
++            "the QUOTE CHECK. `search-web` returns a model's summary of sources and is "
++            "not a substitute for that. For a question with several independent parts, "
++            "or one that needs more than a few minutes, dispatch workers instead and "
++            "tell the person you will report when they finish. For a fact you can state "
++            "from the prompt or from this turn's observations, use neither. The worker "
++            "gets only the query. Non-terminal — the loop continues."))
++        tools.append(("task",
++            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"task\", "
++            "\"op\": \"list\"|\"status\"|\"answer\"|\"stop\"|\"resume\", "
++            "\"label\": <the dispatch label>, \"text\": <string, for answer>}` — "
++            "research tasks you dispatched. `list` shows every task and its state. "
++            "`status` shows one: its legs, steps, time, its question if it is waiting, "
++            "and its last interim report. `answer` gives a waiting worker your answer "
++            "and starts its next leg. `stop` ends a task; it still reports what it had "
++            "found, with the quote check. `resume` continues a task that a restart cut "
++            "off. Non-terminal — the loop continues."))
+         # The action list (2026-10-22, Bruce's request, agreed with Jill).
+         tools.append(("actions",
+             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"actions\", "
+diff --git a/tests/test_research_tasks.py b/tests/test_research_tasks.py
+new file mode 100644
+index 00000000..f095218a
+--- /dev/null
++++ b/tests/test_research_tasks.py
+@@ -0,0 +1,447 @@
++"""A research task (agreed with Jill, 2026-11-27): the worker's private
++workspace, legs, the quote check, questions, stopping and resuming, and the
++`research` call made inside a turn. Real tool discovery, a real workspace in
++a throwaway world; only the model is scripted."""
++import json
++import queue
++import shutil
++import sys
++import threading
++import time
++from pathlib import Path
++
++import pytest
++
++SRC = Path(__file__).resolve().parents[1] / "src"
++sys.path.insert(0, str(SRC))
++
++from chat.background import BackgroundMixin  # noqa: E402
++from chat.tools import ToolsMixin  # noqa: E402
++
++WORLD = "_test_research_tasks"
++LONG = ("The measured gain was 80.8 percent on the finance benchmark. " * 200
++        + "TAIL-MARKER the loss was 70.0 percent on planning.")
++_SKILL = "---\nname: {name}\nread_only: true\ndescription: test tool\nargs:\n  query: required string\n---\nbody\n"
++_PAGE = ("def react_invoke(args, *, character_name=None, backend=None, logger=None):\n"
++         f"    return {{'status': 'ok', 'text': {LONG!r}}}\n")
++_ECHO = ("def react_invoke(args, *, character_name=None, backend=None, logger=None):\n"
++         "    return {'status': 'ok', 'text': 'got ' + str(len(args.get('query', ''))) + ' chars ending ' + args.get('query', '')[-20:]}\n")
++
++
++@pytest.fixture(autouse=True)
++def _remove_test_world():
++    yield
++    shutil.rmtree(SRC.parent / "scenarios" / WORLD, ignore_errors=True)
++
++
++class _Backend:
++    last_finish_reason = None
++
++    def __init__(self, emissions):
++        self.emissions = list(emissions)
++        self.seen = []
++        self.gate = None            # a threading.Event the first call waits on
++
++    def chat(self, messages, **kw):
++        if self.gate is not None and not self.seen:
++            self.gate.wait(10)
++        self.seen.append(messages[-1]['content'])
++        nxt = self.emissions.pop(0)
++        if isinstance(nxt, Exception):
++            raise nxt
++        return nxt if isinstance(nxt, str) else json.dumps(nxt)
++
++
++class _Host(ToolsMixin, BackgroundMixin):
++    character_name = "TestJill"
++    _omitted_tools = ()
++    _reasoning_effort = None
++    config = {"world_config": {"world_name": WORLD}}
++
++    def __init__(self, tmp: Path, emissions=()):
++        self._mem = tmp / 'memory'
++        self._mem.mkdir(exist_ok=True)
++        self._tool_dirs = [str(tmp / 'tools')]
++        for name, src in (('page', _PAGE), ('echo', _ECHO)):
++            d = tmp / 'tools' / name
++            d.mkdir(parents=True, exist_ok=True)
++            (d / 'Skill.md').write_text(_SKILL.format(name=name))
++            (d / 'tool.py').write_text(src)
++        self._discovered_tools = self._discover_tools()
++        self.backend = _Backend(emissions)
++        self._inbox = queue.Queue()
++        self._current_turn = {'source': 'User'}
++        self._init_background()
++
++    def _counterpart_for_turn(self, source):
++        return source
++
++    def _memory_dir(self):
++        return self._mem
++
++    def _subagent_traces_dir(self):
++        return self._mem.parent / 'subagent_traces'
++
++    def _make_backend(self):
++        return self.backend
++
++    def store_dir(self, label):
++        return SRC.parent / "scenarios" / WORLD / "resources" / f"TestJill-worker-{label}"
++
++
++def _result(host, timeout=20.0):
++    end = time.monotonic() + timeout
++    while time.monotonic() < end:
++        with host._bg_lock:
++            if host._bg_done and not host._bg_running:
++                return host._bg_done.pop(0)['result']
++        time.sleep(0.02)
++    raise AssertionError("the research task did not finish")
++
++
++def _wait_until(condition, timeout=10.0):
++    end = time.monotonic() + timeout
++    while not condition():
++        assert time.monotonic() < end, "timed out"
++        time.sleep(0.01)
++
++
++def act(tool, **kw):
++    return {'thought': 't', 'tool': tool, **kw}
++
++
++def test_a_long_result_is_kept_whole_and_its_end_can_be_read(tmp_path):
++    host = _Host(tmp_path, [
++        act('page', query='q'),
++        act('read', note='Note_1', start=len(LONG) - 200),
++        act('respond', text='done'),
++    ])
++    host._run_dispatch('a', 'research', 'a question')
++    _result(host)
++    assert 'TAIL-MARKER' not in host.backend.seen[1]       # only its start is shown
++    assert 'Note_1' in host.backend.seen[1]
++    assert 'TAIL-MARKER' in host.backend.seen[2]           # read from the Note
++
++
++def test_a_note_id_given_as_an_argument_reaches_the_tool_as_the_notes_text(tmp_path):
++    host = _Host(tmp_path, [
++        act('page', query='q'),
++        act('echo', query='Note_1'),
++        act('respond', text='done'),
++    ])
++    host._run_dispatch('a', 'research', 'a question')
++    _result(host)
++    assert f"got {len(LONG)} chars ending " in host.backend.seen[2]
++
++
++def test_the_report_carries_a_check_of_each_quotation_against_what_was_read(tmp_path):
++    report = ('FINDINGS\n1. CLAIM: gain\n   QUOTE: "The measured gain was 80.8 percent on the finance benchmark."\n'
++              '2. CLAIM: invented\n   QUOTE: "The measured gain was 91.3 percent on every benchmark tested."\n')
++    host = _Host(tmp_path, [act('page', query='q'), act('respond', text=report)])
++    host._run_dispatch('a', 'research', 'a question')
++    result = _result(host)
++    assert '1. found' in result and '2. NOT FOUND' in result and '1 of 2 found' in result
++
++
++def test_a_finished_task_leaves_no_workspace(tmp_path):
++    host = _Host(tmp_path, [act('page', query='q'), act('respond', text='done')])
++    host._run_dispatch('a', 'research', 'a question')
++    _result(host)
++    assert not host.store_dir('a').exists()
++    assert host._task_load('a')['state'] == 'done'
++
++
++def test_a_second_leg_starts_from_the_workers_notes_and_not_from_the_first_log(tmp_path):
++    leg1 = ([act('write', name='plan', content='PLAN-TEXT read the appendix next')]
++            + [act('page', query=f'LEG-ONE-QUERY-{n}') for n in range(11)]
++            + [act('respond', text='INTERIM established the gain; appendix still to read')])
++    host = _Host(tmp_path, leg1 + [act('respond', text='final answer')])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    assert _result(host).startswith('OK: final answer')
++    second = host.backend.seen[13]
++    assert 'PLAN-TEXT' in second and 'INTERIM established' in second and 'Note_' in second
++    assert 'ACTION 3:' not in second and 'ACTION 1:' not in second    # no log of leg one
++    st = host._task_load('a')
++    assert (st['legs_used'], st['state']) == (2, 'done')
++
++
++def test_a_question_waits_and_the_answer_reaches_the_next_leg(tmp_path):
++    host = _Host(tmp_path, [
++        act('page', query='q'),
++        act('ask', question='Which year do you mean?'),
++        act('respond', text='so far: the gain figure'),
++        act('respond', text='final for 2026'),
++    ])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    first = _result(host)
++    assert 'QUESTION' in first and 'Which year do you mean?' in first
++    assert host._task_load('a')['state'] == 'waiting' and host.store_dir('a').exists()
++    assert host._run_task('answer', 'a', 'The year 2026.').startswith('OK:')
++    assert _result(host).startswith('OK: final for 2026')
++    assert 'The year 2026.' in host.backend.seen[3]
++    assert not host.store_dir('a').exists()
++
++
++def test_questions_do_not_buy_legs_beyond_the_tasks_limit(tmp_path):
++    host = _Host(tmp_path, [
++        act('ask', question='first?'), act('respond', text='interim one'),
++        act('ask', question='second?'), act('respond', text='the end'),
++    ])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    assert 'first?' in _result(host)
++    host._run_task('answer', 'a', 'yes')
++    last = _result(host)                         # leg 2 is the last: it cannot ask
++    assert last.startswith('OK: the end') and 'QUESTION' not in last
++    st = host._task_load('a')
++    assert (st['legs_used'], st['state']) == (2, 'done')
++
++
++def test_stopping_a_waiting_task_still_reports_what_it_had(tmp_path):
++    host = _Host(tmp_path, [
++        act('page', query='q'),
++        act('ask', question='Which year?'),
++        act('respond', text='QUOTE: "The measured gain was 80.8 percent on the finance benchmark."'),
++    ])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    _result(host)
++    stopped = host._run_task('stop', 'a')
++    assert '80.8 percent' in stopped and '1 of 1 found' in stopped
++    assert host._task_load('a')['state'] == 'stopped' and not host.store_dir('a').exists()
++
++
++def test_stopping_a_running_task_ends_it_with_what_the_worker_had(tmp_path):
++    host = _Host(tmp_path, [act('page', query='q'), act('respond', text='partial findings')])
++    host.backend.gate = threading.Event()
++    host._run_dispatch('a', 'research', 'a question')
++    _wait_until(lambda: host._task_workers.get('a') is not None)     # a leg is under way
++    assert host._run_task('stop', 'a').startswith('OK:')
++    host.backend.gate.set()
++    result = _result(host)
++    assert 'partial findings' in result and 'You stopped this task' in result
++    assert host._task_load('a')['state'] == 'stopped' and not host.store_dir('a').exists()
++
++
++def test_a_task_past_its_hard_limit_is_reported_once_and_its_report_is_filed(tmp_path):
++    host = _Host(tmp_path, [act('page', query='q'), act('respond', text='late findings')])
++    host.backend.gate = threading.Event()
++    host._run_dispatch('a', 'research', 'a question')
++    _wait_until(lambda: host._task_workers.get('a') is not None)     # a leg is under way
++    with host._bg_lock:
++        job = host._bg_running['a']
++    host._abandon_job(job, 2100)
++    failure = _result(host)
++    assert failure.startswith('ERROR:') and 'report.md' in failure
++    host.backend.gate.set()
++    _wait_until(lambda: not any(t.name == 'dispatch-a' and t.is_alive()
++                                for t in threading.enumerate()))       # its thread has ended
++    assert not host._bg_done                              # nothing delivered a second time
++    report = (tmp_path / 'tasks' / 'a' / 'report.md').read_text()
++    assert 'late findings' in report and 'ended by the harness' in report
++    assert host._task_load('a')['state'] == 'abandoned' and not host.store_dir('a').exists()
++
++
++def test_a_model_failure_in_a_later_leg_keeps_what_earlier_legs_reported(tmp_path):
++    leg1 = [act('page', query=f'q{n}') for n in range(12)] + [act('respond', text='INTERIM from leg one')]
++    host = _Host(tmp_path, leg1 + [RuntimeError('server down')])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    result = _result(host)
++    assert result.startswith('OK:') and 'INTERIM from leg one' in result
++    assert "The worker failed in leg 2" in result and 'not a finished answer' in result
++
++
++def test_a_stop_before_any_leg_ends_the_task_and_says_so(tmp_path):
++    host = _Host(tmp_path, [act('respond', text='never asked for')])
++    with host._bg_lock:                       # the thread cannot start a leg before the stop
++        host._task_stop.add('a')
++    job = {'id': 'x', 'label': 'a', 'tool': 'research', 'tools': ['page'], 'legs': 1,
++           'query': 'a question', 'started_at': 'now'}
++    result = host._bg_run_research(job, host.backend)
++    assert result.startswith('EMPTY:') and 'You stopped this task before the worker had reported anything' in result
++    assert host._task_load('a')['state'] == 'stopped' and not host.backend.seen
++
++
++def test_replies_the_loop_cannot_parse_in_a_later_leg_keep_what_earlier_legs_reported(tmp_path):
++    leg1 = [act('page', query=f'q{n}') for n in range(12)] + [act('respond', text='INTERIM from leg one')]
++    host = _Host(tmp_path, leg1 + ['not json', 'still not', 'nor this'])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    result = _result(host)
++    assert result.startswith('OK:') and 'INTERIM from leg one' in result
++    assert 'The worker failed in leg 2' in result and 'not a finished answer' in result
++    assert host._task_load('a')['state'] == 'unfinished'
++
++
++def test_a_label_is_clean_again_after_its_task_was_abandoned(tmp_path):
++    host = _Host(tmp_path, [act('respond', text='first')])
++    host.backend.gate = threading.Event()
++    host._run_dispatch('a', 'research', 'a question')
++    _wait_until(lambda: host._task_workers.get('a') is not None)
++    with host._bg_lock:
++        job = host._bg_running['a']
++    host._abandon_job(job, 2100)
++    _result(host)
++    host.backend.gate.set()
++    _wait_until(lambda: not any(t.name == 'dispatch-a' and t.is_alive()
++                                for t in threading.enumerate()))
++    host.backend.gate = None
++    host.backend.emissions = [act('respond', text='second task fine')]
++    host._run_dispatch('a', 'research', 'another question')
++    assert _result(host) == 'OK: second task fine'
++    assert host._task_load('a')['state'] == 'done'
++
++
++def test_a_model_failure_with_nothing_reported_is_delivered_as_an_error(tmp_path):
++    host = _Host(tmp_path, [RuntimeError('server down')])
++    host._run_dispatch('a', 'research', 'a question')
++    assert _result(host).startswith('ERROR:')
++    assert host._task_load('a')['state'] == 'failed' and not host.store_dir('a').exists()
++
++
++def test_a_leg_that_runs_out_of_time_is_followed_by_another_and_the_last_is_marked(tmp_path, monkeypatch):
++    import chat.background as background
++    monkeypatch.setattr(background, 'MAX_JOB_SECONDS', 0)      # every leg is out of time at once
++    host = _Host(tmp_path, [act('page', query='q'), act('respond', text='interim A'),
++                            act('page', query='q'), act('respond', text='interim B')])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    result = _result(host)
++    assert result.startswith('OK: interim B') and 'not a finished answer' in result
++    assert 'interim A' in host.backend.seen[2]                 # leg two was given leg one's report
++    assert host._task_load('a')['legs_used'] == 2
++
++
++def test_an_unanswered_question_is_passed_over_and_a_stale_timer_does_nothing(tmp_path):
++    host = _Host(tmp_path, [act('ask', question='Which year?'), act('respond', text='interim'),
++                            act('respond', text='went on without an answer')])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    _result(host)
++    st = host._task_load('a')
++    host._task_unanswered('a', st['started_at'], st['legs_used'])
++    assert _result(host).startswith('OK: went on without an answer')
++    assert 'No answer came' in host.backend.seen[2]
++    host._task_unanswered('a', st['started_at'], st['legs_used'])     # the task has ended
++    assert not host._bg_running
++
++
++def test_a_label_cannot_be_dispatched_again_while_its_task_waits(tmp_path):
++    host = _Host(tmp_path, [act('ask', question='Which year?'), act('respond', text='interim')])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    _result(host)
++    assert host._run_dispatch('a', 'research', 'another question').startswith('ERROR:')
++    assert host._task_load('a')['query'] == 'a question'
++
++
++def test_a_task_cut_off_by_a_restart_is_reported_and_resumes_from_its_workspace(tmp_path):
++    host = _Host(tmp_path, [
++        act('page', query='q'),
++        act('ask', question='pause here'),
++        act('respond', text='interim'),
++    ])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    _result(host)
++    st = host._task_load('a')
++    st['state'] = 'running'                      # as a restart during the next leg leaves it
++    host._task_save(st)
++    after = _Host(tmp_path, [act('read', note='Note_1'), act('respond', text='resumed and done')])
++    [held] = after._bg_done
++    assert held['label'] == 'a' and 'cut off by a restart' in held['result']
++    after._bg_done.clear()
++    assert after._run_task('resume', 'a').startswith('OK:')
++    assert _result(after).startswith('OK: resumed and done')
++    assert 'The measured gain was 80.8 percent' in after.backend.seen[1]
++
++
++def test_a_waiting_tasks_question_is_put_again_after_a_restart(tmp_path):
++    host = _Host(tmp_path, [act('ask', question='Which year?'), act('respond', text='interim')])
++    host._run_dispatch('a', 'research', 'a question', None, 2)
++    _result(host)
++    after = _Host(tmp_path, [act('respond', text='answered and done')])
++    [held] = after._bg_done
++    assert 'Which year?' in held['result'] and after._task_load('a')['state'] == 'waiting'
++    after._bg_done.clear()
++    assert after._run_task('answer', 'a', '2026').startswith('OK:')
++    assert _result(after).startswith('OK: answered and done')
++
++
++def test_research_inside_a_turn_returns_its_report_and_keeps_no_record(tmp_path):
++    host = _Host(tmp_path, [act('ask', question='x?'), act('respond', text='inline done')])
++    obs = host._run_research_inline('a question')
++    assert obs.startswith('OK: inline done')
++    assert "unknown tool 'ask'" in host.backend.seen[1]        # nobody is waiting to answer
++    assert not host._bg_running and not host._bg_done
++    assert host._run_task('list', '').startswith('EMPTY:')
++
++
++@pytest.mark.parametrize('legs', [0, 5, '2', True])
++def test_legs_outside_one_to_four_are_refused(tmp_path, legs):
++    host = _Host(tmp_path)
++    assert host._run_dispatch('a', 'research', 'q', None, legs).startswith('ERROR:')
++    assert not host._bg_running
++
++
++def test_a_dispatch_that_names_no_legs_runs_one_leg_and_cannot_ask(tmp_path):
++    leg = [act('ask', question='x?')] + [act('page', query=f'q{n}') for n in range(11)] \
++          + [act('respond', text='what one leg found')]
++    host = _Host(tmp_path, leg)
++    host._run_dispatch('a', 'research', 'a question')
++    result = _result(host)
++    assert result.startswith('OK:') and 'what one leg found' in result and 'QUESTION' not in result
++    assert "unknown tool 'ask'" in host.backend.seen[1]        # it was not offered `ask`
++    assert host._task_load('a')['legs_used'] == 1
++
++
++SOURCE = ("The measured gain was 80.8 percent on the finance benchmark. The loss was 70.0 "
++          "percent on planning. Revenue was $1,250 million. A non-significant improvement "
++          "was seen. It ended at 80. The steps are: collect, sort, merge. Critically, PlanCraft "
++          "exhibits universal degradation. Later: foo_bar is 2*3 and **bold claim** here. "
++          "It\u2019s a \u201cfine\u201d day. \u8fd9\u4e2a\u65b9\u6cd5\u63d0\u9ad8\u4e86\u6027\u80fd\u5e76\u964d\u4f4e\u4e86\u6210\u672c\u3002")
++
++
++@pytest.mark.parametrize('report, found', [
++    ('QUOTE: "The measured gain was 80.8 percent on the finance benchmark."', [True]),
++    ('- **QUOTE:** "The loss was 70.0 percent on planning."', [True]),
++    ('Quote: "The loss was 70.0 percent on planning." (p. 4)', [True]),
++    ('QUOTE: "bold claim here"', [True]),                      # markdown emphasis in the source
++    ('QUOTE: "It\'s a "fine" day."', [True]),                  # typographic marks in the source
++    ('QUOTE: \u00abThe loss was 70.0 percent on planning.\u00bb', [True]),
++    ('QUOTE: "\u8fd9\u4e2a\u65b9\u6cd5\u63d0\u9ad8\u4e86\u6027\u80fd"', [True]),
++    ('1. CLAIM: gain\n   QUOTE: "The measured gain was 80.8 percent on the finance benchmark."\n'
++     '   SOURCE: u\n2. CLAIM: loss\n   QUOTE: "The loss was 70.0 percent on planning."\n   SOURCE: v\n\n'
++     'UNVERIFIED\n- none', [True, True]),
++    ('QUOTE (p. 4): "The loss was 70.0 percent on planning."', [True]),
++    ('QUOTE: "It ended at 80."', [True]),                                    # a number that does end there
++    ('QUOTE: "A non-significant improvement was seen."', [True]),
++    ('QUOTE: "0.8 percent on the finance benchmark."', [False]),             # cut out of 80.8
++    ('QUOTE: ".8 percent on the finance benchmark."', [False]),
++    ('QUOTE: "The measured gain was 80."', [False]),                         # 80.8 cut at the point
++    ('QUOTE: "Revenue was $1,"', [False]),
++    ('QUOTE: "significant improvement"', [False]),                           # out of non-significant
++    ('QUOTE: "The loss was 70.0 percent on planning.\nClaim: it cured everything."\nSOURCE: x', [False]),
++    ('QUOTE: "The measured gain was 80"', [False]),                          # 80.8 cut short
++    ('QUOTE: "The measured gain was 80.8 percent ... rising to 91.3"', [False]),
++    ('QUOTE: "The steps are:\n1. invent anything\n2. more"\n   SOURCE: x', [False]),
++    ('QUOTE: "The loss was 70.0 percent on planning.\n\nIt cured everything."\nSOURCE: x', [False]),
++    ('QUOTE: The paper proves a 99 percent gain, "finance benchmark"', [False]),
++    ('QUOTE: "On PlanCraft exhibits universal degradation."', [False]),      # the opening altered
++    ('QUOTE: "foobar is 23"', [False]),
++    ('QUOTE: "..."', [False]),
++])
++def test_a_quotation_is_found_only_if_all_its_words_are_in_the_source(report, found):
++    from chat.subagents.workspace import check_quotes
++    assert [f for _, f, _ in check_quotes(report, SOURCE)] == found
++
++
++def test_the_check_says_when_a_quotation_was_joined_or_could_not_be_read():
++    from chat.subagents.workspace import quote_check_block
++    joined = quote_check_block('QUOTE: "The measured gain was ... 70.0 percent"', SOURCE)
++    assert 'as 2 separate passages joined by the worker' in joined
++    unread = quote_check_block('QUOTE: "collect, sort, merge"\nSOURCE: a\nQUOTES \u2014 "sort"', SOURCE)
++    assert '1 of 1 found' in unread and '1 QUOTE label(s) in the report could not be read' in unread
++    assert quote_check_block('no quotations here', SOURCE) == ''
++
++
++def test_a_tool_error_that_repeats_the_query_is_not_a_source(tmp_path):
++    from chat.subagents.workspace import Workspace
++    ws = Workspace({"world_name": WORLD}, "TestJill-worker-src")
++    ws.store("OK: The loss was 70.0 percent on planning.", "page")
++    ws.store("ERROR: no results for 'profits tripled in a year'", "page")
++    assert "70.0 percent" in ws.source_text() and "profits tripled" not in ws.source_text()
++    ws.delete()
+diff --git a/tests/test_research_worker.py b/tests/test_research_worker.py
+index c987ea66..4851ba45 100644
+--- a/tests/test_research_worker.py
++++ b/tests/test_research_worker.py
+@@ -3,11 +3,15 @@ tools whose Skill.md declares `read_only: true`. The tools here are real
+ tool directories read by the real discovery code; only the model is scripted."""
+ import json
+ import queue
++import shutil
+ import sys
+ import time
++
++import pytest
+ from pathlib import Path
+ 
+-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
++SRC = Path(__file__).resolve().parents[1] / "src"
++sys.path.insert(0, str(SRC))
+ 
+ from chat.background import BackgroundMixin  # noqa: E402
+ from chat.tools import ToolsMixin  # noqa: E402
+@@ -39,10 +43,21 @@ class _Backend:
+         return json.dumps(self.emissions.pop(0))
+ 
+ 
++WORLD = "_test_research_worker"
++
++
++@pytest.fixture(autouse=True)
++def _remove_test_world():
++    """Workers keep their workspace under scenarios/<world>/; remove it."""
++    yield
++    shutil.rmtree(SRC.parent / "scenarios" / WORLD, ignore_errors=True)
++
++
+ class _Host(ToolsMixin, BackgroundMixin):
+     character_name = "TestJill"
+     _omitted_tools = ()
+     _reasoning_effort = None
++    config = {"world_config": {"world_name": WORLD}}
+ 
+     def __init__(self, tmp: Path, emissions=()):
+         self._mem = tmp / 'memory'

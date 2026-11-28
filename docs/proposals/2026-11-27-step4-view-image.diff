@@ -1,0 +1,514 @@
+diff --git a/src/chat/background.py b/src/chat/background.py
+index fb88fffa..7500af87 100644
+--- a/src/chat/background.py
++++ b/src/chat/background.py
+@@ -132,7 +132,17 @@ WORKER_CODE_ENTRY = (
+     "`python3` has numpy, scipy, pandas, sympy and matplotlib. A call is stopped "
+     "after 5 minutes, or if it prints more than a million characters, or if it "
+     "uses more than 16 GB of memory. Do arithmetic here, not in your head, and print the figures "
+-    "your answer uses.")
++    "your answer uses. To look at a page you wrote, the sandbox has a headless "
++    "browser: in Python, `from playwright.sync_api import sync_playwright`, open "
++    "the page as a `file://` path, press keys if it takes them, and save a "
++    "screenshot under `$SCRATCH`; then call view-image to see it.")
++#: The tool a worker given a folder uses to see an image it saved.
++RESEARCH_IMAGE_TOOL = 'view-image'
++WORKER_IMAGE_ENTRY = (
++    '`{"thought": "<one terse sentence>", "tool": "view-image", "path": <string>}` — '
++    "see an image file you saved under `$SCRATCH` (a screenshot or a plot); the "
++    "path may be relative to `$SCRATCH`. The image is attached to what you see "
++    "next. Files anywhere else are refused.")
+ #: Built-in tools a research worker also gets. Both are subagents that only
+ #: read: recall reads her memory directory, inspect reads the repository.
+ RESEARCH_BUILTINS = {
+@@ -528,10 +538,12 @@ class BackgroundMixin:
+         timer.start()
+ 
+     def _worker_tools(self, names: List[str], backend, worker_name: str,
+-                      folder: Optional[str] = None) -> Dict[str, Any]:
++                      folder: Optional[str] = None,
++                      on_image: Optional[Any] = None) -> Dict[str, Any]:
+         """Tool name -> (catalog entry, handler) for one worker. Every call
+         uses the worker's backend and, for the vault, the worker's name. With
+-        a `folder`, the worker also gets exec-script, confined to it."""
++        a `folder`, the worker also gets exec-script, confined to it, and
++        view-image, which hands what it shows to `on_image`."""
+         from chat.subagents.recall import recall as _recall
+ 
+         def args_of(action: Dict[str, Any]) -> Dict[str, Any]:
+@@ -575,6 +587,9 @@ class BackgroundMixin:
+                     character_name=worker_name, exec_scope=scope,
+                     limits=WORKER_SCRIPT_LIMITS)
+             tools[RESEARCH_CODE_TOOL] = (WORKER_CODE_ENTRY, run_script)
++            tools[RESEARCH_IMAGE_TOOL] = (WORKER_IMAGE_ENTRY, lambda a: self._invoke_tool_outside_turn(
++                RESEARCH_IMAGE_TOOL, {'path': a.get('path', '')}, backend,
++                character_name=worker_name, on_image=on_image))
+         return tools
+ 
+     @staticmethod
+@@ -640,8 +655,9 @@ class BackgroundMixin:
+                     and TASK_SECONDS - st['elapsed_s'] > 120)
+         try:
+             ws = self._make_workspace(worker_name)
+-            tools = self._worker_tools(st['tools'], backend, worker_name,
+-                                       st.get('folder'))
++            tools = self._worker_tools(
++                st['tools'], backend, worker_name, st.get('folder'),
++                on_image=lambda uri, name: self._task_workers[label].attach_image(uri, name))
+             answer = str(st.get('interim') or '')
+             why = ''            # set when the task ends without a finished answer
+             while True:
+diff --git a/src/chat/subagents/subagent.py b/src/chat/subagents/subagent.py
+index 8c3efc92..4b8d4d07 100644
+--- a/src/chat/subagents/subagent.py
++++ b/src/chat/subagents/subagent.py
+@@ -150,6 +150,15 @@ class Subagent:
+         self.trace_path = None
+         self.exit_reason: Optional[str] = None
+         self.steps = 0
++        # The most recent image a tool returned (view-image), sent with every
++        # later model call of this run, as in the main loop: a retry after a
++        # parse failure must still see it. Never written to the log or trace.
++        self._image_uri: Optional[str] = None
++
++    def attach_image(self, data_uri: str, label: str = '') -> None:
++        """Show this image to the model from the next call on, in place of
++        any image attached before."""
++        self._image_uri = data_uri
+ 
+     # -- subclass surface ------------------------------------------------
+ 
+@@ -303,6 +312,15 @@ class Subagent:
+                                   else '')
+             return body + '\nEmit next action:\n'
+ 
++        def _user_content() -> Any:
++            """The user message, with the attached image when there is one
++            (text first, then the image, the order vLLM expects)."""
++            text = _build_user_msg()
++            if self._image_uri is None:
++                return text
++            return [{'type': 'text', 'text': text},
++                    {'type': 'image_url', 'image_url': {'url': self._image_uri}}]
++
+         answer = ''
+         exit_reason = 'max_iters'
+         consecutive_unparseable = 0
+@@ -319,7 +337,7 @@ class Subagent:
+         for i in range(self.max_iters):
+             messages = [
+                 {'role': 'system', 'content': sys_prompt},
+-                {'role': 'user', 'content': _build_user_msg()},
++                {'role': 'user', 'content': _user_content()},
+             ]
+             try:
+                 raw = self.llm_backend.chat(
+@@ -466,7 +484,7 @@ class Subagent:
+             try:
+                 raw = self.llm_backend.chat(
+                     [{'role': 'system', 'content': sys_prompt},
+-                     {'role': 'user', 'content': _build_user_msg()}],
++                     {'role': 'user', 'content': _user_content()}],
+                     max_tokens=self.max_tokens, temperature=self.temperature,
+                     reasoning_effort=self.reasoning_effort,
+                     response_schema=last_word_schema)
+diff --git a/src/chat/tools.py b/src/chat/tools.py
+index 91210bef..85dd528d 100644
+--- a/src/chat/tools.py
++++ b/src/chat/tools.py
+@@ -198,7 +198,8 @@ class ToolsMixin:
+     def _invoke_tool_outside_turn(self, name: str, tool_args: Dict[str, Any],
+                                   backend, character_name: Optional[str] = None,
+                                   exec_scope: Optional[Dict[str, List[str]]] = None,
+-                                  limits: Optional[Dict[str, int]] = None) -> str:
++                                  limits: Optional[Dict[str, int]] = None,
++                                  on_image: Optional[Any] = None) -> str:
+         """Call a discovered tool from a background worker and return its
+         OK:/EMPTY:/ERROR: observation. Unlike `_dispatch_discovered_tool`
+         this touches no per-turn state: no $stepN resolution, no canvas, no
+@@ -207,7 +208,9 @@ class ToolsMixin:
+         the character's own (a research worker's name). A tool that runs in
+         the sandbox (it takes `exec_scope`) is called only with a scope the
+         caller names: without one the sandbox would show the whole checkout
+-        with no masks, so the call is refused."""
++        with no masks, so the call is refused. An image the tool returns
++        (view-image) is handed to `on_image(data_uri, label)` when the caller
++        gives one, and dropped otherwise."""
+         mod = self._load_discovered_tool_module(name)
+         invoke = getattr(mod, "react_invoke", None) if mod is not None else None
+         if invoke is None:
+@@ -230,6 +233,15 @@ class ToolsMixin:
+         text = str(result.get("text", "")).strip()
+         status = result.get("status")
+         if status == "ok":
++            img = result.get("image")
++            if on_image is not None and isinstance(img, dict) and img.get("data_uri"):
++                label = str(img.get("label") or "image").strip()
++                if backend.supports_image_input:
++                    on_image(img["data_uri"], label)
++                    text = (text + f" [{label} attached as an image below]").strip()
++                else:
++                    text = (text + f" [{label} not attached: this model route "
++                                   f"does not accept images]").strip()
+             return "OK: " + text
+         if status == "empty":
+             return "EMPTY: " + (text or f"{name} produced no result")
+@@ -600,7 +612,9 @@ class ToolsMixin:
+             "`exec-script` in a sandbox that shows it that one folder, read-only, and a "
+             "directory of its own to write in, with no network and nothing else of the "
+             "checkout. The folder must be one your own exec-script can read. Use it for "
+-            "work on data files, where the figures must come from a script. What it "
++            "work on data files, where the figures must come from a script, and for "
++            "building a page or small app: such a worker also has a headless browser and "
++            "`view-image`, so it can take a screenshot and look at it. What it "
+             "writes is kept in `scratch/<your name>-worker-<label>/`. "
+             "A worker with a further leg still to run may end a "
+             "leg with a question for you; it then waits, and you answer with `task`. "
+diff --git a/src/tools/exec-script/Skill.md b/src/tools/exec-script/Skill.md
+index 95aa7968..a82bdc11 100644
+--- a/src/tools/exec-script/Skill.md
++++ b/src/tools/exec-script/Skill.md
+@@ -40,7 +40,9 @@ The script is not reviewed or approved — it is contained.
+ - **Python 3.13 with numpy, scipy, pandas, sympy, matplotlib, pillow,
+   pytest, torch (CPU only), sentence_transformers, fastapi, uvicorn and
+   requests.** Plain `python3` is already that interpreter. Also `gcc`,
+-  `jq`, `bc`. No `node`, no browser.
++  `jq`, `bc`. No `node`.
++- **A headless browser** (Chromium, driven from Python with `playwright`),
++  for looking at a page you wrote. See "Seeing a page you built" below.
+ - **No network.** `pip install` will not work, and neither will fetching —
+   use `fetch-text` / `tavily` / `search-web` for anything off-machine.
+ 
+@@ -82,5 +84,19 @@ to an unsandboxed shell.
+   `exec-script` is the catch-all for what they don't.
+ - It cannot change the repo, only `$SCRATCH`. If a task needs a source file
+   edited or a service touched, this is the wrong tool.
+-- A plot saved to `$SCRATCH` is a real file on disk, but you will not see it
+-  come back — only text returns through the observation.
++- A plot or screenshot saved to `$SCRATCH` comes back only as text here. To
++  see it, call `view-image` with its path.
++
++## Seeing a page you built
++
++Open the page from a `file://` path, press keys if it takes them, and save a
++screenshot to `$SCRATCH`; then look at it with `view-image`. All in one
++script; nothing keeps running after it ends.
++
++```json
++{"thought": "check the game draws and moves", "tool": "exec-script", "script": "python3 - <<'EOF'\nimport os\nfrom playwright.sync_api import sync_playwright\nwith sync_playwright() as p:\n    page = p.chromium.launch().new_page(viewport={'width': 800, 'height': 600})\n    page.goto('file://' + os.environ['SCRATCH'] + '/game/index.html')\n    page.screenshot(path=os.environ['SCRATCH'] + '/before.png')\n    page.keyboard.down('ArrowLeft'); page.wait_for_timeout(500); page.keyboard.up('ArrowLeft')\n    page.screenshot(path=os.environ['SCRATCH'] + '/after.png')\nEOF"}
++```
++
++Then `{"tool": "view-image", "path": "before.png"}` and the same for
++`after.png`. `page.on('console', lambda m: print(m.text))` before `goto`
++prints the page's console messages, including its errors.
+diff --git a/src/tools/exec-script/tool.py b/src/tools/exec-script/tool.py
+index 463b2362..d2ff1b13 100644
+--- a/src/tools/exec-script/tool.py
++++ b/src/tools/exec-script/tool.py
+@@ -59,6 +59,7 @@ _SANDBOX_HF_HOME = _PROJECT_ROOT / "sandbox_models"
+ # which is deliberately not bound.) Absent, the script falls back to the
+ # bare system python.
+ _SANDBOX_VENV_BIN = _PROJECT_ROOT / "sandbox_venv" / "bin"
++_SANDBOX_BROWSERS = _PROJECT_ROOT / "sandbox_venv" / "ms-playwright"
+ 
+ 
+ def _scratch_dir(agent_name):
+@@ -85,7 +86,23 @@ def _scope_binds(scope: Dict[str, List[str]]) -> Tuple[List[str], str]:
+     argv: List[str] = []
+     for p in scope.get("read") or []:
+         argv += ["--ro-bind", p, p]
+-    for p in (_SANDBOX_VENV_BIN.parent, _SANDBOX_HF_HOME):
++    # The venv's `python` is a link to an interpreter outside the venv
++    # (sandbox_python/). Without that directory too, the link is dead in a
++    # scope that does not include the repo, and `python3` falls back to the
++    # bare system one with none of the venv's packages (found 2026-11-27).
++    # Mounted only when it is inside the repo that holds the venv: a venv
++    # rebuilt on an interpreter under $HOME would otherwise mount that part
++    # of $HOME.
++    interpreter = Path(os.path.realpath(_SANDBOX_VENV_BIN / "python")).parent.parent
++    venv_repo = Path(os.path.realpath(_SANDBOX_VENV_BIN.parent)).parent
++    mounts = [_SANDBOX_VENV_BIN.parent, _SANDBOX_HF_HOME]
++    if venv_repo in interpreter.parents:
++        mounts.append(interpreter)
++    elif _SANDBOX_VENV_BIN.is_dir():
++        logger.warning(f"exec-script: the sandbox venv's interpreter {interpreter} "
++                       f"is outside the repo; not mounted, so python3 in a scoped "
++                       f"sandbox is the system one")
++    for p in mounts:
+         if p.is_dir():
+             argv += ["--ro-bind", str(p), str(p)]
+     return argv, (scope.get("read") or [None])[0]
+@@ -204,6 +221,10 @@ def _sandbox_argv(script_text: str, scratch: Path,
+     # cwd is the repo root so reading source needs no path juggling;
+     # $SCRATCH is how a script reaches the one place it can write.
+     env["SCRATCH"] = str(scratch)
++    # The headless browser Playwright drives is installed under the
++    # sandbox venv, because ~/.cache is not bound.
++    if _SANDBOX_BROWSERS.is_dir():
++        env["PLAYWRIGHT_BROWSERS_PATH"] = str(_SANDBOX_BROWSERS)
+     if _SANDBOX_HF_HOME.is_dir():
+         env["HF_HOME"] = str(_SANDBOX_HF_HOME)
+     for key, value in env.items():
+diff --git a/src/tools/view-image/Skill.md b/src/tools/view-image/Skill.md
+new file mode 100644
+index 00000000..6d2eb931
+--- /dev/null
++++ b/src/tools/view-image/Skill.md
+@@ -0,0 +1,21 @@
++---
++name: view-image
++description: Look at an image file in your own scratch directory ($SCRATCH of exec-script), such as a screenshot or plot a script saved there. The image is attached to your visual input so you can see it. Files anywhere else are refused.
++args:
++  path: required string — the file's path, absolute or relative to your scratch directory
++---
++
++# view-image
++
++Returns a PNG, JPEG or WEBP file of at most 10 MB to your visual input, the
++way `camera-capture` returns a photo. Images larger than 1568 px on a side are
++scaled down. Only the most recent image is kept in view.
++
++Only a file whose real location is inside your own scratch directory is
++returned. A path elsewhere, or a link that leads elsewhere, is refused.
++
++## Example
++
++```json
++{"thought": "look at the screenshot the script saved", "tool": "view-image", "path": "after.png"}
++```
+diff --git a/src/tools/view-image/tool.py b/src/tools/view-image/tool.py
+new file mode 100644
+index 00000000..6c78f58d
+--- /dev/null
++++ b/src/tools/view-image/tool.py
+@@ -0,0 +1,84 @@
++"""view-image — look at an image file in your own scratch directory.
++
++ReAct entry-point. Returns the image to the caller's visual input through the
++tool result's `image` field, the same way camera-capture does. Only a file
++inside the caller's own scratch directory is returned (agreed with Jill,
++2026-11-27): that is the directory exec-script writes to, so this shows what
++she or a worker built, and nothing else on the machine.
++"""
++import base64
++import importlib.util
++import io
++import os
++import stat
++from pathlib import Path
++
++_THIS = Path(__file__).resolve().parent
++
++_MAX_BYTES = 10 * 1024 ** 2
++#: Longest side sent to the model. Larger images are scaled down.
++_MAX_SIDE = 1568
++_FORMATS = {"PNG", "JPEG", "WEBP"}
++
++
++def _scratch_dir(agent_name):
++    """exec-script's own definition of a caller's scratch directory, so the
++    two tools cannot disagree about where it is."""
++    spec = importlib.util.spec_from_file_location(
++        "_view_image_exec_script", _THIS.parent / "exec-script" / "tool.py")
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod._scratch_dir(agent_name)
++
++
++def react_invoke(args, *, character_name=None, backend=None, logger=None):
++    """Args: `path` (see Skill.md). Returns {status, text, image}."""
++    given = str((args or {}).get("path") or "").strip()
++    if not given:
++        return {"status": "error", "text": "view-image needs a `path`"}
++    root = Path(os.path.realpath(_scratch_dir(character_name)))
++    candidate = given if os.path.isabs(given) else str(root / given)
++
++    def outside(p: Path) -> bool:
++        return p != root and root not in p.parents
++    if outside(Path(os.path.realpath(candidate))):
++        return {"status": "error",
++                "text": (f"{given} is not inside your scratch directory {root}; "
++                         f"view-image shows only files there")}
++    # Opened once and read through the descriptor, whose real path is checked
++    # again, so a link swapped in after the check above cannot redirect the read.
++    try:
++        fd = os.open(candidate, os.O_RDONLY | os.O_NOFOLLOW)
++    except OSError as e:
++        return {"status": "error", "text": f"cannot open {given}: {e.strerror}"}
++    with os.fdopen(fd, "rb") as f:
++        real = Path(os.path.realpath(f"/proc/self/fd/{f.fileno()}"))
++        if outside(real):
++            return {"status": "error",
++                    "text": f"{given} is not inside your scratch directory {root}"}
++        st = os.fstat(f.fileno())
++        if not stat.S_ISREG(st.st_mode):
++            return {"status": "error", "text": f"{real} is not a file"}
++        size = st.st_size
++        if size > _MAX_BYTES:
++            return {"status": "error",
++                    "text": f"{real} is {size:,} bytes; the limit is {_MAX_BYTES:,}"}
++        data = f.read()
++    try:
++        from PIL import Image
++        with Image.open(io.BytesIO(data)) as im:
++            fmt, (w, h) = im.format, im.size
++            if fmt not in _FORMATS:
++                return {"status": "error",
++                        "text": f"{real} is {fmt}; view-image takes PNG, JPEG or WEBP"}
++            im.load()                       # decodes the whole file: a damaged one fails here
++            im.thumbnail((_MAX_SIDE, _MAX_SIDE))
++            buf = io.BytesIO()
++            im.convert("RGB").save(buf, format="JPEG", quality=85)
++    except Exception as e:
++        return {"status": "error", "text": f"{real} is not an image that can be read: {e}"}
++    data_uri = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
++    scaled = "" if max(w, h) <= _MAX_SIDE else f", scaled to at most {_MAX_SIDE} px a side"
++    return {"status": "ok",
++            "text": f"{real}: {fmt} {w}x{h}{scaled}",
++            "image": {"data_uri": data_uri, "label": real.name}}
+diff --git a/tests/test_view_image.py b/tests/test_view_image.py
+new file mode 100644
+index 00000000..fc0af420
+--- /dev/null
++++ b/tests/test_view_image.py
+@@ -0,0 +1,65 @@
++"""view-image returns only a file inside the caller's own scratch directory
++(Jill's condition for the tool, 2026-11-27)."""
++import importlib.util
++import shutil
++import sys
++from pathlib import Path
++
++import pytest
++
++REPO = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(REPO / "src"))
++_spec = importlib.util.spec_from_file_location("view_image_tool", REPO / "src/tools/view-image/tool.py")
++view_image = importlib.util.module_from_spec(_spec)
++_spec.loader.exec_module(view_image)
++
++NAME = "TestViewer"
++SCRATCH = REPO / "scratch" / NAME
++
++
++@pytest.fixture(autouse=True)
++def _clean():
++    yield
++    shutil.rmtree(SCRATCH, ignore_errors=True)
++
++
++def _png(path: Path):
++    from PIL import Image
++    path.parent.mkdir(parents=True, exist_ok=True)
++    Image.new("RGB", (40, 20), (200, 30, 30)).save(path)
++
++
++def test_an_image_in_the_callers_scratch_is_returned(tmp_path):
++    _png(SCRATCH / "a.png")
++    r = view_image.react_invoke({"path": "a.png"}, character_name=NAME)
++    assert r["status"] == "ok" and r["image"]["data_uri"].startswith("data:image/")
++
++
++def test_an_image_outside_the_callers_scratch_is_refused(tmp_path):
++    _png(tmp_path / "b.png")
++    _png(REPO / "scratch" / "SomeoneElse" / "c.png")
++    try:
++        for path in (str(tmp_path / "b.png"), "../SomeoneElse/c.png"):
++            r = view_image.react_invoke({"path": path}, character_name=NAME)
++            assert r["status"] == "error" and "image" not in r, path
++    finally:
++        shutil.rmtree(REPO / "scratch" / "SomeoneElse", ignore_errors=True)
++
++
++def test_a_link_in_scratch_that_leads_out_is_refused(tmp_path):
++    _png(tmp_path / "d.png")
++    SCRATCH.mkdir(parents=True, exist_ok=True)
++    (SCRATCH / "link.png").symlink_to(tmp_path / "d.png")
++    r = view_image.react_invoke({"path": "link.png"}, character_name=NAME)
++    assert r["status"] == "error" and "image" not in r
++
++
++def test_a_damaged_image_is_refused(tmp_path):
++    # PIL reads the header lazily; a cut-off file must still be refused, not
++    # sent to the model at full size.
++    _png(tmp_path / "whole.png")
++    SCRATCH.mkdir(parents=True, exist_ok=True)
++    data = (tmp_path / "whole.png").read_bytes()
++    (SCRATCH / "cut.png").write_bytes(data[: len(data) // 2])
++    r = view_image.react_invoke({"path": "cut.png"}, character_name=NAME)
++    assert r["status"] == "error" and "image" not in r
+diff --git a/tests/test_worker_code.py b/tests/test_worker_code.py
+index efa118a7..227e7ff6 100644
+--- a/tests/test_worker_code.py
++++ b/tests/test_worker_code.py
+@@ -41,6 +41,7 @@ def _clean():
+ 
+ class _Backend:
+     last_finish_reason = None
++    supports_image_input = True
+ 
+     def __init__(self, emissions):
+         self.emissions = list(emissions)
+@@ -214,3 +215,62 @@ def test_a_folder_reached_through_a_link_is_refused_and_one_swapped_for_a_link_s
+     data.rename(moved)
+     data.symlink_to(tmp_path / 'elsewhere')          # as another worker might leave it
+     assert tools['exec-script'][1]({'script': 'ls'}).startswith('ERROR:')
++
++
++@pytest.mark.skipif(not (REPO / 'sandbox_venv').is_dir(), reason="no sandbox_venv")
++def test_the_worker_python_has_the_sandbox_packages(tmp_path):
++    # A folder scope does not include the repo, where the venv's interpreter
++    # lives; without it `python3` was the bare system one (2026-11-27).
++    # The output joins the two module names, a string neither the script's
++    # echo nor a traceback of it contains.
++    host = _Host(tmp_path, [script("python3 -c 'import numpy, pandas; print(numpy.__name__ + pandas.__name__)' 2>&1"), DONE])
++    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
++    _result(host)
++    assert 'numpypandas' in host.backend.seen[1]
++
++
++PAGE = ("<html><body style='background:#204'><p id=k style='color:#fff;font-size:40px'>none</p>"
++        "<script>addEventListener('keydown', e => k.textContent = 'key:' + e.key)</script></body></html>")
++
++
++@pytest.mark.skipif(not (REPO / 'sandbox_venv' / 'ms-playwright').is_dir(),
++                    reason="no headless browser in sandbox_venv")
++def test_the_worker_screenshots_its_page_and_sees_the_screenshot(tmp_path):
++    shot = ("cat > $SCRATCH/p.html <<'H'\n" + PAGE + "\nH\n"
++            "python3 - <<'P'\nimport os\nfrom playwright.sync_api import sync_playwright\n"
++            "with sync_playwright() as p:\n"
++            "    pg = p.chromium.launch().new_page(viewport={'width': 400, 'height': 200})\n"
++            "    pg.goto('file://' + os.environ['SCRATCH'] + '/p.html')\n"
++            "    pg.keyboard.press('ArrowLeft')\n"
++            "    print('PAGE-SAYS', pg.inner_text('#k'))\n"
++            "    pg.screenshot(path=os.environ['SCRATCH'] + '/shot.png')\nP\n")
++    host = _Host(tmp_path, [script(shot),
++                            {'thought': 't', 'tool': 'view-image', 'path': 'shot.png'},
++                            DONE])
++    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
++    _result(host, timeout=120)
++    assert 'PAGE-SAYS key:ArrowLeft' in host.backend.seen[1]
++    after = host.backend.seen[2]
++    assert isinstance(after, list), "the call after view-image carried no image"
++    assert after[1]['image_url']['url'].startswith('data:image/')
++
++
++def test_a_worker_given_no_folder_cannot_view_images(tmp_path):
++    # The default tool list, so the test fails if view-image joins it.
++    host = _Host(tmp_path, [{'thought': 't', 'tool': 'view-image', 'path': 'x.png'}, DONE])
++    host._run_dispatch('a', 'research', 'q')
++    _result(host)
++    assert isinstance(host.backend.seen[1], str)
++    assert "unknown tool 'view-image'" in host.backend.seen[1]
++
++
++def test_an_image_viewed_on_the_last_step_reaches_the_last_word(tmp_path):
++    # When the steps run out, the worker is asked once more to report. An
++    # image its log says is attached must be attached to that call too.
++    make = script("python3 -c \"from PIL import Image; Image.new('RGB', (8, 8)).save('$SCRATCH/a.png')\"")
++    view = {'thought': 't', 'tool': 'view-image', 'path': 'a.png'}
++    host = _Host(tmp_path, [make] + [view] * 11 + [DONE])
++    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
++    _result(host)
++    last = host.backend.seen[-1]
++    assert isinstance(last, list) and last[1]['image_url']['url'].startswith('data:image/')

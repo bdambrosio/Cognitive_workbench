@@ -1,0 +1,122 @@
+diff --git a/docs/character_evaluator.md b/docs/character_evaluator.md
+index fd9acc23..645cddad 100644
+--- a/docs/character_evaluator.md
++++ b/docs/character_evaluator.md
+@@ -46,7 +46,7 @@ The evaluator assessment is passed into chat generation via `build_orientation_s
+ 
+ - **Relevant agent concerns** — which character concerns the event touches, at what level
+ - **User concern relevance** — if any tracked user concerns match
+-- **Posture** — how to approach the exchange (derived from action + epistemic flags)
++- **Posture** — how to approach the exchange, in the evaluator LLM's own sentence; left out when it writes none
+ - **Epistemic constraint** — when the agent should hedge or verify before asserting
+ - **Idle orientation hint** — only when the user asks about idle/free-time behavior
+ 
+@@ -66,7 +66,7 @@ The evaluator can flag events requiring epistemic care:
+ - `requires_tool` — factual assertion would need tool verification
+ - `speculative` — response would involve speculation
+ 
+-These are expanded into posture guidance in the orientation summary.
++Each flag is expanded into a fixed sentence, shown as the Epistemic constraint line of the orientation summary.
+ 
+ ## Constraints (V2)
+ 
+diff --git a/src/character_evaluator.py b/src/character_evaluator.py
+index 23e57367..38bcaea6 100644
+--- a/src/character_evaluator.py
++++ b/src/character_evaluator.py
+@@ -139,14 +139,10 @@ def build_orientation_summary(
+                 epistemic_line = segment[len("epistemic:"):].strip()
+                 break
+ 
+-    # Posture: prefer the LLM-emitted prose. Fall back to the deterministic
+-    # mapping from action+epistemic+concerns only when posture wasn't
+-    # produced — this preserves executive_node compatibility while letting
+-    # chat-mode renders carry the LLM's own judgment.
++    # Posture: the LLM's own sentence. An empty one means default
++    # engagement, and no Posture line is shown; the epistemic line below
++    # still carries any constraint.
+     posture_text = str(assessment.get("posture", "") or "").strip()
+-    if not posture_text:
+-        action = (assessment.get("action_evaluation") or {}).get("action_choice", "no_action")
+-        posture_text = _derive_posture(action, epistemic_line, concern_line)
+ 
+     read_of_input = str(assessment.get("read_of_input", "") or "").strip()
+ 
+@@ -155,7 +151,7 @@ def build_orientation_summary(
+         lines.append(f"- Relevant agent concerns: {concern_line}")
+     if read_of_input:
+         lines.append(f"- Read of input: {read_of_input}")
+-    if posture_text and posture_text != "standard engagement":
++    if posture_text:
+         lines.append(f"- Posture: {posture_text}")
+     if epistemic_line:
+         lines.append(f"- Epistemic constraint: {epistemic_line}")
+@@ -166,33 +162,6 @@ def build_orientation_summary(
+             + "\n".join(lines))
+ 
+ 
+-def _derive_posture(action: str, epistemic: str, concerns: str) -> str:
+-    """Derive a short posture description from assessment fields."""
+-    parts: List[str] = []
+-
+-    if "status_unverified" in epistemic.lower() or "health-check" in epistemic.lower():
+-        parts.append("respond honestly; do not assert health without recent diagnostics")
+-    elif "tool consultation" in epistemic.lower() or "requires_tool" in epistemic.lower():
+-        parts.append("verify facts via tool before asserting")
+-    elif "speculation" in epistemic.lower():
+-        parts.append("flag speculative content clearly")
+-
+-    if action == "inform_user":
+-        if not parts:
+-            if "homeostasis" in concerns:
+-                parts.append("address status inquiry grounded in observable state")
+-            else:
+-                parts.append("direct conversational engagement")
+-    elif action == "no_action":
+-        parts.append("no response needed")
+-    elif action == "trigger_existing_goal":
+-        parts.append("advance existing goal")
+-    elif action == "formulate_new_goal":
+-        parts.append("establish new goal from user request")
+-
+-    return "; ".join(parts) if parts else "standard engagement"
+-
+-
+ # ── LLM prompt ──────────────────────────────────────────────────────────
+ 
+ EVALUATOR_SYSTEM_PROMPT = """\
+diff --git a/tests/test_character_evaluator.py b/tests/test_character_evaluator.py
+index 2dda7dae..5380a74e 100644
+--- a/tests/test_character_evaluator.py
++++ b/tests/test_character_evaluator.py
+@@ -260,7 +260,8 @@ def test_prompt_templates_have_placeholders():
+ # ── Orientation summary tests ──────────────────────────────────────────
+ 
+ def test_orientation_summary_from_greeting_assessment():
+-    """Orientation block for 'How are you functioning?' should include posture + epistemic."""
++    """With no posture from the LLM, the block shows the concerns and the
++    epistemic constraint, and no Posture line made up by the code."""
+     llm_output = {
+         "matters": "yes",
+         "concerns": ["homeostasis:strong", "attend_to_user:strong"],
+@@ -279,8 +280,8 @@ def test_orientation_summary_from_greeting_assessment():
+     assert "ORIENTATION" in summary
+     assert "homeostasis" in summary
+     assert "attend_to_user" in summary
+-    assert "health-check" in summary.lower() or "diagnostics" in summary.lower()
+-    assert "Posture:" in summary
++    assert "Epistemic constraint:" in summary and "health-check" in summary
++    assert "Posture:" not in summary
+ 
+ 
+ def test_orientation_summary_empty_when_no_assessment():
+@@ -288,8 +289,7 @@ def test_orientation_summary_empty_when_no_assessment():
+ 
+ 
+ def test_orientation_summary_uses_llm_posture_when_present():
+-    """When the LLM emits a posture string, the orientation block surfaces
+-    it directly rather than falling back to the deterministic mapping."""
++    """When the LLM emits a posture string, the orientation block shows it."""
+     llm_output = {
+         "matters": "yes",
+         "concerns": ["attend_to_user:moderate"],
