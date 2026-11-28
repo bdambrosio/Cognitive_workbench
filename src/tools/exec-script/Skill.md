@@ -1,6 +1,6 @@
 ---
 name: exec-script
-description: Run a bash/shell script, or write code and execute it — sandboxed, with a persistent scratch directory and scientific Python. Read-only elsewhere, no network.
+description: Run a bash/shell script, or write code and execute it — sandboxed, with a persistent scratch directory, scientific Python, and a headless browser (Playwright, from Python) to screenshot a page you built. Read-only elsewhere, no network.
 args:
   script: required string — the bash script text to execute
 ---
