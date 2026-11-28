@@ -176,8 +176,12 @@ BENCH_CHECK_SECONDS = 600
 #: Most rows, and most seconds, the CHANGE LIST takes.
 CHANGE_LIST_ROWS = 40
 CHANGE_LIST_SECONDS = 120
-#: Lines of the harness's run of the measure shown beside the worker's GOAL.
-GOAL_MEASURE_LINES = 5
+#: What of the harness's run of the measure is shown beside the worker's
+#: GOAL: its first and last non-blank lines (a test run's summary is last),
+#: each cut to a length.
+GOAL_HEAD_LINES = 2
+GOAL_TAIL_LINES = 3
+GOAL_LINE_CHARS = 300
 #: Most images the rubric's judge is shown: the newest the measure wrote.
 RUBRIC_MAX_IMAGES = 4
 RUBRIC_JUDGE_PROMPT = (
@@ -932,15 +936,20 @@ class BackgroundMixin:
         # a quotation is neither. The last one is the worker's own section.
         found = re.findall(r'^[ \t#*]{0,8}GOAL[ \t*]*(?=:|\r?$):?[ \t*]*\r?(?:\n\s*)?(\S[^\n]*)',
                            answer or '', re.MULTILINE)
-        said = found[-1].strip() if found else "(the report has no GOAL section)"
+        # Line separators and control characters in the worker's words would
+        # make what follows them look like a line of the harness's own.
+        said = (re.sub(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]', ' ', found[-1]).strip()
+                if found else "(the report has no GOAL section)")
         if bench:
             if measured is None:
                 return (f"GOAL as the worker reported it: {said}; the harness did not "
                         f"run the measure, so the result is unchecked.")
-            first = [ln for ln in measured.splitlines() if ln.strip()][:GOAL_MEASURE_LINES]
+            lines = [ln[:GOAL_LINE_CHARS] for ln in measured.splitlines() if ln.strip()]
+            if len(lines) > GOAL_HEAD_LINES + GOAL_TAIL_LINES:
+                lines = (lines[:GOAL_HEAD_LINES] + ["[...]"] + lines[-GOAL_TAIL_LINES:])
             return (f"GOAL as the worker reported it: {said}\n"
-                    f"The harness's run of the measure printed (first lines):\n"
-                    + _quoted_lines("\n".join(first) or "(nothing)"))
+                    f"The harness's run of the measure printed (its first and last lines):\n"
+                    + _quoted_lines("\n".join(lines) or "(nothing)"))
         try:
             ok, total, unread = quote_counts(answer, source_text)
             checked = ("no quotations" if not total else f"{ok} of {total} found")

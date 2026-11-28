@@ -517,8 +517,17 @@ def test_a_bench_goal_is_shown_beside_what_the_harness_measured(tmp_path):
 def test_a_bench_goal_says_unchecked_when_the_measure_was_not_run(tmp_path):
     host = _bench_host(tmp_path, [script('cp -r . "$SCRATCH"/ && echo copied'),
                                   {'thought': 't', 'tool': 'ask', 'question': 'which?'},
+                                  # The leg's report after `ask`, which leaves the task waiting.
                                   {'thought': 't', 'tool': 'respond', 'text': _BENCH_REPORT}])
     host._run_dispatch('a', 'research', 'q', None, 2, str(host.root / 'data'), 'SPEED above 3', _MEASURE)
     _result(host)
     obs = host._run_task('stop', 'a')
     assert 'the harness did not run the measure, so the result is unchecked' in obs
+
+
+def test_a_bench_goal_shows_the_last_lines_where_a_summary_is_and_cuts_long_ones():
+    from chat.background import BackgroundMixin
+    out = "banner\nplatform\n" + "\n".join(f"test {n} ok" for n in range(20)) + "\n" + "x" * 5000 + "\n20 passed"
+    line = BackgroundMixin._goal_line('GOAL\nmet: all pass', '', True, out)
+    assert '| banner' in line and '| 20 passed' in line and '| [...]' in line
+    assert len(line) < 1500
