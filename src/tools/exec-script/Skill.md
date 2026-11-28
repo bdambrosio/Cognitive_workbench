@@ -40,7 +40,9 @@ The script is not reviewed or approved — it is contained.
 - **Python 3.13 with numpy, scipy, pandas, sympy, matplotlib, pillow,
   pytest, torch (CPU only), sentence_transformers, fastapi, uvicorn and
   requests.** Plain `python3` is already that interpreter. Also `gcc`,
-  `jq`, `bc`. No `node`, no browser.
+  `jq`, `bc`. No `node`.
+- **A headless browser** (Chromium, driven from Python with `playwright`),
+  for looking at a page you wrote. See "Seeing a page you built" below.
 - **No network.** `pip install` will not work, and neither will fetching —
   use `fetch-text` / `tavily` / `search-web` for anything off-machine.
 
@@ -82,5 +84,19 @@ to an unsandboxed shell.
   `exec-script` is the catch-all for what they don't.
 - It cannot change the repo, only `$SCRATCH`. If a task needs a source file
   edited or a service touched, this is the wrong tool.
-- A plot saved to `$SCRATCH` is a real file on disk, but you will not see it
-  come back — only text returns through the observation.
+- A plot or screenshot saved to `$SCRATCH` comes back only as text here. To
+  see it, call `view-image` with its path.
+
+## Seeing a page you built
+
+Open the page from a `file://` path, press keys if it takes them, and save a
+screenshot to `$SCRATCH`; then look at it with `view-image`. All in one
+script; nothing keeps running after it ends.
+
+```json
+{"thought": "check the game draws and moves", "tool": "exec-script", "script": "python3 - <<'EOF'\nimport os\nfrom playwright.sync_api import sync_playwright\nwith sync_playwright() as p:\n    page = p.chromium.launch().new_page(viewport={'width': 800, 'height': 600})\n    page.goto('file://' + os.environ['SCRATCH'] + '/game/index.html')\n    page.screenshot(path=os.environ['SCRATCH'] + '/before.png')\n    page.keyboard.down('ArrowLeft'); page.wait_for_timeout(500); page.keyboard.up('ArrowLeft')\n    page.screenshot(path=os.environ['SCRATCH'] + '/after.png')\nEOF"}
+```
+
+Then `{"tool": "view-image", "path": "before.png"}` and the same for
+`after.png`. `page.on('console', lambda m: print(m.text))` before `goto`
+prints the page's console messages, including its errors.

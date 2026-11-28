@@ -150,6 +150,15 @@ class Subagent:
         self.trace_path = None
         self.exit_reason: Optional[str] = None
         self.steps = 0
+        # The most recent image a tool returned (view-image), sent with every
+        # later model call of this run, as in the main loop: a retry after a
+        # parse failure must still see it. Never written to the log or trace.
+        self._image_uri: Optional[str] = None
+
+    def attach_image(self, data_uri: str, label: str = '') -> None:
+        """Show this image to the model from the next call on, in place of
+        any image attached before."""
+        self._image_uri = data_uri
 
     # -- subclass surface ------------------------------------------------
 
@@ -317,9 +326,14 @@ class Subagent:
         # minutes for no progress. Reset on any emission that parses.
         budget = self.max_tokens
         for i in range(self.max_iters):
+            user_content: Any = _build_user_msg()
+            if self._image_uri is not None:
+                # Text first, then the image, the order vLLM expects.
+                user_content = [{'type': 'text', 'text': user_content},
+                                {'type': 'image_url', 'image_url': {'url': self._image_uri}}]
             messages = [
                 {'role': 'system', 'content': sys_prompt},
-                {'role': 'user', 'content': _build_user_msg()},
+                {'role': 'user', 'content': user_content},
             ]
             try:
                 raw = self.llm_backend.chat(

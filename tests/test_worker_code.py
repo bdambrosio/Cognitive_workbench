@@ -41,6 +41,7 @@ def _clean():
 
 class _Backend:
     last_finish_reason = None
+    supports_image_input = True
 
     def __init__(self, emissions):
         self.emissions = list(emissions)
@@ -214,3 +215,49 @@ def test_a_folder_reached_through_a_link_is_refused_and_one_swapped_for_a_link_s
     data.rename(moved)
     data.symlink_to(tmp_path / 'elsewhere')          # as another worker might leave it
     assert tools['exec-script'][1]({'script': 'ls'}).startswith('ERROR:')
+
+
+def test_the_worker_python_has_the_sandbox_packages(tmp_path):
+    # A folder scope does not include the repo, where the venv's interpreter
+    # lives; without it `python3` was the bare system one (2026-11-27).
+    # The output joins the two module names, a string neither the script's
+    # echo nor a traceback of it contains.
+    host = _Host(tmp_path, [script("python3 -c 'import numpy, pandas; print(numpy.__name__ + pandas.__name__)' 2>&1"), DONE])
+    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
+    _result(host)
+    assert 'numpypandas' in host.backend.seen[1]
+
+
+PAGE = ("<html><body style='background:#204'><p id=k style='color:#fff;font-size:40px'>none</p>"
+        "<script>addEventListener('keydown', e => k.textContent = 'key:' + e.key)</script></body></html>")
+
+
+@pytest.mark.skipif(not (REPO / 'sandbox_venv' / 'ms-playwright').is_dir(),
+                    reason="no headless browser in sandbox_venv")
+def test_the_worker_screenshots_its_page_and_sees_the_screenshot(tmp_path):
+    shot = ("cat > $SCRATCH/p.html <<'H'\n" + PAGE + "\nH\n"
+            "python3 - <<'P'\nimport os\nfrom playwright.sync_api import sync_playwright\n"
+            "with sync_playwright() as p:\n"
+            "    pg = p.chromium.launch().new_page(viewport={'width': 400, 'height': 200})\n"
+            "    pg.goto('file://' + os.environ['SCRATCH'] + '/p.html')\n"
+            "    pg.keyboard.press('ArrowLeft')\n"
+            "    print('PAGE-SAYS', pg.inner_text('#k'))\n"
+            "    pg.screenshot(path=os.environ['SCRATCH'] + '/shot.png')\nP\n")
+    host = _Host(tmp_path, [script(shot),
+                            {'thought': 't', 'tool': 'view-image', 'path': 'shot.png'},
+                            DONE])
+    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
+    _result(host, timeout=120)
+    assert 'PAGE-SAYS key:ArrowLeft' in host.backend.seen[1]
+    after = host.backend.seen[2]
+    assert isinstance(after, list), "the call after view-image carried no image"
+    assert after[1]['image_url']['url'].startswith('data:image/')
+
+
+def test_a_worker_given_no_folder_cannot_view_images(tmp_path):
+    # The default tool list, so the test fails if view-image joins it.
+    host = _Host(tmp_path, [{'thought': 't', 'tool': 'view-image', 'path': 'x.png'}, DONE])
+    host._run_dispatch('a', 'research', 'q')
+    _result(host)
+    assert isinstance(host.backend.seen[1], str)
+    assert "unknown tool 'view-image'" in host.backend.seen[1]

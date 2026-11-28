@@ -132,7 +132,17 @@ WORKER_CODE_ENTRY = (
     "`python3` has numpy, scipy, pandas, sympy and matplotlib. A call is stopped "
     "after 5 minutes, or if it prints more than a million characters, or if it "
     "uses more than 16 GB of memory. Do arithmetic here, not in your head, and print the figures "
-    "your answer uses.")
+    "your answer uses. To look at a page you wrote, the sandbox has a headless "
+    "browser: in Python, `from playwright.sync_api import sync_playwright`, open "
+    "the page as a `file://` path, press keys if it takes them, and save a "
+    "screenshot under `$SCRATCH`; then call view-image to see it.")
+#: The tool a worker given a folder uses to see an image it saved.
+RESEARCH_IMAGE_TOOL = 'view-image'
+WORKER_IMAGE_ENTRY = (
+    '`{"thought": "<one terse sentence>", "tool": "view-image", "path": <string>}` — '
+    "see an image file you saved under `$SCRATCH` (a screenshot or a plot); the "
+    "path may be relative to `$SCRATCH`. The image is attached to what you see "
+    "next. Files anywhere else are refused.")
 #: Built-in tools a research worker also gets. Both are subagents that only
 #: read: recall reads her memory directory, inspect reads the repository.
 RESEARCH_BUILTINS = {
@@ -528,10 +538,12 @@ class BackgroundMixin:
         timer.start()
 
     def _worker_tools(self, names: List[str], backend, worker_name: str,
-                      folder: Optional[str] = None) -> Dict[str, Any]:
+                      folder: Optional[str] = None,
+                      on_image: Optional[Any] = None) -> Dict[str, Any]:
         """Tool name -> (catalog entry, handler) for one worker. Every call
         uses the worker's backend and, for the vault, the worker's name. With
-        a `folder`, the worker also gets exec-script, confined to it."""
+        a `folder`, the worker also gets exec-script, confined to it, and
+        view-image, which hands what it shows to `on_image`."""
         from chat.subagents.recall import recall as _recall
 
         def args_of(action: Dict[str, Any]) -> Dict[str, Any]:
@@ -575,6 +587,9 @@ class BackgroundMixin:
                     character_name=worker_name, exec_scope=scope,
                     limits=WORKER_SCRIPT_LIMITS)
             tools[RESEARCH_CODE_TOOL] = (WORKER_CODE_ENTRY, run_script)
+            tools[RESEARCH_IMAGE_TOOL] = (WORKER_IMAGE_ENTRY, lambda a: self._invoke_tool_outside_turn(
+                RESEARCH_IMAGE_TOOL, {'path': a.get('path', '')}, backend,
+                character_name=worker_name, on_image=on_image))
         return tools
 
     @staticmethod
@@ -640,8 +655,9 @@ class BackgroundMixin:
                     and TASK_SECONDS - st['elapsed_s'] > 120)
         try:
             ws = self._make_workspace(worker_name)
-            tools = self._worker_tools(st['tools'], backend, worker_name,
-                                       st.get('folder'))
+            tools = self._worker_tools(
+                st['tools'], backend, worker_name, st.get('folder'),
+                on_image=lambda uri, name: self._task_workers[label].attach_image(uri, name))
             answer = str(st.get('interim') or '')
             why = ''            # set when the task ends without a finished answer
             while True:

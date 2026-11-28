@@ -198,7 +198,8 @@ class ToolsMixin:
     def _invoke_tool_outside_turn(self, name: str, tool_args: Dict[str, Any],
                                   backend, character_name: Optional[str] = None,
                                   exec_scope: Optional[Dict[str, List[str]]] = None,
-                                  limits: Optional[Dict[str, int]] = None) -> str:
+                                  limits: Optional[Dict[str, int]] = None,
+                                  on_image: Optional[Any] = None) -> str:
         """Call a discovered tool from a background worker and return its
         OK:/EMPTY:/ERROR: observation. Unlike `_dispatch_discovered_tool`
         this touches no per-turn state: no $stepN resolution, no canvas, no
@@ -207,7 +208,9 @@ class ToolsMixin:
         the character's own (a research worker's name). A tool that runs in
         the sandbox (it takes `exec_scope`) is called only with a scope the
         caller names: without one the sandbox would show the whole checkout
-        with no masks, so the call is refused."""
+        with no masks, so the call is refused. An image the tool returns
+        (view-image) is handed to `on_image(data_uri, label)` when the caller
+        gives one, and dropped otherwise."""
         mod = self._load_discovered_tool_module(name)
         invoke = getattr(mod, "react_invoke", None) if mod is not None else None
         if invoke is None:
@@ -230,6 +233,15 @@ class ToolsMixin:
         text = str(result.get("text", "")).strip()
         status = result.get("status")
         if status == "ok":
+            img = result.get("image")
+            if on_image is not None and isinstance(img, dict) and img.get("data_uri"):
+                label = str(img.get("label") or "image").strip()
+                if backend.supports_image_input:
+                    on_image(img["data_uri"], label)
+                    text = (text + f" [{label} attached as an image below]").strip()
+                else:
+                    text = (text + f" [{label} not attached: this model route "
+                                   f"does not accept images]").strip()
             return "OK: " + text
         if status == "empty":
             return "EMPTY: " + (text or f"{name} produced no result")
@@ -600,7 +612,9 @@ class ToolsMixin:
             "`exec-script` in a sandbox that shows it that one folder, read-only, and a "
             "directory of its own to write in, with no network and nothing else of the "
             "checkout. The folder must be one your own exec-script can read. Use it for "
-            "work on data files, where the figures must come from a script. What it "
+            "work on data files, where the figures must come from a script, and for "
+            "building a page or small app: such a worker also has a headless browser and "
+            "`view-image`, so it can take a screenshot and look at it. What it "
             "writes is kept in `scratch/<your name>-worker-<label>/`. "
             "A worker with a further leg still to run may end a "
             "leg with a question for you; it then waits, and you answer with `task`. "

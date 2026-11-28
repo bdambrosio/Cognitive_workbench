@@ -59,6 +59,7 @@ _SANDBOX_HF_HOME = _PROJECT_ROOT / "sandbox_models"
 # which is deliberately not bound.) Absent, the script falls back to the
 # bare system python.
 _SANDBOX_VENV_BIN = _PROJECT_ROOT / "sandbox_venv" / "bin"
+_SANDBOX_BROWSERS = _PROJECT_ROOT / "sandbox_venv" / "ms-playwright"
 
 
 def _scratch_dir(agent_name):
@@ -85,7 +86,12 @@ def _scope_binds(scope: Dict[str, List[str]]) -> Tuple[List[str], str]:
     argv: List[str] = []
     for p in scope.get("read") or []:
         argv += ["--ro-bind", p, p]
-    for p in (_SANDBOX_VENV_BIN.parent, _SANDBOX_HF_HOME):
+    # The venv's `python` is a link to an interpreter outside the venv
+    # (sandbox_python/). Without that directory too, the link is dead in a
+    # scope that does not include the repo, and `python3` falls back to the
+    # bare system one with none of the venv's packages (found 2026-11-27).
+    interpreter = Path(os.path.realpath(_SANDBOX_VENV_BIN / "python")).parent.parent
+    for p in (_SANDBOX_VENV_BIN.parent, interpreter, _SANDBOX_HF_HOME):
         if p.is_dir():
             argv += ["--ro-bind", str(p), str(p)]
     return argv, (scope.get("read") or [None])[0]
@@ -204,6 +210,10 @@ def _sandbox_argv(script_text: str, scratch: Path,
     # cwd is the repo root so reading source needs no path juggling;
     # $SCRATCH is how a script reaches the one place it can write.
     env["SCRATCH"] = str(scratch)
+    # The headless browser Playwright drives is installed under the
+    # sandbox venv, because ~/.cache is not bound.
+    if _SANDBOX_BROWSERS.is_dir():
+        env["PLAYWRIGHT_BROWSERS_PATH"] = str(_SANDBOX_BROWSERS)
     if _SANDBOX_HF_HOME.is_dir():
         env["HF_HOME"] = str(_SANDBOX_HF_HOME)
     for key, value in env.items():
