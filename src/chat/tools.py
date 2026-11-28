@@ -566,18 +566,26 @@ class ToolsMixin:
         tools.append(("dispatch",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"dispatch\", "
             "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\"|\"research\", "
-            "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only)}` — "
+            "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only), "
+            "\"legs\": <1 to 4> (optional, research only)}` — "
             "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
             "`research` is a separate worker with no memory of this conversation: it gets only "
             "the query, so the query must say what to find, from which kind of source, and for "
-            "what period. It has 12 steps and these tools: "
+            "what period. It works in legs of 12 steps and runs one leg unless you give "
+            "`legs`. With more, when a leg runs out of steps the next starts from the "
+            "worker's own notes, without waking you, up to `legs` legs, 30 minutes and 60 "
+            "steps in all; give more than one for a question that needs several sources "
+            "read. Its tools: "
             + ", ".join(self._research_tool_names()) + ". All of them only read or compute, "
             "except that `obsidian` can also write: a worker's notes go to "
             "`CW/<your name>-worker-<label>/` in the vault, not to your own area. `tools` "
             "narrows the list for one worker. The label of a research dispatch is the "
             "worker's name, so it may contain only letters, digits, hyphens and "
             "underscores. It reports findings as claim, exact quotation and source, then what it "
-            "could not verify and what it did not reach. "
+            "could not verify and what it did not reach. Under the report a program adds a "
+            "QUOTE CHECK: each quotation compared with the text the worker's tools returned, "
+            "marked found or NOT FOUND. A worker with a further leg still to run may end a "
+            "leg with a question for you; it then waits, and you answer with `task`. "
             "It returns at once. Results are held until every dispatch you have running has "
             "finished; then each result, or its failure, is put "
             "in the input of your next turn of any kind under 'Background results', tagged "
@@ -585,6 +593,32 @@ class ToolsMixin:
             "a label you will recognise later; a label still running cannot be reused. At "
             "most three run at once. The result is a tool's output, not your own reasoning: "
             "check it as you would any other observation. Non-terminal — the loop continues."))
+        # Research inside the turn, and the control of research tasks
+        # (2026-11-27, agreed with Jill).
+        tools.append(("research",
+            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"research\", "
+            "\"query\": <string>, \"tools\": [<tool name>, ...] (optional)}` — "
+            "the same worker as a research dispatch, run inside this turn: the turn waits "
+            "for it: one leg of 12 steps, and after 3 minutes it is told to report (a tool "
+            "call already under way finishes first). Use it when your reply will "
+            "state a figure, a quotation or what a document says, and you have not read "
+            "that source in this turn: the worker reads the source and its report carries "
+            "the QUOTE CHECK. `search-web` returns a model's summary of sources and is "
+            "not a substitute for that. For a question with several independent parts, "
+            "or one that needs more than a few minutes, dispatch workers instead and "
+            "tell the person you will report when they finish. For a fact you can state "
+            "from the prompt or from this turn's observations, use neither. The worker "
+            "gets only the query. Non-terminal — the loop continues."))
+        tools.append(("task",
+            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"task\", "
+            "\"op\": \"list\"|\"status\"|\"answer\"|\"stop\"|\"resume\", "
+            "\"label\": <the dispatch label>, \"text\": <string, for answer>}` — "
+            "research tasks you dispatched. `list` shows every task and its state. "
+            "`status` shows one: its legs, steps, time, its question if it is waiting, "
+            "and its last interim report. `answer` gives a waiting worker your answer "
+            "and starts its next leg. `stop` ends a task; it still reports what it had "
+            "found, with the quote check. `resume` continues a task that a restart cut "
+            "off. Non-terminal — the loop continues."))
         # The action list (2026-10-22, Bruce's request, agreed with Jill).
         tools.append(("actions",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"actions\", "

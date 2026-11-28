@@ -10,6 +10,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger('chat_loop')
 
+
+def _embedder_lock():
+    """The process-wide lock around the shared embedding model."""
+    from infospace_resource_manager import InfospaceResourceManager
+    return InfospaceResourceManager._embedder_lock
+
 _AGENT_THREADS_COLLECTION_NAME  = "agent_threads"
 
 
@@ -220,9 +226,12 @@ class ThreadsMixin:
                     f"embedder unavailable")
                 return []
             import numpy as np
-            turn_emb = embedder.encode(
-                text, normalize_embeddings=True, convert_to_numpy=True,
-                show_progress_bar=False)
+            # The model is one instance shared by every loop and worker in
+            # the process; the store's own calls hold this lock too.
+            with _embedder_lock():
+                turn_emb = embedder.encode(
+                    text, normalize_embeddings=True, convert_to_numpy=True,
+                    show_progress_bar=False)
             # Cache for reuse by _update_thread_centroids in
             # _post_turn_work — same embedding feeds both activation
             # readout and post-turn centroid drift.

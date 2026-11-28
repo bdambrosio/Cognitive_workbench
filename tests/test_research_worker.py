@@ -3,11 +3,15 @@ tools whose Skill.md declares `read_only: true`. The tools here are real
 tool directories read by the real discovery code; only the model is scripted."""
 import json
 import queue
+import shutil
 import sys
 import time
+
+import pytest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+SRC = Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(SRC))
 
 from chat.background import BackgroundMixin  # noqa: E402
 from chat.tools import ToolsMixin  # noqa: E402
@@ -39,10 +43,21 @@ class _Backend:
         return json.dumps(self.emissions.pop(0))
 
 
+WORLD = "_test_research_worker"
+
+
+@pytest.fixture(autouse=True)
+def _remove_test_world():
+    """Workers keep their workspace under scenarios/<world>/; remove it."""
+    yield
+    shutil.rmtree(SRC.parent / "scenarios" / WORLD, ignore_errors=True)
+
+
 class _Host(ToolsMixin, BackgroundMixin):
     character_name = "TestJill"
     _omitted_tools = ()
     _reasoning_effort = None
+    config = {"world_config": {"world_name": WORLD}}
 
     def __init__(self, tmp: Path, emissions=()):
         self._mem = tmp / 'memory'

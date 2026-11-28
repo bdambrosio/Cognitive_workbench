@@ -40,6 +40,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger('chat_loop')
 
+
+def _embedder_lock():
+    """The process-wide lock around the shared embedding model."""
+    from infospace_resource_manager import InfospaceResourceManager
+    return InfospaceResourceManager._embedder_lock
+
 _SCHEMA_VERSION = 1
 _STATE_FILE = 'disposition_state.jsonl'
 
@@ -198,8 +204,9 @@ class DispositionMixin:
                     f"[{self.character_name}] disposition topic_fit: embedder unavailable")
                 return None
             import numpy as np
-            emb = embedder.encode(text, normalize_embeddings=True,
-                                  convert_to_numpy=True, show_progress_bar=False)
+            with _embedder_lock():
+                emb = embedder.encode(text, normalize_embeddings=True,
+                                      convert_to_numpy=True, show_progress_bar=False)
             best_name, best_cos = None, None
             for t in threads:
                 c = t.get('centroid_embedding') or []
@@ -379,8 +386,9 @@ def derive_precedent_density(prior_states: List[Dict[str, Any]],
         if not window:
             return {'n_precedents': 0, 'n_judged': 0}
         texts = [((r.get('concern') or {}).get('text') or '') for r in window]
-        embs = embedder.encode(texts + [text], normalize_embeddings=True,
-                               convert_to_numpy=True, show_progress_bar=False)
+        with _embedder_lock():
+            embs = embedder.encode(texts + [text], normalize_embeddings=True,
+                                   convert_to_numpy=True, show_progress_bar=False)
         sims = np.dot(embs[:-1], embs[-1])
         near = [r for r, s in zip(window, sims) if float(s) >= _PRECEDENT_SIM]
         judged = judged_concern_ids or set()

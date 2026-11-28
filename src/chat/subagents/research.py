@@ -22,15 +22,22 @@ a search tool and then read the page, and its report format separates what
 it read from what it was only told.
 """
 
+import re
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from chat.subagents.subagent import Subagent
 
-#: Characters of one observation kept in the worker's log. A fetched page
-#: can run to tens of thousands of characters and the log is resent on
-#: every step.
+#: Characters of one observation kept in the worker's log when there is no
+#: workspace to hold the rest.
 MAX_OBSERVATION_CHARS = 12000
+#: With a workspace, a result up to this size is shown whole in the log; a
+#: longer one is shown up to SHOWN_CHARS and the worker reads the rest from
+#: its Note.
+INLINE_CHARS = 6000
+SHOWN_CHARS = 3000
+#: Most that one `read` returns.
+READ_CHARS = 8000
 
 
 class ResearchSubagent(Subagent):
@@ -43,14 +50,37 @@ class ResearchSubagent(Subagent):
     def __init__(self, tools: Dict[str, Tuple[str, Callable[[Dict[str, Any]], str]]],
                  llm_backend, trace_dir: Path, *,
                  reasoning_effort: Optional[str] = None,
-                 name: Optional[str] = None):
+                 name: Optional[str] = None,
+                 workspace=None,
+                 deadline: Optional[float] = None,
+                 legs_left: int = 0,
+                 can_ask: bool = True):
         """`tools` maps a tool name to (catalog entry, handler). The handler
         takes the emitted action and returns an OK:/EMPTY:/ERROR: observation.
         `name` is the worker's name in the vault, given only when the vault
-        tool is among its tools."""
-        super().__init__(llm_backend, trace_dir, reasoning_effort=reasoning_effort)
+        tool is among its tools. `workspace` is the worker's private Notes
+        store (chat/subagents/workspace.py). `legs_left` is how many further
+        legs the task may run after this one."""
+        super().__init__(llm_backend, trace_dir, reasoning_effort=reasoning_effort,
+                         deadline=deadline)
         self._tools = tools
         self._name = name
+        self._ws = workspace
+        self._legs_left = legs_left
+        self._can_ask = can_ask
+        #: Set by the `ask` primitive: a question for the dispatching agent.
+        self.question: Optional[str] = None
+        #: True once the worker was refused a tool because its time was up.
+        self.hit_deadline = False
+
+    def budget_exhausted_observation(self) -> str:
+        self.hit_deadline = True
+        if self._legs_left:
+            return ("ERROR: this leg has used its time and no further tool will "
+                    "run in it. Another leg will follow from your notes. Respond "
+                    "NOW with what is established, what is still to do and which "
+                    "Notes matter.")
+        return super().budget_exhausted_observation()
 
     def precheck(self, query: str) -> Optional[str]:
         if not self._tools:
@@ -58,23 +88,127 @@ class ResearchSubagent(Subagent):
         return None
 
     def last_word_note(self) -> str:
+        if self._legs_left:
+            return ("NOTE: you are out of steps for this leg and no further "
+                    "tool will run in it. Another leg will follow and will be "
+                    "given your named notes, the index of your Notes and what "
+                    "you write now, but not this log. Emit a respond action "
+                    "now saying what is established, what is still to do and "
+                    "which Notes matter.")
         return ("NOTE: you are out of steps and no further tool will run. "
                 "Emit a respond action now, in the answer form: the findings "
                 "you verified, what you could not verify, and what you did "
                 "not reach.")
 
+    # -- primitives ----------------------------------------------------------
+
+    def _resolve(self, action: Dict[str, Any]) -> Dict[str, Any]:
+        """The action with any argument that is exactly a Note id replaced by
+        that Note's text."""
+        from chat.subagents.workspace import NOTE_ID
+        out = dict(action)
+        for k, v in action.items():
+            if k in ('thought', 'tool') or not isinstance(v, str):
+                continue
+            if NOTE_ID.fullmatch(v.strip()):
+                text = self._ws.text(v.strip())
+                if text is not None:
+                    # The Note holds the observation as it was returned; the
+                    # tool is given the content without the status prefix.
+                    out[k] = re.sub(r'^(?:OK|EMPTY): ', '', text, count=1)
+        return out
+
+    def _kept(self, tool: str, action: Dict[str, Any], obs: str) -> str:
+        """Store one tool result as a Note and return what the log shows."""
+        asked = next((str(action[k]) for k in ('query', 'url', 'path', 'expression')
+                      if isinstance(action.get(k), str)), '')
+        try:
+            nid = self._ws.store(obs, tool, asked)
+        except Exception as e:                                   # noqa: BLE001
+            return obs[:MAX_OBSERVATION_CHARS] + f"\n[not stored as a Note: {e}]"
+        if len(obs) <= INLINE_CHARS:
+            return f"{obs}\n[{nid}]"
+        return (obs[:SHOWN_CHARS].rstrip()
+                + f"\n[{nid}: {len(obs):,} chars in all; the first "
+                  f"{SHOWN_CHARS:,} are shown. Read more with "
+                  f'{{"tool": "read", "note": "{nid}", "start": {SHOWN_CHARS}}}]')
+
+    def _read(self, action: Dict[str, Any]) -> str:
+        text = self._ws.text(str(action.get('note') or '').strip())
+        if text is None:
+            return (f"ERROR: no Note {action.get('note')!r} in your workspace; give a "
+                    f"Note id, or the name of a note you wrote")
+        try:
+            start = max(0, int(action.get('start') or 0))
+        except (TypeError, ValueError):
+            return "ERROR: `start` must be a whole number of characters"
+        part = text[start:start + READ_CHARS]
+        if not part:
+            return f"EMPTY: that Note has {len(text):,} chars; nothing at {start:,}"
+        more = len(text) - (start + len(part))
+        return (f"OK: [{action.get('note')} chars {start:,} to {start + len(part):,} "
+                f"of {len(text):,}]\n{part}"
+                + (f"\n[{more:,} more; continue with start {start + len(part)}]"
+                   if more > 0 else ''))
+
+    def _search(self, action: Dict[str, Any]) -> str:
+        query = str(action.get('query') or '').strip()
+        if not query:
+            return "ERROR: search needs a `query`"
+        try:
+            hits = self._ws.search(query)
+        except Exception as e:                                   # noqa: BLE001
+            return f"ERROR: search failed: {e}"
+        if not hits:
+            return "EMPTY: nothing in your workspace matches"
+        return "OK: " + "\n\n".join(
+            f"[{nid}, similarity {score:.2f}]\n{passage}" for nid, score, passage in hits)
+
+    def _write(self, action: Dict[str, Any]) -> str:
+        name = str(action.get('name') or '').strip()
+        content = str(action.get('content') or '').strip()
+        if not name or not content:
+            return "ERROR: write needs a `name` and `content`"
+        try:
+            self._ws.write(name, content)
+        except Exception as e:                                   # noqa: BLE001
+            return f"ERROR: note not written: {e}"
+        return f"OK: your note {name!r} now holds {len(content):,} chars"
+
+    def _ask(self, action: Dict[str, Any]) -> str:
+        question = str(action.get('question') or '').strip()
+        if not question:
+            return "ERROR: ask needs a `question`"
+        self.question = question
+        return ("OK: your question is recorded and will be put to the agent "
+                "that dispatched you when this leg ends. End the leg now: emit "
+                "respond with what is established so far and what you will do "
+                "if no answer comes.")
+
     def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
-        def capped(handler):
+        if self._ws is None:
+            def capped(handler):
+                def run(action: Dict[str, Any]) -> str:
+                    obs = handler(action)
+                    if len(obs) > MAX_OBSERVATION_CHARS:
+                        obs = (obs[:MAX_OBSERVATION_CHARS].rstrip()
+                               + f"\n[cut at {MAX_OBSERVATION_CHARS} characters of "
+                                 f"{len(obs)}; ask for a narrower part if the tool "
+                                 f"allows it]")
+                    return obs
+                return run
+            return {name: capped(handler) for name, (_, handler) in self._tools.items()}
+
+        def kept(name, handler):
             def run(action: Dict[str, Any]) -> str:
-                obs = handler(action)
-                if len(obs) > MAX_OBSERVATION_CHARS:
-                    obs = (obs[:MAX_OBSERVATION_CHARS].rstrip()
-                           + f"\n[cut at {MAX_OBSERVATION_CHARS} characters of "
-                             f"{len(obs)}; ask for a narrower part if the tool "
-                             f"allows it]")
-                return obs
+                return self._kept(name, action, handler(self._resolve(action)))
             return run
-        return {name: capped(handler) for name, (_, handler) in self._tools.items()}
+        prims = {name: kept(name, handler) for name, (_, handler) in self._tools.items()}
+        prims.update({'read': self._read, 'search': self._search,
+                      'write': self._write})
+        if self._can_ask:
+            prims['ask'] = self._ask
+        return prims
 
     def system_prompt(self) -> str:
         catalog = "\n".join(f"- {entry}" for entry, _ in self._tools.values())
@@ -83,12 +217,53 @@ class ResearchSubagent(Subagent):
 ## Your name and the vault
 
 Your name is {self._name}. You can read and search the whole vault. A note you write is stored under `CW/{self._name}/`, and the result of the write gives its full path. Other workers have their own names and areas, so a note under another worker's name was written by that worker. Write a note only for material the dispatching agent should keep in full. After GAPS in your answer, add a heading NOTES WRITTEN with the path of every note you wrote, or "none"."""
-        return self._prompt(catalog) + vault
+        return self._prompt(catalog) + vault + self._workspace_prompt()
+
+    def _workspace_prompt(self) -> str:
+        if self._ws is None:
+            return ""
+        text = """
+
+## Your workspace
+
+Every tool result is kept whole as a Note in a workspace that only you can see. The result shown to you ends with its Note id in square brackets. A long result is shown only in part; the rest is in its Note.
+
+- `{"thought": "<one terse sentence>", "tool": "read", "note": "<Note id, or the name of a note you wrote>", "start": <character position, optional>}` — read a Note, up to 8,000 characters from `start`.
+- `{"thought": "<one terse sentence>", "tool": "search", "query": <string>}` — find passages by meaning across all your Notes and your own notes.
+- `{"thought": "<one terse sentence>", "tool": "write", "name": <short name>, "content": <string>}` — keep a note of your own: a plan, or findings so far. Writing a name again replaces that note.
+- `{"thought": "<one terse sentence>", "tool": "ask", "question": <string>}` — put a question to the agent that dispatched you, when you cannot go on without its answer. The leg ends and you are started again with the answer.
+
+Where a tool takes text as an argument, you may give a Note id in place of the text and the tool receives that Note's text.
+
+A quotation in your answer must come from a Note. After you answer, a program compares each QUOTE line with your Notes and reports any that is not found in them.
+
+The workspace is deleted when your task ends. What is to be kept goes in your answer."""
+        if not self._can_ask:
+            # A worker run inside a turn has nobody waiting to answer.
+            text = "\n".join(ln for ln in text.split("\n")
+                             if '"tool": "ask"' not in ln)
+        return text
 
     def _prompt(self, catalog: str) -> str:
-        return f"""You are a research worker. Another agent has given you one question and will combine your answer with the answers of other workers. You have no memory of earlier conversations and nobody to ask. Work from the query alone.
+        if self._legs_left:
+            steps = (f"You have {self.max_iters} steps in this leg. Each step is one "
+                     f"action. If the question needs more than that, do not cut the "
+                     f"work short: when the steps run out you are asked for an interim "
+                     f"report and another leg starts from your own notes. `respond` "
+                     f"ends the whole task, so use it when the answer is complete or "
+                     f"you can get no further. The exceptions are a `respond` you "
+                     f"are told to give because steps or time ran out, and one "
+                     f"that follows `ask`: those end only the leg.")
+        else:
+            steps = (f"You have {self.max_iters} steps. Each step is one action. Keep "
+                     f"the last step for `respond`.")
+        alone = ("You have no memory of earlier conversations. Work from the query "
+                 "alone" + ("; if you cannot go on without a decision from the agent "
+                            "that dispatched you, use `ask`." if self._can_ask and self._ws is not None
+                            else ", and there is nobody to ask."))
+        return f"""You are a research worker. Another agent has given you one question and will combine your answer with the answers of other workers. {alone}
 
-You have {self.max_iters} steps. Each step is one action. Keep the last step for `respond`.
+{steps}
 
 ## Method
 

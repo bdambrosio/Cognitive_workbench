@@ -8,7 +8,24 @@ discovered tools whose Skill.md declares `read_only: true`, plus recall and
 inspect, and `obsidian`. `obsidian` is the one tool a worker has that
 writes: each worker is named `<character>-worker-<label>` and the vault tool
 places its notes in `CW/<that name>/`, so a note shows which worker wrote it.
-`tools` on the dispatch narrows the list for one worker. Each finished
+`tools` on the dispatch narrows the list for one worker.
+
+A research dispatch is a TASK (2026-11-27, agreed with Jill). The worker has
+a private workspace, its own Notes store, made when the task starts and
+deleted when it ends (chat/subagents/workspace.py): every tool result is kept
+whole there. A task runs in legs of 12 steps; when a leg runs out of steps the
+next starts from the worker's own notes, without waking her, up to the
+dispatch's `legs` (1 unless it says more, 4 at most), 30 minutes and 60 steps. A worker may end a
+leg with a question for her; the task then waits, off the running list, until
+she answers with the `task` action or two hours pass. When a task ends, by
+finishing, by a limit or by her `stop`, a program compares each quotation in
+the report with the text the worker's tools returned and writes the result
+under the report. Each task has a directory `<agent>/tasks/<label>/` with its
+status and its report; a task cut off by a restart is reported to her at
+startup and she resumes or stops it. The `research` action runs the same
+worker inside a turn, one leg, at most three minutes.
+
+Each finished
 result, or its failure, is held until no dispatch is still running
 (2026-11-27), so results dispatched together arrive together. A dispatch
 still running after MAX_JOB_SECONDS is delivered as a failure and no longer
@@ -68,8 +85,10 @@ a list of tool names:
 
 The turn that item fires can use only the tools listed, and `respond`. Every
 other tool, built-in or discovered, is left out of that turn's catalog and
-refused if she emits it. `yield` and `dispatch` are refused even when listed,
-because each hands work to something that runs after the turn. Her reply in a
+refused if she emits it. `yield`, `dispatch`, `research` and `task` are refused
+even when listed: the first two and `task` hand work to something that runs
+after the turn, and `research` hands what the turn read to a worker that has
+the web tools. Her reply in a
 limited turn is not copied to the canvas, which would render an image tag in
 it. An item without `tools` is not limited. An item whose `tools` is not a list of names is left out, not
 run without a limit. The limit is for a turn that reads content written by
@@ -114,6 +133,23 @@ MAX_RUNNING = 3
 #: stops holding back the other results (Jill's amendment, 2026-11-27). Its
 #: thread cannot be stopped; whatever it returns later is discarded.
 MAX_JOB_SECONDS = 900
+# A research worker's task (agreed with Jill, 2026-11-27). A task is one or
+# more legs. A leg is one run of the worker, at most 12 steps and
+# MAX_JOB_SECONDS long; when a leg runs out of steps the next leg starts from
+# the worker's own notes, without waking her.
+#: Legs a task runs when the dispatch does not say, and the most it may ask
+#: for (Jill, 2026-11-27: default 1, cap 4). Four full legs are 52 of the 60
+#: steps.
+TASK_DEFAULT_LEGS = 1
+TASK_MAX_LEGS = 4
+#: Limits on a whole task: time spent running, and the worker's own steps.
+TASK_SECONDS = 1800
+TASK_STEPS = 60
+#: How long a task waits for an answer to the worker's question before its
+#: next leg starts without one.
+QUESTION_SECONDS = 7200
+#: Longest a `research` call made inside a turn may run; her turn waits for it.
+INLINE_SECONDS = 180
 SCHEDULE_FILE = 'schedule.yaml'
 SCHEDULE_FIRED_FILE = 'schedule_fired.json'
 DISPATCH_LOG = 'background_dispatch.jsonl'
@@ -122,6 +158,8 @@ SCHEDULE_PROMPT_ITEMS = 5
 #: The turn sources that are a person talking to her. A scheduled item is told
 #: when one of them last spoke (Jill's request, 2026-10-03).
 HUMAN_SOURCES = ('User', 'Voice')
+#: Tools a tool-limited scheduled turn can never use, listed or not.
+NEVER_IN_A_LIMITED_TURN = ('yield', 'dispatch', 'research', 'task')
 #: How many stored turns per source are searched for the last one from a
 #: person. Her own messages to that person are stored in the same list.
 HUMAN_TURN_LOOKBACK = 200
@@ -188,6 +226,14 @@ class BackgroundMixin:
         # Results taken at the start of the current turn; rendered into its
         # input by _build_react_user_prefix.
         self._background_turn_results: List[Dict[str, Any]] = []
+        # Research tasks: the worker now running for each label, and the
+        # labels she has asked to stop.
+        self._task_workers: Dict[str, Any] = {}
+        self._task_stop: set = set()
+        # Labels of tasks the hard timer gave up on; their threads are still
+        # ending.
+        self._task_abandoned: set = set()
+        self._report_interrupted_tasks()
 
     def _bg_log(self, event: Dict[str, Any]) -> None:
         from utils.file_utils import append_jsonl
@@ -213,7 +259,7 @@ class BackgroundMixin:
         return f"{self.character_name}-worker-{label}"
 
     def _run_dispatch(self, label: str, tool: str, query: str,
-                      tools: Any = None) -> str:
+                      tools: Any = None, legs: Any = None) -> str:
         label = str(label or '').strip()
         tool = str(tool or '').strip()
         query = str(query or '').strip()
@@ -244,8 +290,23 @@ class BackgroundMixin:
                             f"{', '.join(refused)}; it can be given: "
                             f"{', '.join(allowed)}")
                 worker_tools = [t for t in allowed if t in tools]
-        elif tools is not None:
-            return "ERROR: `tools` applies only to a research dispatch"
+            if legs is None:
+                legs = TASK_DEFAULT_LEGS
+            if isinstance(legs, bool) or not isinstance(legs, int) \
+                    or not 1 <= legs <= TASK_MAX_LEGS:
+                return (f"ERROR: `legs` must be a whole number from 1 to "
+                        f"{TASK_MAX_LEGS}, or be left out")
+            state = (self._task_load(label) or {}).get('state')
+            if state in ('waiting', 'interrupted'):
+                return (f"ERROR: a task labelled {label!r} is {state}; answer, "
+                        f"resume or stop it with `task`, or use another label")
+            if label in self._task_workers:
+                return (f"ERROR: an earlier task labelled {label!r} has not "
+                        f"ended; use another label")
+            self._task_stop.discard(label)
+            self._task_abandoned.discard(label)
+        elif tools is not None or legs is not None:
+            return "ERROR: `tools` and `legs` apply only to a research dispatch"
         with self._bg_lock:
             if label in self._bg_running:
                 return f"ERROR: a dispatch labelled {label!r} is still running"
@@ -254,25 +315,54 @@ class BackgroundMixin:
                         f"({', '.join(self._bg_running)}); wait for one to finish")
             turn = getattr(self, '_current_turn', None) or {}
             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': tool,
-                   **({'tools': worker_tools, 'narrowed': tools is not None}
+                   **({'tools': worker_tools, 'narrowed': tools is not None,
+                       'legs': legs}
                       if worker_tools is not None else {}),
                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
                    # Whom the dispatching turn was with; the woken turn answers them.
                    'counterpart': (self._counterpart_for_turn(turn['source'])
                                    if turn.get('source') else 'User')}
             self._bg_running[label] = job
-        threading.Thread(target=self._bg_worker, args=(job,), daemon=True,
-                         name=f"dispatch-{label}").start()
-        timer = threading.Timer(
-            MAX_JOB_SECONDS, self._bg_finish,
-            args=(job, f"ERROR: {tool} did not finish within "
-                       f"{MAX_JOB_SECONDS // 60} minutes and was abandoned"))
-        timer.daemon = True
-        timer.start()
-        self._bg_log({'event': 'dispatched', **job})
+        self._launch_job(job)
         return (f"OK: dispatched {label!r} ({tool}); it runs in the background. Its "
                 f"result, or its failure, will be in the input of the first turn "
                 f"that starts after every dispatch you have running has finished")
+
+    def _launch_job(self, job: Dict[str, Any]) -> None:
+        """Start a job's thread and the timer that gives up on it. The job is
+        already in `_bg_running`. A research task is given its whole task
+        time plus five minutes: its legs end themselves at their own limits,
+        and the timer is only for a thread that never returns."""
+        label, tool = job['label'], job['tool']
+        limit = TASK_SECONDS + 300 if tool == 'research' else MAX_JOB_SECONDS
+        threading.Thread(target=self._bg_worker, args=(job,), daemon=True,
+                         name=f"dispatch-{label}").start()
+        timer = threading.Timer(limit, self._abandon_job, args=(job, limit))
+        timer.daemon = True
+        timer.start()
+        self._bg_log({'event': 'dispatched', **job})
+
+    def _abandon_job(self, job: Dict[str, Any], limit: int) -> None:
+        """The hard time limit on a job. Its result is delivered as a failure
+        and it stops holding back the others. A research task is also told to
+        stop, so that its thread ends, writes its report to the task
+        directory and deletes its workspace when the call it is in returns."""
+        with self._bg_lock:
+            if self._bg_running.get(job['label']) is not job:
+                return
+        where = ''
+        if job['tool'] == 'research':
+            import time
+            self._task_abandoned.add(job['label'])
+            self._task_stop.add(job['label'])
+            worker = self._task_workers.get(job['label'])
+            if worker is not None:
+                worker.deadline = time.monotonic()
+            where = (f". When the call it is in returns, what it had found is "
+                     f"written to {self._tasks_dir() / job['label'] / 'report.md'}; "
+                     f"it will not be delivered as a result")
+        self._bg_finish(job, f"ERROR: {job['tool']} did not finish within "
+                             f"{limit // 60} minutes and was abandoned{where}")
 
     def _bg_run_tool(self, tool: str, query: str, backend) -> str:
         """The tool itself, on its own backend. Returns an OK:/EMPTY:/ERROR:
@@ -298,11 +388,90 @@ class BackgroundMixin:
         not under it, so recall does not read worker traces as memory."""
         return self._memory_dir().parent / 'research_traces'
 
-    def _bg_run_research(self, job: Dict[str, Any], backend) -> str:
-        """One research worker over the tools named in the job. Every tool
-        call the worker makes uses the worker's backend."""
+    # ---- research tasks ----------------------------------------------------
+
+    def _tasks_dir(self):
+        """One directory per research task, beside memory/: its brief, its
+        status and its final report."""
+        return self._memory_dir().parent / 'tasks'
+
+    def _task_load(self, label: str) -> Optional[Dict[str, Any]]:
+        path = self._tasks_dir() / label / 'status.json'
+        if not path.is_file():
+            return None
+        try:
+            return json.loads(path.read_text(encoding='utf-8'))
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] task {label}: status unreadable: {e}")
+            return None
+
+    def _task_save(self, st: Dict[str, Any]) -> None:
+        if st.get('inline'):
+            return          # a `research` call inside a turn keeps no record
+        d = self._tasks_dir() / st['label']
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            # Written whole and then moved into place: her turn thread reads
+            # this file while the task's thread writes it.
+            tmp = d / 'status.json.tmp'
+            tmp.write_text(json.dumps(st, indent=1), encoding='utf-8')
+            tmp.replace(d / 'status.json')
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] task {st['label']}: status not saved: {e}")
+
+    def _make_workspace(self, worker_name: str):
+        from chat.subagents.workspace import Workspace
+        return Workspace((getattr(self, 'config', None) or {}).get('world_config') or {},
+                         worker_name)
+
+    def _report_interrupted_tasks(self) -> None:
+        """At startup. A task whose status says it was running was cut off by
+        the restart: mark it and put a result in the holding list, so her
+        next turn is told and she resumes or stops it. A task that was
+        waiting for her answer is reported again, with its question, and its
+        question timer is started again."""
+        try:
+            root = self._tasks_dir()
+            labels = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] task scan failed: {e}")
+            return
+        for label in labels:
+            st = self._task_load(label)
+            if not st or st.get('state') not in ('running', 'waiting'):
+                continue
+            if st['state'] == 'running':
+                st['state'] = 'interrupted'
+                self._task_save(st)
+                result = (f"ERROR: this task was cut off by a restart during leg "
+                          f"{st.get('legs_used', 0) + 1}. What its workspace held at "
+                          f"the end of the last finished leg is kept; the leg that "
+                          f"was cut off is lost. `task` with op `resume` continues "
+                          f"it; op `stop` ends it and reports what it had found.")
+            else:
+                self._start_question_timer(st)
+                result = (f"OK: QUESTION from the worker, repeated after a restart; "
+                          f"the task is waiting. Answer with `task`, op `answer`, "
+                          f"label {label!r}.\n\nQuestion: {st.get('question')}\n\n"
+                          f"What the worker has so far:\n{st.get('interim') or ''}")
+            now = datetime.now().isoformat(timespec='seconds')
+            self._bg_done.append({
+                'id': uuid.uuid4().hex[:8], 'label': label, 'tool': 'research',
+                'query': st.get('query', ''), 'started_at': st.get('started_at', now),
+                'finished_at': now, 'counterpart': st.get('counterpart') or 'User',
+                'result': result})
+
+    def _start_question_timer(self, st: Dict[str, Any]) -> None:
+        timer = threading.Timer(
+            QUESTION_SECONDS, self._task_unanswered,
+            args=(st['label'], st.get('started_at'), st.get('legs_used')))
+        timer.daemon = True
+        timer.start()
+
+    def _worker_tools(self, names: List[str], backend, worker_name: str) -> Dict[str, Any]:
+        """Tool name -> (catalog entry, handler) for one worker. Every call
+        uses the worker's backend and, for the vault, the worker's name."""
         from chat.subagents.recall import recall as _recall
-        from chat.subagents.research import ResearchSubagent
 
         def args_of(action: Dict[str, Any]) -> Dict[str, Any]:
             return {k: v for k, v in action.items() if k not in ('thought', 'tool')}
@@ -320,9 +489,8 @@ class BackgroundMixin:
             'inspect': lambda a: self._bg_run_tool(
                 'inspect', str(a.get('query') or ''), backend),
         }
-        worker_name = self._research_worker_name(job['label'])
         tools: Dict[str, Any] = {}
-        for name in job['tools']:
+        for name in names:
             if name in RESEARCH_BUILTINS:
                 tools[name] = (RESEARCH_BUILTINS[name], builtin[name])
             else:
@@ -330,17 +498,337 @@ class BackgroundMixin:
                     self._render_discovered_tool_entry(name, self._discovered_tools[name]),
                     lambda a, _n=name: self._invoke_tool_outside_turn(
                         _n, args_of(a), backend, character_name=worker_name))
-        worker = ResearchSubagent(
-            tools, backend, self._research_traces_dir(),
-            reasoning_effort=self._reasoning_effort,
-            name=worker_name if RESEARCH_VAULT_TOOL in tools else None)
-        answer = worker.run(job['query'])
-        if worker.trace_path:
-            # Delivered with the result, so each quotation in the report can
-            # be checked against what the worker's tools returned.
-            job['trace'] = str(worker.trace_path)
-        text = str(answer or '').strip()
-        return ('OK: ' + text) if text else 'EMPTY: research worker produced no answer'
+        return tools
+
+    @staticmethod
+    def _leg_prompt(st: Dict[str, Any], ws) -> str:
+        """What a leg is given. The first leg gets the query. A later leg
+        gets the query, the worker's own notes, the index of its Notes and
+        what it wrote at the end of the leg before, and not the earlier log."""
+        if not st['legs_used']:
+            return st['query']
+        parts = [st['query'], "",
+                 f"## This task so far",
+                 f"This is leg {st['legs_used'] + 1} of at most {st['legs']}. The "
+                 f"logs of earlier legs are not shown; your workspace holds what "
+                 f"they gathered."]
+        own = ws.own_notes()
+        parts.append("### Your own notes")
+        parts += [f"[{name}]\n{text}" for name, text in own] or ["(none)"]
+        parts.append("### Your Notes (tool results), read them with `read`")
+        parts += ws.index() or ["(none)"]
+        if st.get('interim'):
+            parts += ["### What you wrote at the end of the last leg", st['interim']]
+        if st.get('question'):
+            parts += ["### Your question, and the answer",
+                      f"You asked: {st['question']}",
+                      f"Answer: {st.get('answer') or '(none)'}"]
+        return "\n".join(parts)
+
+    def _bg_run_research(self, job: Dict[str, Any], backend) -> str:
+        """Run one research task until it is done, is waiting for an answer
+        to the worker's question, or reaches a limit. Returns the observation
+        delivered to her."""
+        import time
+        from chat.subagents.research import ResearchSubagent
+
+        label = job['label']
+        worker_name = self._research_worker_name(label)
+        st = self._task_load(label) if job.get('resume') else None
+        if st is None:
+            st = {'label': label, 'query': job['query'], 'tools': job['tools'],
+                  'legs': job.get('legs') or 1, 'legs_used': 0, 'steps': 0,
+                  'elapsed_s': 0.0, 'state': 'running', 'question': None,
+                  'answer': None, 'interim': None, 'traces': [],
+                  'inline': bool(job.get('inline')),
+                  'counterpart': job.get('counterpart'),
+                  'started_at': job['started_at']}
+            if not st['inline']:
+                # A label used again: the earlier task's report is not this one's.
+                (self._tasks_dir() / label / 'report.md').unlink(missing_ok=True)
+        if job.get('answer') is not None:
+            st['answer'] = job['answer']
+        st['state'] = 'running'
+        self._task_save(st)
+        # Present from here on, so `task stop` knows a thread owns the task
+        # before the first worker exists.
+        self._task_workers[label] = None
+        ws = None
+
+        def leg_allowed(after: int) -> bool:
+            """Whether a leg may start once `after` legs have run, by the
+            counts as they now stand."""
+            return (after < st['legs'] and st['steps'] + 13 <= TASK_STEPS
+                    and TASK_SECONDS - st['elapsed_s'] > 120)
+        try:
+            ws = self._make_workspace(worker_name)
+            tools = self._worker_tools(st['tools'], backend, worker_name)
+            answer = str(st.get('interim') or '')
+            why = ''            # set when the task ends without a finished answer
+            while True:
+                if label in self._task_stop:
+                    break
+                if not leg_allowed(st['legs_used']):
+                    why = "The task reached its limit of legs, steps or time"
+                    break
+                another = leg_allowed(st['legs_used'] + 1) and not st['inline']
+                t0 = time.monotonic()
+                leg_seconds = (INLINE_SECONDS if st['inline'] else
+                               min(MAX_JOB_SECONDS, TASK_SECONDS - st['elapsed_s']))
+                worker = ResearchSubagent(
+                    tools, backend, self._research_traces_dir(),
+                    reasoning_effort=self._reasoning_effort,
+                    name=worker_name if RESEARCH_VAULT_TOOL in tools else None,
+                    workspace=ws, deadline=t0 + leg_seconds,
+                    legs_left=1 if another else 0,
+                    can_ask=another)
+                self._task_workers[label] = worker
+                said = str(worker.run(self._leg_prompt(st, ws)) or '').strip()
+                st['legs_used'] += 1
+                st['steps'] += worker.steps
+                st['elapsed_s'] += time.monotonic() - t0
+                st['question'] = st['answer'] = None
+                if worker.trace_path:
+                    st['traces'].append(str(worker.trace_path))
+                    # Delivered with the result, so the run can be audited.
+                    job['trace'] = str(worker.trace_path)
+                ws.save()
+                if worker.exit_reason not in ('respond', 'max_iters'):
+                    # The loop gave up (a failed model call, replies it could
+                    # not parse). `said` is its own error line, not a report.
+                    # What earlier legs reported is kept.
+                    why = f"The worker failed in leg {st['legs_used']} ({said})"
+                    break
+                if not said:
+                    why = f"The worker reported nothing in leg {st['legs_used']}"
+                    break
+                answer = said
+                if label in self._task_stop:
+                    break
+                # The leg ended without finishing the task: out of steps, or
+                # told to report because its time was up.
+                ran_out = worker.exit_reason == 'max_iters' or worker.hit_deadline
+                may_go_on = leg_allowed(st['legs_used']) and not st['inline']
+                if worker.question and may_go_on:
+                    st.update(state='waiting', question=worker.question, interim=answer)
+                    self._task_save(st)
+                    if label not in self._task_stop:
+                        self._start_question_timer(st)
+                        return (f"OK: QUESTION from the worker; the task is waiting. "
+                                f"Answer with `task`, op `answer`, label {label!r}. If "
+                                f"no answer comes within {QUESTION_SECONDS // 3600} "
+                                f"hours the worker goes on without one.\n\n"
+                                f"Question: {worker.question}\n\n"
+                                f"What the worker has so far:\n{answer}")
+                    break
+                if ran_out and may_go_on:
+                    st['interim'] = answer
+                    self._task_save(st)
+                    continue
+                if worker.question or (ran_out and another) or worker.hit_deadline:
+                    # It expected to go on, or was cut off by the clock.
+                    why = "The task reached its limit of legs, steps or time"
+                break
+            return self._task_finish(st, ws, answer, why)
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] research task {label} failed: {e}")
+            st['state'] = 'failed'
+            self._task_save(st)
+            if ws is not None:
+                ws.delete()
+            self._task_stop.discard(label)
+            self._task_abandoned.discard(label)
+            return f"ERROR: research task failed: {e}"
+        finally:
+            self._task_workers.pop(label, None)
+
+    def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '') -> str:
+        """End a task: check the report's quotations against the workspace,
+        record the report, delete the workspace. `why` says why it ended
+        without a finished answer, when it did."""
+        from chat.subagents.workspace import quote_check_block
+        label = st['label']
+        stopped = label in self._task_stop
+        abandoned = label in self._task_abandoned
+        self._task_stop.discard(label)
+        self._task_abandoned.discard(label)
+        if abandoned:
+            note = ("(The task ran past its hard time limit and was ended by the "
+                    "harness; the text above is what the worker had.)")
+        elif stopped:
+            note = ("(You stopped this task; the text above is what the worker "
+                    "had when it stopped.)")
+        elif why:
+            note = (f"({why}; the text above is the worker's last interim "
+                    f"report, not a finished answer.)")
+        else:
+            note = ''
+        if not answer:
+            note = (note.replace("; the text above is what the worker had when it "
+                                 "stopped", " before the worker had reported anything")
+                        .replace("; the text above is what the worker had", "")
+                        .replace("; the text above is the worker's last interim "
+                                 "report, not a finished answer", "; the worker had "
+                                 "reported nothing"))
+        try:
+            block = quote_check_block(answer, ws.source_text())
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] task {label}: quote check failed: {e}")
+            block = "QUOTE CHECK could not be run; the quotations above are unchecked."
+        report = "\n\n".join(p for p in (answer, note, block) if p)
+        st.update(state=('abandoned' if abandoned else 'stopped' if stopped
+                         else 'failed' if (why and not answer)
+                         else 'unfinished' if why else 'done'),
+                  interim=None, question=None)
+        self._task_save(st)
+        if not st.get('inline'):
+            try:
+                (self._tasks_dir() / label / 'report.md').write_text(report, encoding='utf-8')
+            except Exception as e:
+                logger.warning(f"[{self.character_name}] task {label}: report not written: {e}")
+        ws.delete()
+        if not report:
+            return 'EMPTY: research worker produced no answer'
+        # Nothing reported: her own stop is not a failure of the tool.
+        return ('OK: ' if answer else 'EMPTY: ' if stopped else 'ERROR: ') + report
+
+    def _task_continue(self, label: str, answer: Optional[str]) -> str:
+        """Start the next leg of a task that is waiting or was interrupted."""
+        st = self._task_load(label)
+        if not st or st.get('state') not in ('waiting', 'interrupted'):
+            return f"ERROR: no task labelled {label!r} is waiting or interrupted"
+        with self._bg_lock:
+            if label in self._bg_running or label in self._task_workers:
+                return f"ERROR: task {label!r} is already running"
+            if len(self._bg_running) >= MAX_RUNNING:
+                return (f"ERROR: {MAX_RUNNING} dispatches are running, so task "
+                        f"{label!r} was not continued and nothing you gave was "
+                        f"kept; do this again when one has finished")
+            job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': 'research',
+                   'tools': st['tools'], 'narrowed': False, 'legs': st['legs'],
+                   'query': st['query'], 'resume': True, 'answer': answer,
+                   'started_at': datetime.now().isoformat(timespec='seconds'),
+                   'counterpart': st.get('counterpart') or 'User'}
+            self._bg_running[label] = job
+        self._launch_job(job)
+        return (f"OK: task {label!r} is running again; its result will come as "
+                f"a background result")
+
+    def _task_unanswered(self, label: str, started_at: Any, legs_used: Any) -> None:
+        """The question timer. Does nothing unless the same task is still
+        waiting on the same question. If no dispatch slot is free it tries
+        again in five minutes."""
+        st = self._task_load(label)
+        if not (st and st.get('state') == 'waiting'
+                and st.get('started_at') == started_at
+                and st.get('legs_used') == legs_used):
+            return
+        with self._bg_lock:
+            full = len(self._bg_running) >= MAX_RUNNING
+        if full:
+            timer = threading.Timer(300, self._task_unanswered,
+                                    args=(label, started_at, legs_used))
+            timer.daemon = True
+            timer.start()
+            return
+        self._task_continue(
+            label, f"No answer came within {QUESTION_SECONDS // 3600} hours. "
+                   f"Go on by your own judgment.")
+
+    def _run_task(self, op: Any, label: Any, text: Any = None) -> str:
+        """The `task` action: list, status, answer, stop, resume."""
+        op, label = str(op or '').strip(), str(label or '').strip()
+        if op == 'list':
+            root = self._tasks_dir()
+            rows = []
+            for p in sorted(root.iterdir()) if root.is_dir() else []:
+                st = self._task_load(p.name) if p.is_dir() else None
+                if st:
+                    rows.append(f"{st['label']}: {st['state']}, {st['legs_used']} of "
+                                f"up to {st['legs']} legs, {st['steps']} steps, "
+                                f"{int(st['elapsed_s'])} s")
+            return ("OK: " + "\n".join(rows)) if rows else "EMPTY: no research tasks on record"
+        if op not in ('status', 'answer', 'stop', 'resume'):
+            return "ERROR: task `op` is one of list, status, answer, stop, resume"
+        with self._bg_lock:
+            running = self._bg_running.get(label)
+        if op == 'stop' and ((running and running.get('tool') == 'research')
+                             or label in self._task_workers):
+            # A thread owns the task, perhaps before it has written any
+            # status. It ends itself: at once if no leg has started,
+            # otherwise after the step it is on.
+            import time
+            self._task_stop.add(label)
+            worker = self._task_workers.get(label)
+            if worker is not None:
+                worker.deadline = time.monotonic()
+            if not running:
+                return (f"OK: task {label!r} overran its time limit and is already "
+                        f"ending; its report is written to "
+                        f"{self._tasks_dir() / label / 'report.md'}, not delivered")
+            return (f"OK: task {label!r} is told to stop; it ends after the step "
+                    f"it is on and its report will come as a background result")
+        st = self._task_load(label)
+        if not st:
+            return f"ERROR: no task labelled {label!r}"
+        if op == 'status':
+            lines = [f"{label}: {st['state']}; leg {st['legs_used']} of up to "
+                     f"{st['legs']}; {st['steps']} steps; {int(st['elapsed_s'])} s of "
+                     f"{TASK_SECONDS} s", f"query: {st['query']}"]
+            if st.get('question'):
+                lines.append(f"waiting for your answer to: {st['question']}")
+            if st.get('interim'):
+                lines.append(f"last interim report:\n{st['interim']}")
+            report = self._tasks_dir() / label / 'report.md'
+            if report.is_file() and st['state'] not in ('running', 'waiting', 'interrupted'):
+                lines.append(f"its report: {report}")
+            return "OK: " + "\n".join(lines)
+        if op == 'answer':
+            answer = str(text or '').strip()
+            if st['state'] != 'waiting':
+                return f"ERROR: task {label!r} is {st['state']}, not waiting for an answer"
+            if not answer:
+                return "ERROR: task answer needs `text`"
+            return self._task_continue(label, answer)
+        if op == 'resume':
+            if st['state'] != 'interrupted':
+                return f"ERROR: task {label!r} is {st['state']}; only an interrupted task is resumed"
+            return self._task_continue(label, None)
+        # stop, for a task no thread owns
+        if st['state'] in ('waiting', 'interrupted'):
+            self._task_stop.add(label)
+            ws = self._make_workspace(self._research_worker_name(label))
+            return self._task_finish(st, ws, str(st.get('interim') or '').strip())
+        return f"ERROR: task {label!r} is {st['state']}; there is nothing to stop"
+
+    def _run_research_inline(self, query: Any, tools: Any = None) -> str:
+        """The `research` action: one worker, one leg, run inside the turn,
+        which waits for it. Same worker and same tools as a research
+        dispatch; it cannot ask a question and stops at INLINE_SECONDS."""
+        query = str(query or '').strip()
+        if not query:
+            return "ERROR: research needs a `query`"
+        allowed = self._research_tool_names()
+        if tools is None:
+            names = allowed
+        elif (not isinstance(tools, list) or not tools
+              or not all(isinstance(t, str) for t in tools)):
+            return "ERROR: `tools` must be a list of tool names, or be left out"
+        else:
+            refused = [t for t in tools if t not in allowed]
+            if refused:
+                return (f"ERROR: a research worker cannot be given "
+                        f"{', '.join(refused)}; it can be given: {', '.join(allowed)}")
+            names = [t for t in allowed if t in tools]
+        job = {'id': uuid.uuid4().hex[:8], 'label': f"inline-{uuid.uuid4().hex[:8]}",
+               'tool': 'research', 'tools': names, 'legs': 1, 'inline': True,
+               'query': query,
+               'started_at': datetime.now().isoformat(timespec='seconds')}
+        try:
+            return self._bg_run_research(job, self._make_backend())
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] inline research raised: {e}")
+            return f"ERROR: research raised: {e}"
 
     def _bg_worker(self, job: Dict[str, Any]) -> None:
         try:
@@ -588,7 +1076,7 @@ class BackgroundMixin:
         tools = item.get('tools')
         if tools is not None:
             text += ("\n\nBruce limited this turn's tools to: "
-                     + ", ".join(tuple(t for t in tools if t not in ('yield', 'dispatch'))
+                     + ", ".join(tuple(t for t in tools if t not in NEVER_IN_A_LIMITED_TURN)
                                  + ('respond',))
                      + ". No other tool is available in this turn.")
         self._turn_allowed_tools = None if tools is None else frozenset(tools)

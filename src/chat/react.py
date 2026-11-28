@@ -30,6 +30,7 @@ if _SRC_DIR not in sys.path:
 # reach; only the 16 tracked scenario YAMLs are visible.
 _REPO_ROOT = os.path.dirname(_SRC_DIR)
 
+from chat.background import NEVER_IN_A_LIMITED_TURN  # noqa: E402
 from utils.json_utils import (repair_json_string,  # noqa: E402
                               unparseable_action_note)
 
@@ -94,7 +95,7 @@ REACT_ACTION_SCHEMA: Dict[str, Any] = {
 
 # Tools the model can emit. Validated structurally in _parse_react_action;
 # the dispatcher in _run_react_loop knows how to run each.
-_REACT_TOOLS = ('process_text', 'recall', 'inspect', 'inspect_external', 'security', 'justify', 'agent-say', 'mint', 'concern-state', 'retire', 'dispatch', 'actions', 'display', 'respond', 'yield')
+_REACT_TOOLS = ('process_text', 'recall', 'inspect', 'inspect_external', 'security', 'justify', 'agent-say', 'mint', 'concern-state', 'retire', 'dispatch', 'research', 'task', 'actions', 'display', 'respond', 'yield')
 
 # Per-iteration auto-binding: $step1, $step2, ... names the result of each
 # action so subsequent actions can reference it. Scoped to the current turn
@@ -442,14 +443,14 @@ class ReactMixin:
 
     def _turn_refuses_tool(self, tool: Any) -> bool:
         """True when this turn is limited and may not use `tool`. `respond`
-        is always allowed. `yield` and `dispatch` are always refused, listed
-        or not: each hands work to something that runs after the turn, where
-        the limit no longer holds. A name is matched in either spelling, `-`
+        is always allowed. `yield`, `dispatch`, `research` and `task` are
+        always refused, listed or not: each hands work, or what the turn
+        read, to something the limit does not cover. A name is matched in either spelling, `-`
         or `_`. An emission with no tool name is not refused here; it gets
         the unknown-tool error."""
         if not self._turn_is_limited() or tool == 'respond' or not isinstance(tool, str):
             return False
-        if tool in ('yield', 'dispatch'):
+        if tool in NEVER_IN_A_LIMITED_TURN:
             return True
         return not ({tool, tool.replace('_', '-'), tool.replace('-', '_')}
                     & self._turn_allowed_tools)
@@ -786,7 +787,7 @@ class ReactMixin:
                 # (chat/background.py). Checked before every branch below,
                 # so the limit holds for built-in and discovered tools alike.
                 avail = ", ".join(sorted(self._turn_allowed_tools
-                                         - {'yield', 'dispatch'}) + ['respond'])
+                                         - set(NEVER_IN_A_LIMITED_TURN)) + ['respond'])
                 obs = (f"ERROR: {tool!r} is not available in this turn. Bruce's "
                        f"schedule item limits this turn to: {avail}")
             elif tool == 'process_text':
@@ -857,7 +858,16 @@ class ReactMixin:
                 obs = self._run_dispatch(
                     action.get('label'), action.get('run'),
                     self._resolve_react_value(action.get('query', ''), log),
+                    action.get('tools'), action.get('legs'))
+            elif tool == 'research':
+                self._emit_status("using research…")
+                obs = self._run_research_inline(
+                    self._resolve_react_value(action.get('query', ''), log),
                     action.get('tools'))
+            elif tool == 'task':
+                obs = self._run_task(
+                    action.get('op'), action.get('label'),
+                    self._resolve_react_value(action.get('text', ''), log))
             elif tool == 'actions':
                 obs = self._run_actions(
                     action.get('op'),
@@ -922,7 +932,8 @@ class ReactMixin:
                 # Tool list shown to the model on bad emission. Built-ins
                 # are stable; the discovered set comes from the registry.
                 builtin = ["process_text", "recall", "inspect", "security",
-                           "justify", "concern-state", "retire", "dispatch", "actions", "display", "respond"]
+                           "justify", "concern-state", "retire", "dispatch", "research", "task",
+                           "actions", "display", "respond"]
                 if self._get_external_repo() is not None:
                     builtin.insert(builtin.index("inspect") + 1, "inspect_external")
                 if getattr(self, '_peers', None):

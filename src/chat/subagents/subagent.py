@@ -145,6 +145,11 @@ class Subagent:
                 f"{self.label}: reasoning_effort {reasoning_effort!r} -> "
                 f"{self.reasoning_effort!r} (subagent ceiling)")
         self.deadline = deadline
+        # Set by run(); present from the start so a caller can read them
+        # after a run that ended at precheck.
+        self.trace_path = None
+        self.exit_reason: Optional[str] = None
+        self.steps = 0
 
     # -- subclass surface ------------------------------------------------
 
@@ -512,6 +517,10 @@ class Subagent:
         #: Where this call's trace was written; None if the write failed.
         self.trace_path = write_subagent_trace(
             self.trace_dir, self.label, query, iters, answer, exit_reason)
+        #: How the loop ended ('respond', 'max_iters', ...) and how many
+        #: model emissions it made, for a caller that runs several legs.
+        self.exit_reason = exit_reason
+        self.steps = len(iters)
         return answer
 
     _SALVAGE_PER_OBS = 600

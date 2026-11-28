@@ -1898,8 +1898,13 @@ class ConcernsMixin:
             emb = getattr(rm, 'embedder', None)
         if emb is None:
             return None
-        return lambda texts: emb.encode(list(texts), convert_to_tensor=False,
-                                        show_progress_bar=False)
+        def encode(texts):
+            # One model for every loop and worker in the process; the
+            # store's own calls hold this lock too.
+            with type(rm)._embedder_lock:
+                return emb.encode(list(texts), convert_to_tensor=False,
+                                  show_progress_bar=False)
+        return encode
 
     def _log_expectation_checks(self, checks: List[Dict[str, Any]],
                                 shown: Dict[str, Tuple[str, str, Dict[str, Any], str, float]],
