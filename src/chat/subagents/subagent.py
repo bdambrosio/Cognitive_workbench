@@ -312,6 +312,15 @@ class Subagent:
                                   else '')
             return body + '\nEmit next action:\n'
 
+        def _user_content() -> Any:
+            """The user message, with the attached image when there is one
+            (text first, then the image, the order vLLM expects)."""
+            text = _build_user_msg()
+            if self._image_uri is None:
+                return text
+            return [{'type': 'text', 'text': text},
+                    {'type': 'image_url', 'image_url': {'url': self._image_uri}}]
+
         answer = ''
         exit_reason = 'max_iters'
         consecutive_unparseable = 0
@@ -326,14 +335,9 @@ class Subagent:
         # minutes for no progress. Reset on any emission that parses.
         budget = self.max_tokens
         for i in range(self.max_iters):
-            user_content: Any = _build_user_msg()
-            if self._image_uri is not None:
-                # Text first, then the image, the order vLLM expects.
-                user_content = [{'type': 'text', 'text': user_content},
-                                {'type': 'image_url', 'image_url': {'url': self._image_uri}}]
             messages = [
                 {'role': 'system', 'content': sys_prompt},
-                {'role': 'user', 'content': user_content},
+                {'role': 'user', 'content': _user_content()},
             ]
             try:
                 raw = self.llm_backend.chat(
@@ -480,7 +484,7 @@ class Subagent:
             try:
                 raw = self.llm_backend.chat(
                     [{'role': 'system', 'content': sys_prompt},
-                     {'role': 'user', 'content': _build_user_msg()}],
+                     {'role': 'user', 'content': _user_content()}],
                     max_tokens=self.max_tokens, temperature=self.temperature,
                     reasoning_effort=self.reasoning_effort,
                     response_schema=last_word_schema)

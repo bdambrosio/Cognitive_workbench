@@ -90,8 +90,19 @@ def _scope_binds(scope: Dict[str, List[str]]) -> Tuple[List[str], str]:
     # (sandbox_python/). Without that directory too, the link is dead in a
     # scope that does not include the repo, and `python3` falls back to the
     # bare system one with none of the venv's packages (found 2026-11-27).
+    # Mounted only when it is inside the repo that holds the venv: a venv
+    # rebuilt on an interpreter under $HOME would otherwise mount that part
+    # of $HOME.
     interpreter = Path(os.path.realpath(_SANDBOX_VENV_BIN / "python")).parent.parent
-    for p in (_SANDBOX_VENV_BIN.parent, interpreter, _SANDBOX_HF_HOME):
+    venv_repo = Path(os.path.realpath(_SANDBOX_VENV_BIN.parent)).parent
+    mounts = [_SANDBOX_VENV_BIN.parent, _SANDBOX_HF_HOME]
+    if venv_repo in interpreter.parents:
+        mounts.append(interpreter)
+    elif _SANDBOX_VENV_BIN.is_dir():
+        logger.warning(f"exec-script: the sandbox venv's interpreter {interpreter} "
+                       f"is outside the repo; not mounted, so python3 in a scoped "
+                       f"sandbox is the system one")
+    for p in mounts:
         if p.is_dir():
             argv += ["--ro-bind", str(p), str(p)]
     return argv, (scope.get("read") or [None])[0]

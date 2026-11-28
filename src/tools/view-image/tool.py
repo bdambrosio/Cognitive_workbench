@@ -6,18 +6,14 @@ inside the caller's own scratch directory is returned (agreed with Jill,
 2026-11-27): that is the directory exec-script writes to, so this shows what
 she or a worker built, and nothing else on the machine.
 """
+import base64
 import importlib.util
 import io
 import os
-import sys
+import stat
 from pathlib import Path
 
 _THIS = Path(__file__).resolve().parent
-_SRC = _THIS.parent.parent
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
-
-from utils.chatter_link import jpeg_to_data_uri  # noqa: E402
 
 _MAX_BYTES = 10 * 1024 ** 2
 #: Longest side sent to the model. Larger images are scaled down.
@@ -42,28 +38,46 @@ def react_invoke(args, *, character_name=None, backend=None, logger=None):
         return {"status": "error", "text": "view-image needs a `path`"}
     root = Path(os.path.realpath(_scratch_dir(character_name)))
     candidate = given if os.path.isabs(given) else str(root / given)
-    real = Path(os.path.realpath(candidate))
-    if real != root and root not in real.parents:
+
+    def outside(p: Path) -> bool:
+        return p != root and root not in p.parents
+    if outside(Path(os.path.realpath(candidate))):
         return {"status": "error",
                 "text": (f"{given} is not inside your scratch directory {root}; "
                          f"view-image shows only files there")}
-    if not real.is_file():
-        return {"status": "error", "text": f"no file at {real}"}
-    size = real.stat().st_size
-    if size > _MAX_BYTES:
-        return {"status": "error",
-                "text": f"{real} is {size:,} bytes; the limit is {_MAX_BYTES:,}"}
-    data = real.read_bytes()
+    # Opened once and read through the descriptor, whose real path is checked
+    # again, so a link swapped in after the check above cannot redirect the read.
+    try:
+        fd = os.open(candidate, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as e:
+        return {"status": "error", "text": f"cannot open {given}: {e.strerror}"}
+    with os.fdopen(fd, "rb") as f:
+        real = Path(os.path.realpath(f"/proc/self/fd/{f.fileno()}"))
+        if outside(real):
+            return {"status": "error",
+                    "text": f"{given} is not inside your scratch directory {root}"}
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            return {"status": "error", "text": f"{real} is not a file"}
+        size = st.st_size
+        if size > _MAX_BYTES:
+            return {"status": "error",
+                    "text": f"{real} is {size:,} bytes; the limit is {_MAX_BYTES:,}"}
+        data = f.read()
     try:
         from PIL import Image
         with Image.open(io.BytesIO(data)) as im:
             fmt, (w, h) = im.format, im.size
+            if fmt not in _FORMATS:
+                return {"status": "error",
+                        "text": f"{real} is {fmt}; view-image takes PNG, JPEG or WEBP"}
+            im.load()                       # decodes the whole file: a damaged one fails here
+            im.thumbnail((_MAX_SIDE, _MAX_SIDE))
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, format="JPEG", quality=85)
     except Exception as e:
-        return {"status": "error", "text": f"{real} is not an image PIL can read: {e}"}
-    if fmt not in _FORMATS:
-        return {"status": "error",
-                "text": f"{real} is {fmt}; view-image takes PNG, JPEG or WEBP"}
-    data_uri = jpeg_to_data_uri(data, max_wh=(_MAX_SIDE, _MAX_SIDE))
+        return {"status": "error", "text": f"{real} is not an image that can be read: {e}"}
+    data_uri = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
     scaled = "" if max(w, h) <= _MAX_SIDE else f", scaled to at most {_MAX_SIDE} px a side"
     return {"status": "ok",
             "text": f"{real}: {fmt} {w}x{h}{scaled}",

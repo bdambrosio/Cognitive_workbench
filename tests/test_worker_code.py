@@ -217,6 +217,7 @@ def test_a_folder_reached_through_a_link_is_refused_and_one_swapped_for_a_link_s
     assert tools['exec-script'][1]({'script': 'ls'}).startswith('ERROR:')
 
 
+@pytest.mark.skipif(not (REPO / 'sandbox_venv').is_dir(), reason="no sandbox_venv")
 def test_the_worker_python_has_the_sandbox_packages(tmp_path):
     # A folder scope does not include the repo, where the venv's interpreter
     # lives; without it `python3` was the bare system one (2026-11-27).
@@ -261,3 +262,15 @@ def test_a_worker_given_no_folder_cannot_view_images(tmp_path):
     _result(host)
     assert isinstance(host.backend.seen[1], str)
     assert "unknown tool 'view-image'" in host.backend.seen[1]
+
+
+def test_an_image_viewed_on_the_last_step_reaches_the_last_word(tmp_path):
+    # When the steps run out, the worker is asked once more to report. An
+    # image its log says is attached must be attached to that call too.
+    make = script("python3 -c \"from PIL import Image; Image.new('RGB', (8, 8)).save('$SCRATCH/a.png')\"")
+    view = {'thought': 't', 'tool': 'view-image', 'path': 'a.png'}
+    host = _Host(tmp_path, [make] + [view] * 11 + [DONE])
+    host._run_dispatch('a', 'research', 'q', ['calculate'], None, str(host.root / 'data'))
+    _result(host)
+    last = host.backend.seen[-1]
+    assert isinstance(last, list) and last[1]['image_url']['url'].startswith('data:image/')

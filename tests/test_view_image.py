@@ -52,3 +52,14 @@ def test_a_link_in_scratch_that_leads_out_is_refused(tmp_path):
     (SCRATCH / "link.png").symlink_to(tmp_path / "d.png")
     r = view_image.react_invoke({"path": "link.png"}, character_name=NAME)
     assert r["status"] == "error" and "image" not in r
+
+
+def test_a_damaged_image_is_refused(tmp_path):
+    # PIL reads the header lazily; a cut-off file must still be refused, not
+    # sent to the model at full size.
+    _png(tmp_path / "whole.png")
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    data = (tmp_path / "whole.png").read_bytes()
+    (SCRATCH / "cut.png").write_bytes(data[: len(data) // 2])
+    r = view_image.react_invoke({"path": "cut.png"}, character_name=NAME)
+    assert r["status"] == "error" and "image" not in r
