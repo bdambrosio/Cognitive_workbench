@@ -3,6 +3,7 @@ folder (agreed with Jill, 2026-11-27). These run the real bubblewrap sandbox
 and the real exec-script tool; only the model is scripted. Skipped where
 bwrap is not installed."""
 import json
+import os
 import queue
 import shutil
 import sys
@@ -21,6 +22,13 @@ from chat.tools import ToolsMixin  # noqa: E402
 
 pytestmark = pytest.mark.skipif(shutil.which("bwrap") is None, reason="bwrap not installed")
 WORLD = "_test_worker_code"
+
+# These two make the kernel kill a process for using too much memory. On the
+# desktop that kill can raise a GNOME low-memory warning (2026-11-27), so
+# they run only when CW_RUN_MEMORY_TESTS=1 is set.
+memory_test = pytest.mark.skipif(
+    os.environ.get("CW_RUN_MEMORY_TESTS") != "1",
+    reason="makes the kernel kill a process; set CW_RUN_MEMORY_TESTS=1 to run")
 
 
 @pytest.fixture(autouse=True)
@@ -153,6 +161,7 @@ def test_the_sandbox_tool_is_refused_outside_a_turn_without_a_folder(tmp_path):
     assert obs.startswith('ERROR:') and 'folder' in obs
 
 
+@memory_test
 def test_a_script_that_asks_for_more_memory_than_its_limit_fails(tmp_path, monkeypatch):
     monkeypatch.setitem(background.WORKER_SCRIPT_LIMITS, 'memory_mb', 512)
     host = _Host(tmp_path, [
@@ -165,6 +174,7 @@ def test_a_script_that_asks_for_more_memory_than_its_limit_fails(tmp_path, monke
     assert 'ALLOCATED' not in out and '512 MB of memory' in out
 
 
+@memory_test
 def test_memory_used_through_tmp_and_by_several_processes_counts_too(tmp_path, monkeypatch):
     monkeypatch.setitem(background.WORKER_SCRIPT_LIMITS, 'memory_mb', 512)
     host = _Host(tmp_path, [
