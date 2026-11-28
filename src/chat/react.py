@@ -858,7 +858,8 @@ class ReactMixin:
                 obs = self._run_dispatch(
                     action.get('label'), action.get('run'),
                     self._resolve_react_value(action.get('query', ''), log),
-                    action.get('tools'), action.get('legs'), action.get('folder'))
+                    action.get('tools'), action.get('legs'), action.get('folder'),
+                    action.get('done_when'))
             elif tool == 'research':
                 self._emit_status("using research…")
                 obs = self._run_research_inline(

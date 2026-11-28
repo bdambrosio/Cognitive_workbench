@@ -320,7 +320,7 @@ class BackgroundMixin:
 
     def _run_dispatch(self, label: str, tool: str, query: str,
                       tools: Any = None, legs: Any = None,
-                      folder: Any = None) -> str:
+                      folder: Any = None, done_when: Any = None) -> str:
         label = str(label or '').strip()
         tool = str(tool or '').strip()
         query = str(query or '').strip()
@@ -384,8 +384,14 @@ class BackgroundMixin:
                 if RESEARCH_CODE_TOOL not in self._discovered_tools:
                     return "ERROR: exec-script is not available, so `folder` cannot be used"
                 folder = scope['read'][0]
-        elif tools is not None or legs is not None or folder is not None:
-            return "ERROR: `tools`, `legs` and `folder` apply only to a research dispatch"
+        elif (tools is not None or legs is not None or folder is not None
+              or done_when is not None):
+            return ("ERROR: `tools`, `legs`, `folder` and `done_when` apply only to a "
+                    "research dispatch")
+        if done_when is not None:
+            if not isinstance(done_when, str) or not done_when.strip():
+                return "ERROR: `done_when` must be the condition, in words, or be left out"
+            done_when = done_when.strip()
         with self._bg_lock:
             if label in self._bg_running:
                 return f"ERROR: a dispatch labelled {label!r} is still running"
@@ -395,7 +401,8 @@ class BackgroundMixin:
             turn = getattr(self, '_current_turn', None) or {}
             job = {'id': uuid.uuid4().hex[:8], 'label': label, 'tool': tool,
                    **({'tools': worker_tools, 'narrowed': tools is not None,
-                       'legs': legs, **({'folder': folder} if folder else {})}
+                       'legs': legs, **({'folder': folder} if folder else {}),
+                       **({'done_when': done_when} if done_when else {})}
                       if worker_tools is not None else {}),
                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
                    # Whom the dispatching turn was with; the woken turn answers them.
@@ -608,9 +615,17 @@ class BackgroundMixin:
         """What a leg is given. The first leg gets the query. A later leg
         gets the query, the worker's own notes, the index of its Notes and
         what it wrote at the end of the leg before, and not the earlier log."""
+        query = st['query']
+        if st.get('done_when'):
+            query += ("\n\n## Done when\n"
+                      "The person who asked set this condition for the work to be "
+                      f"finished:\n{st['done_when']}\n"
+                      "Work toward it. After GAPS, end your answer with:\n\n"
+                      "GOAL\n"
+                      "met | partly | not met: <why, judged against the condition as written>")
         if not st['legs_used']:
-            return st['query']
-        parts = [st['query'], "",
+            return query
+        parts = [query, "",
                  f"## This task so far",
                  f"This is leg {st['legs_used'] + 1} of at most {st['legs']}. The "
                  f"logs of earlier legs are not shown; your workspace holds what "
@@ -645,6 +660,7 @@ class BackgroundMixin:
                   'answer': None, 'interim': None, 'traces': [],
                   'inline': bool(job.get('inline')),
                   'folder': job.get('folder'),
+                  'done_when': job.get('done_when'),
                   'counterpart': job.get('counterpart'),
                   'started_at': job['started_at']}
             if not st['inline']:
@@ -748,6 +764,24 @@ class BackgroundMixin:
         finally:
             self._task_workers.pop(label, None)
 
+    @staticmethod
+    def _goal_line(answer: str, source_text: str) -> str:
+        """The worker's GOAL line beside the quote check's count, so a
+        success the check contradicts is seen. It judges neither."""
+        from chat.subagents.workspace import check_quotes
+        m = re.search(r'^[ \t#*]{0,8}GOAL\b[ \t*:]*\n?[ \t]*(\S[^\n]*)', answer or '',
+                      re.MULTILINE)
+        said = m.group(1).strip() if m else "(the report has no GOAL section)"
+        try:
+            results = check_quotes(answer, source_text)
+        except Exception as e:
+            logger.warning(f"research task goal line: quote check failed: {e}")
+            results = None
+        checked = ("could not be run" if results is None else
+                   "no quotations" if not results else
+                   f"{sum(1 for _, f, _ in results if f)} of {len(results)} found")
+        return f"GOAL as the worker reported it: {said}; quote check: {checked}."
+
     def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '') -> str:
         """End a task: check the report's quotations against the workspace,
         record the report, delete the workspace. `why` says why it ended
@@ -781,7 +815,8 @@ class BackgroundMixin:
         except Exception as e:
             logger.warning(f"[{self.character_name}] task {label}: quote check failed: {e}")
             block = "QUOTE CHECK could not be run; the quotations above are unchecked."
-        report = "\n\n".join(p for p in (answer, note, block) if p)
+        goal = self._goal_line(answer, ws.source_text()) if st.get('done_when') else ''
+        report = "\n\n".join(p for p in (answer, note, block, goal) if p)
         st.update(state=('abandoned' if abandoned else 'stopped' if stopped
                          else 'failed' if (why and not answer)
                          else 'unfinished' if why else 'done'),
@@ -1033,6 +1068,8 @@ class BackgroundMixin:
             given = (f" (tools: {', '.join(shown)})" if r.get('narrowed') else "")
             if r.get('folder'):
                 given += f" (folder: {r['folder']})"
+            if r.get('done_when'):
+                given += f" (done when: {r['done_when']})"
             lines.append(f"### {r['label']} — {r['tool']}{given}: {r['query']}")
             lines.append(f"(dispatched {r['started_at']}, finished {r['finished_at']}, local "
                          f"time; dispatched in a turn with {r.get('counterpart') or 'User'})")

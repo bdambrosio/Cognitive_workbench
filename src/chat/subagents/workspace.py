@@ -171,7 +171,7 @@ _QUOTE_ENTRY = re.compile(
     r'^' + _LABEL + r'(.+?)'
     r'(?=\n[^\w\n]{0,12}(?:\d{1,3}[.)][ \t]{0,4})?\*{0,3}[ \t]{0,4}(?i:source|quote)\b[^\n:]{0,28}:'
     r'|\n[^\w\n]{0,12}\d{1,3}[.)][ \t]{0,4}\*{0,3}[ \t]{0,4}(?i:claim)\b[^\n:]{0,8}:'
-    r'|\n[ \t#*]{0,8}(?:FINDINGS|UNVERIFIED|GAPS|NOTES WRITTEN|QUOTE CHECK)\b|\Z)',
+    r'|\n[ \t#*]{0,8}(?:FINDINGS|UNVERIFIED|GAPS|GOAL|NOTES WRITTEN|QUOTE CHECK)\b|\Z)',
     re.MULTILINE | re.DOTALL)
 # Anything that looks like a quotation label, for counting what was not read.
 _ANY_LABEL = re.compile(r'(?i)\bquot(?:e|es|ation|ations)\b[^\n:\u2014-]{0,28}[:\u2014-]')

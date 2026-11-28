@@ -446,3 +446,59 @@ def test_a_tool_error_that_repeats_the_query_is_not_a_source(tmp_path):
     ws.store("ERROR: no results for 'profits tripled in a year'", "page")
     assert "70.0 percent" in ws.source_text() and "profits tripled" not in ws.source_text()
     ws.delete()
+
+
+# ── done_when: the condition for the work to be finished (2026-11-28) ──
+
+_GOAL_REPORT = ('FINDINGS\n1. CLAIM: gain\n   QUOTE: "The measured gain was 80.8 percent on the finance benchmark."\n'
+                '   SOURCE: p\n2. CLAIM: invented\n   QUOTE: "The gain was 91.3 percent everywhere."\n   SOURCE: p\n\n'
+                'UNVERIFIED\n- none\n\nGAPS\n- none\n\nGOAL\nmet: both studies are covered')
+
+
+def test_the_worker_is_given_the_condition_and_the_report_sets_its_goal_beside_the_check(tmp_path):
+    host = _Host(tmp_path, [act('page', query='q'), act('respond', text=_GOAL_REPORT)])
+    obs = host._run_dispatch('a', 'research', 'a question', None, None, None,
+                             'two independent studies, each quoted')
+    assert obs.startswith('OK:'), obs
+    result = _result(host)
+    assert 'two independent studies, each quoted' in host.backend.seen[0]
+    assert ("GOAL as the worker reported it: met: both studies are covered; "
+            "quote check: 1 of 2 found.") in result
+
+
+def test_a_later_leg_is_given_the_condition_too(tmp_path):
+    leg1 = [act('page', query=f'q{n}') for n in range(12)]
+    host = _Host(tmp_path, leg1 + [act('respond', text=_GOAL_REPORT)])
+    host._run_dispatch('a', 'research', 'a question', None, 2, None, 'COND-XYZ')
+    _result(host)
+    assert host._task_load('a')['legs_used'] == 2
+    later = [p for p in host.backend.seen if 'This is leg 2' in p]
+    assert later and 'COND-XYZ' in later[0]
+
+
+def test_a_report_without_a_goal_section_is_said_to_have_none(tmp_path):
+    host = _Host(tmp_path, [act('page', query='q'), act('respond', text='FINDINGS\n- none')])
+    host._run_dispatch('a', 'research', 'a question', None, None, None, 'a condition')
+    assert ("GOAL as the worker reported it: (the report has no GOAL section); "
+            "quote check: no quotations.") in _result(host)
+
+
+def test_without_a_condition_the_report_has_no_goal_line(tmp_path):
+    host = _Host(tmp_path, [act('page', query='q'), act('respond', text=_GOAL_REPORT)])
+    host._run_dispatch('a', 'research', 'a question')
+    assert 'GOAL as the worker reported it' not in _result(host)
+    assert '## Done when' not in host.backend.seen[0]
+
+
+@pytest.mark.parametrize('run, cond', [('inspect', 'x'), ('research', ''), ('research', 3)])
+def test_a_condition_is_refused_on_another_tool_or_when_it_is_not_words(tmp_path, run, cond):
+    host = _Host(tmp_path)
+    assert host._run_dispatch('a', run, 'q', None, None, None, cond).startswith('ERROR:')
+    assert not host._bg_running
+
+
+def test_the_background_result_header_shows_the_condition(tmp_path):
+    host = _Host(tmp_path, [act('page', query='q'), act('respond', text=_GOAL_REPORT)])
+    host._run_dispatch('a', 'research', 'a question', None, None, None, 'COND-XYZ')
+    _wait_until(lambda: host._bg_done and not host._bg_running, 20)
+    assert '(done when: COND-XYZ)' in host._render_background_results(host._bg_done)
