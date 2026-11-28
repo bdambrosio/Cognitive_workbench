@@ -345,6 +345,17 @@ class BackgroundMixin:
                   or not all(isinstance(t, str) for t in tools)):
                 return "ERROR: `tools` must be a list of tool names, or be left out"
             else:
+                # `folder` brings exec-script and view-image with it, so naming
+                # them in `tools` as well is not an error.
+                comes_with_folder = [t for t in tools
+                                     if t in (RESEARCH_CODE_TOOL, RESEARCH_IMAGE_TOOL)]
+                if comes_with_folder and RESEARCH_CODE_TOOL not in self._discovered_tools:
+                    return "ERROR: exec-script is not available, so no worker can run code"
+                if comes_with_folder and folder is None:
+                    return (f"ERROR: a worker gets {' and '.join(comes_with_folder)} only "
+                            f"with `folder`: give the folder the worker is to work on, "
+                            f"and the worker gets exec-script and view-image")
+                tools = [t for t in tools if t not in comes_with_folder]
                 refused = [t for t in tools if t not in allowed]
                 if refused:
                     return (f"ERROR: a research worker cannot be given "
@@ -1015,7 +1026,11 @@ class BackgroundMixin:
     def _render_background_results(self, results: List[Dict[str, Any]]) -> str:
         lines = ["## Background results (tasks I dispatched; each is shown to me once, here)"]
         for r in results:
-            given = (f" (tools: {', '.join(r['tools'])})" if r.get('narrowed') else "")
+            # A folder brings exec-script and view-image; list them too, so a
+            # list narrowed to those two alone is not shown as empty.
+            shown = list(r.get('tools') or []) + (
+                [RESEARCH_CODE_TOOL, RESEARCH_IMAGE_TOOL] if r.get('folder') else [])
+            given = (f" (tools: {', '.join(shown)})" if r.get('narrowed') else "")
             if r.get('folder'):
                 given += f" (folder: {r['folder']})"
             lines.append(f"### {r['label']} — {r['tool']}{given}: {r['query']}")

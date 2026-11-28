@@ -148,6 +148,37 @@ def test_a_folder_she_cannot_read_herself_is_refused(tmp_path, which, why):
     assert not host._bg_running
 
 
+def test_naming_the_code_tools_in_tools_as_well_as_folder_still_dispatches(tmp_path):
+    # Jill's call of 2026-11-28 had this shape and was refused, and she
+    # concluded that no worker can run code.
+    host = _Host(tmp_path, [script("echo RAN-IN-FOLDER; ls"), DONE])
+    obs = host._run_dispatch('a', 'research', 'q', ['exec-script', 'view-image', 'calculate'],
+                             None, str(host.root / 'data'))
+    assert obs.startswith('OK:'), obs
+    _result(host)
+    assert 'RAN-IN-FOLDER' in host.backend.seen[1] and 'sales.csv' in host.backend.seen[1]
+
+
+def test_a_worker_narrowed_to_the_code_tools_is_not_reported_as_having_none(tmp_path):
+    host = _Host(tmp_path, [script("echo hi"), DONE])
+    host._run_dispatch('a', 'research', 'q', ['exec-script'], None, str(host.root / 'data'))
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        with host._bg_lock:
+            if host._bg_done and not host._bg_running:
+                break
+        time.sleep(0.02)
+    header = host._render_background_results(host._bg_done)
+    assert '(tools: exec-script, view-image)' in header, header
+
+
+def test_naming_the_code_tools_without_a_folder_says_that_folder_brings_them(tmp_path):
+    host = _Host(tmp_path)
+    obs = host._run_dispatch('a', 'research', 'q', ['exec-script', 'calculate'])
+    assert obs.startswith('ERROR:') and '`folder`' in obs
+    assert not host._bg_running
+
+
 def test_a_worker_given_no_folder_cannot_run_code(tmp_path):
     host = _Host(tmp_path, [script("echo SHOULD-NOT-RUN"), DONE])
     host._run_dispatch('a', 'research', 'q', ['calculate'])
