@@ -500,3 +500,25 @@ def test_a_deleted_file_is_listed_even_when_many_files_changed(tmp_path):
         (scratch / f'm{n:02}.py').write_text(f"def f{n}():\n    return 1\n")
     (folder / 'test_keep.py').write_text("def test(): pass\n")
     assert 'test_keep.py: deleted from the copy' in _change_list(folder, scratch)
+
+
+def test_a_bench_goal_is_shown_beside_what_the_harness_measured(tmp_path):
+    # The worker claims a figure its files do not give; the line that carries
+    # its GOAL shows the harness's own figure next to it.
+    report = _BENCH_REPORT + '\n\nGOAL\nmet: SPEED 999'
+    host = _bench_host(tmp_path, [script('cp -r . "$SCRATCH"/ && sed -i "s/return 1/return 5/" $SCRATCH/prog.py && echo ok'),
+                                  {'thought': 't', 'tool': 'respond', 'text': report}])
+    host._run_dispatch('a', 'research', 'q', None, None, str(host.root / 'data'), 'SPEED above 3', _MEASURE)
+    goal = _result(host).split('GOAL as the worker reported it:', 1)[1]
+    assert goal.startswith(' met: SPEED 999\n')
+    assert '| SPEED 5' in goal and 'quote check' not in goal
+
+
+def test_a_bench_goal_says_unchecked_when_the_measure_was_not_run(tmp_path):
+    host = _bench_host(tmp_path, [script('cp -r . "$SCRATCH"/ && echo copied'),
+                                  {'thought': 't', 'tool': 'ask', 'question': 'which?'},
+                                  {'thought': 't', 'tool': 'respond', 'text': _BENCH_REPORT}])
+    host._run_dispatch('a', 'research', 'q', None, 2, str(host.root / 'data'), 'SPEED above 3', _MEASURE)
+    _result(host)
+    obs = host._run_task('stop', 'a')
+    assert 'the harness did not run the measure, so the result is unchecked' in obs

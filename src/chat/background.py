@@ -176,6 +176,8 @@ BENCH_CHECK_SECONDS = 600
 #: Most rows, and most seconds, the CHANGE LIST takes.
 CHANGE_LIST_ROWS = 40
 CHANGE_LIST_SECONDS = 120
+#: Lines of the harness's run of the measure shown beside the worker's GOAL.
+GOAL_MEASURE_LINES = 5
 #: Most images the rubric's judge is shown: the newest the measure wrote.
 RUBRIC_MAX_IMAGES = 4
 RUBRIC_JUDGE_PROMPT = (
@@ -833,11 +835,12 @@ class BackgroundMixin:
         finally:
             self._task_workers.pop(label, None)
 
-    def _bench_check(self, st: Dict[str, Any], backend) -> str:
+    def _bench_check(self, st: Dict[str, Any], backend) -> Tuple[str, Optional[str]]:
         """The MEASURE CHECK: the measure run again by the harness on the
         worker's files, then the rubric's judgement of what it printed and
         the images it wrote, then the CHANGE LIST. The worker grades none of
-        it."""
+        it. Returns the section and what the measure printed (None when it
+        could not be run)."""
         import time as _time
         from chat.tools import _REPO_ROOT
         from pathlib import Path
@@ -850,7 +853,7 @@ class BackgroundMixin:
                  "a harness section.)"]
         scope, why = self._worker_folder(st['folder'])
         if scope is None:
-            return parts[0] + f"\nIt could not be run: {why}"
+            return parts[0] + f"\nIt could not be run: {why}", None
         # Each part is built on its own, so a file the worker left that one
         # part cannot read loses only that part (third review, 2026-11-28).
         try:
@@ -881,7 +884,7 @@ class BackgroundMixin:
         except Exception as e:
             logger.warning(f"[{self.character_name}] measure check: change list failed: {e}")
             parts.append(f"CHANGE LIST could not be made ({e}).")
-        return "\n\n".join(parts)
+        return "\n\n".join(parts), out
 
     def _rubric_judgement(self, st: Dict[str, Any], output: str, scratch, written: List[Any],
                           worker_name: str, backend) -> str:
@@ -916,9 +919,13 @@ class BackgroundMixin:
                 + _quoted_lines(verdict or "(the judge returned nothing)"))
 
     @staticmethod
-    def _goal_line(answer: str, source_text: str) -> str:
-        """The worker's GOAL line beside the quote check's count, so a
-        success the check contradicts is seen. It judges neither."""
+    def _goal_line(answer: str, source_text: str, bench: bool = False,
+                   measured: Optional[str] = None) -> str:
+        """The worker's GOAL line beside the harness's own check, so a
+        success the check contradicts is seen: for bench work, the first
+        lines the harness's run of the measure printed (`measured`, None
+        when it was not run); otherwise the quote check's count. It judges
+        neither."""
         from chat.subagents.workspace import quote_counts
         # The heading stands alone ("GOAL", "## GOAL", "**GOAL:**") or opens
         # the verdict ("GOAL: met"); a source line such as "GOAL 3: ..." inside
@@ -926,6 +933,14 @@ class BackgroundMixin:
         found = re.findall(r'^[ \t#*]{0,8}GOAL[ \t*]*(?=:|\r?$):?[ \t*]*\r?(?:\n\s*)?(\S[^\n]*)',
                            answer or '', re.MULTILINE)
         said = found[-1].strip() if found else "(the report has no GOAL section)"
+        if bench:
+            if measured is None:
+                return (f"GOAL as the worker reported it: {said}; the harness did not "
+                        f"run the measure, so the result is unchecked.")
+            first = [ln for ln in measured.splitlines() if ln.strip()][:GOAL_MEASURE_LINES]
+            return (f"GOAL as the worker reported it: {said}\n"
+                    f"The harness's run of the measure printed (first lines):\n"
+                    + _quoted_lines("\n".join(first) or "(nothing)"))
         try:
             ok, total, unread = quote_counts(answer, source_text)
             checked = ("no quotations" if not total else f"{ok} of {total} found")
@@ -970,18 +985,19 @@ class BackgroundMixin:
         except Exception as e:
             logger.warning(f"[{self.character_name}] task {label}: quote check failed: {e}")
             block = "QUOTE CHECK could not be run; the quotations above are unchecked."
-        goal = self._goal_line(answer, ws.source_text()) if st.get('done_when') else ''
-        bench = ''
+        bench, measured = '', None
         if st.get('measure') and answer and (abandoned or not check):
             bench = ("MEASURE CHECK not run: the task was "
                      + ("ended by the harness at its hard time limit" if abandoned else "stopped")
                      + ". The RESULT above is the worker's word, unchecked.")
         elif st.get('measure') and answer:
             try:
-                bench = self._bench_check(st, backend or self._make_backend())
+                bench, measured = self._bench_check(st, backend or self._make_backend())
             except Exception as e:
                 logger.warning(f"[{self.character_name}] task {label}: measure check failed: {e}")
                 bench = f"MEASURE CHECK could not be run ({e}); the RESULT above is unchecked."
+        goal = (self._goal_line(answer, ws.source_text(), bool(st.get('measure')), measured)
+                if st.get('done_when') else '')
         report = "\n\n".join(p for p in (answer, note, block, bench, goal) if p)
         st.update(state=('abandoned' if abandoned else 'stopped' if stopped
                          else 'failed' if (why and not answer)
