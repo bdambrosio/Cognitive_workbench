@@ -236,10 +236,29 @@ Muse Spark Open at low and its price is not confirmed.
 
 ## Adding a candidate
 
+Through a provider's own API (the first route to try; see above). The second
+argument is only a label here, since there is no provider to pin, and the URL
+is the full chat-completions URL:
+
+```
+python3 measure/prescreen.py accounts/fireworks/models/<model> fireworks <effort> \
+    https://api.fireworks.ai/inference/v1/chat/completions FIREWORKS_API_KEY
+```
+
+Through OpenRouter, pinning each named provider in turn:
+
 ```
 export OPENROUTER_API_KEY=...
-python3 measure/prescreen.py <model-id> <provider>[,<provider>...]
+python3 measure/prescreen.py <model-id> <provider>[,<provider>...] [<effort>]
 ```
+
+`<effort>` defaults to `low`. Temperature is omitted, as above. The script's
+docstring describes a `--temperature` flag, but `main()` does not parse it:
+an explicit temperature can only be sent by calling `probe(temperature=...)`
+from Python.
+
+The local routes (the models served on port 5000) have not been through
+these gates, and this document does not say whether they need to.
 
 Shortlist from the endpoints API, then probe each candidate route with the real
 payload. Pin the provider. Read gate 1 as binary, gate 2 as a magnitude, and

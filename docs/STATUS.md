@@ -15,8 +15,8 @@ fourth full review **2026-11-29** (every doc read whole and checked against
 the tree at e9ad2bcd; rows reclassified, the DRIFTED and OBSOLETE categories
 added, unindexed docs added, rows for two docs deleted 2026-08-22 removed).
 After the review, concerns-architecture.md, configuration.md,
-getting-started.md, claims-review-workflow.md and workflowsv2-architecture.md
-were corrected and moved to LIVE, and two obsolete docs were deleted. The DRIFTED docs have not
+getting-started.md, claims-review-workflow.md, workflowsv2-architecture.md,
+model-settings.md and model-prescreen.md were corrected and moved to LIVE, and two obsolete docs were deleted. The DRIFTED docs have not
 yet been corrected; each DRIFTED row names what is wrong.
 
 Context: the OODA executive, incremental planner (Stage 0–3, envisioning,
@@ -124,6 +124,8 @@ point of recording this here:
 | [workflowsv2-architecture.md](workflowsv2-architecture.md) | The claims-review programs as built (`workflowsv2/`, `src/client_ui/`, `src/demo/`): each step's program, method, inputs and outputs, the site and its jobs, release and signing, the controls the code enforces, what is not built; brought up to date 2026-11-29 |
 | [commands.md](commands.md) | Chat-CLI slash commands; re-verified 2026-11-29. Not documented: `/resources [char]` and `@a,b` / `@all` addressing |
 | [jill-review-levels.md](jill-review-levels.md) | How a change that affects Jill is reviewed: the three levels and the stored-state rule (adopted 2026-10-27). The snapshot rule names both `scenarios/jill_chat/Jill/` and her infospace, `scenarios/jill_chat/resources/Jill/` (2026-11-29) |
+| [model-settings.md](model-settings.md) | Provenance for `src/chat/model_params.py`: global `top_p` 0.95, per-model temperature, classifier temperature, reasoning levels, retired models; every `MODEL_TEMPERATURE` key has a row (checked 2026-11-29) |
+| [model-prescreen.md](model-prescreen.md) | Three gates before a model gets a temperature conversation, the results by model, and how to run `measure/prescreen.py` on a direct route or through OpenRouter (2026-11-29) |
 | [practice-remote-access.md](practice-remote-access.md) | Reaching the client site and practice pages away from the desk: `tuuyi-site` unit, tunnel, Access; verified 2026-11-29. Does not cover the seller role (`seller_emails`) |
 | [sensor_spec_change_order_1.md](sensor_spec_change_order_1.md) | Sensor disposition field; banner 2026-07-19 accurate — field stamped, `trigger`/`alert` have no consumer |
 | [sentinel-setup.md](sentinel-setup.md) | Sentinel desktop-security character: Tier 0 unprivileged probes, Tier 2 argument-exact sudoers fence, `adm`-group prerequisite, sandboxed `exec-script`; verified 2026-11-29. Note path is `CW/Sentinel/Security/…`, not `Security/…` |
@@ -133,9 +135,6 @@ point of recording this here:
 | Doc | Covers / what is wrong (review of 2026-11-29) |
 |---|---|
 | [claim-source-selection.md](claim-source-selection.md) | Procedure for sorting a seller's materials into claim sources and evidence excludes. Wrong: says the fee follows the number of claims (now $499 seller-paid, larger targets quoted at intake, 13aca74f); question sources not covered |
-| [model-settings.md](model-settings.md) | Provenance for `src/chat/model_params.py`. Wrong: no rows for `glm-5p3-flash` (the production claims-review route) or `gpt-6-sol`, yet says it lists the literal keys; "twelve configured models" (now 24); reasoning levels now cover three models; `run.py --temperature` refers to a file that no longer exists |
-| [model-prescreen.md](model-prescreen.md) | Three gates before a model gets a temperature conversation; runner `measure/prescreen.py`. Wrong: "Adding a candidate" shows only the OpenRouter call, though the rule is Fireworks first; the direct-route form (`effort url key_env`) and default effort `low` are undocumented; local routes are not said to be exempt |
-| [measurement-v3.md](measurement-v3.md) | Scoring traces rather than tasks (design note of 2026-08-22). Wrong: grader is `gpt-5.6-terra` at effort high (`measure/regrade.py`), not luna at low; HLE pin-30 anchor gone; `measure/` now mostly holds model-measurement work for the claims review, which the doc does not mention |
 | [ui-guide.md](ui-guide.md) | The live UI surfaces. Wrong: no `--outputs` window; sensor list omits world-presence, mail-watcher and job-reports and lists the shelved factorio-telemetry; canvas section predates the 2026-08-20 pager additions |
 | [RESOURCE_BROWSER.md](RESOURCE_BROWSER.md) | Standalone web resource browser (`src/resource_browser.py`, port 3001). Wrong: "read-only" (it edits); zenoh keys are `cognitive/{character}/resources…`, not `cognitive/map/…`; `--map` only sets a label; `--character`, `--no-browser` undocumented; binds `0.0.0.0` |
 | [REMOTE_VIEWER_DESIGN.md](REMOTE_VIEWER_DESIGN.md) | Remote viewing via `mirror.sh`. Wrong: cites `tools/smoke_test_remote_viewer.py`, which never existed; scp paths use `~/Projects/…`; the desktop launch is `mirror.sh`, not `run.sh` (now the macOS launcher) |
@@ -227,6 +226,7 @@ SPACEMAP_ARCHITECTURE.md
 | [proposals/](proposals/) | Proposals for changes to Jill, 2026-11-27/28: each `.diff` is the change as merged (all 16 verified identical to the commits by patch-id, 2026-11-29). The three plan `.md` files still say "nothing is built"; in fact long-tasks Steps 1–4 and research-instruction branches A and B landed. Not built: the long-tasks Step 1 model-call gate in `_ChatBackend`, and Step 5. complex-task-program.md is superseded by long-tasks-architecture.md |
 | [acquirer/](acquirer/) | `one_pager.md`, `technical_report.md`: a SEALED test fixture with deliberate overstatements graded against a sealed list. Do not edit |
 | [Workflow/](Workflow/) | Essays on the workflow design: `giving-an-agent-a-defined-job.md` and `methods-and-runners.md` (current as of 2026-11-29), `essay-01-teaser-x.md` (about the old 16-section method) |
+| [measurement-v3.md](measurement-v3.md) | Design note of 2026-08-22: scoring traces rather than tasks, with its August results. Status note added 2026-11-29: the pinned grader is now `gpt-5.6-terra` at effort high, and `measure/` now mostly holds claims-review model measurement, which the note does not describe |
 | [workflow-concern-layers.md](workflow-concern-layers.md) | Which layer owns what: continuation (concerns) / acceptance (METHOD + runner) / isolation (scenario), written 2026-08-26. The argument stands; its `workflows/` paths, GAP MAP loop, `score.py` and linked essay are gone |
 | [concerns-status-2026-09-12.md](concerns-status-2026-09-12.md) | Dated record: the agent's own concerns after the PROBE review of 2026-09-12. Its state lines are superseded (`_EXPECTATIONS_LIVE` and `_MINT_LIVE` are now True; the instruction requirement now covers every creation path) |
 | [method-superseded-rules.md](method-superseded-rules.md) | METHOD's former §19: each rule the claims-review method once had and why it changed. The two entries since reversed (the frozen surface, the priority tiers) say so (2026-11-29) |

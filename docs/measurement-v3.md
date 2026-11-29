@@ -3,6 +3,15 @@
 Written 2026-08-22. Implementation: `measure/`. Replaces the retired
 `bench/` and the M0–M5 harness roadmap.
 
+*Status, 2026-11-29: a design note, with its results as measured in August.
+The trace-metric code (`measure/report.py` and its joins) has not changed
+since 2026-08-25. Since then `measure/` has mostly held model measurement for
+the claims review (`prescreen.py`, `temp_sweep/`, `known_answers*`,
+`baseline/`, `full_run.py`, `models/`), which this note does not describe;
+see [model-prescreen.md](model-prescreen.md). The pinned grader changed
+after this was written; see "The grader is a large part of the
+measurement".*
+
 ## Why the previous approach stopped working
 
 `bench/` v2 was built to settle one question — Gemma-local vs Luna-cloud,
@@ -59,8 +68,9 @@ touching `src/`.
 3. **Coordination** — ordering, premature reply, duplication.
 4. **Cost** — wall clock, iterations, post-turn tail.
 
-One capability anchor (HLE pin-30) is reported beside these and never folded
-into them, purely to catch a backend that is simply weaker.
+One capability anchor (HLE pin-30) was planned to be reported beside these and
+never folded into them, to catch a backend that is simply weaker. It went with
+`bench/` and nothing in `measure/` reports it.
 
 ## How saturation is avoided
 
@@ -103,10 +113,15 @@ claims; say so rather than implying coverage.
 
 The live grader calls `self.backend.chat` (`src/chat/claims.py`), so the
 backend under test grades its own output. `measure/regrade.py` fixes this
-for measurement by re-grading offline against a pinned instrument
-(`gpt-5.6-luna`, `reasoning_effort=low`, matching the cloud model). Production
-grading stays as it is — it feeds the agent's own verification concern and
-works.
+for measurement by re-grading offline against a pinned instrument. The
+measurements below were made with `gpt-5.6-luna` at `reasoning_effort=low`.
+The instrument is now `gpt-5.6-terra` at `reasoning_effort=high`
+(`measure/regrade.py` `GRADER`, eb495308, 2026-08-23): on `low` four passes
+over one run returned different verdicts on the same close call. It runs at
+the house `top_p` 0.95, and its hand-validation against the answer key was
+done at 1.0, so it needs re-validating before its numbers are trusted.
+Production grading stays as it is — it feeds the agent's own verification
+concern and works.
 
 **How much this matters, measured 2026-08-22.** The same venture_solo reply,
 graded by the run's own backend and then by the pinned grader:

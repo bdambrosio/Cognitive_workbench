@@ -6,7 +6,9 @@ is the provenance: where each number came from, and who decided it.
 *Re-derived against that module 2026-08-29. What had drifted: one of the twelve
 configured models was missing entirely, and five rows named a model id where
 the table holds a shorter key. The code's own comments carry provenance this
-file did not — which is the wrong way round for a file whose job is provenance.*
+file did not — which is the wrong way round for a file whose job is provenance.
+Checked again 2026-11-29: two of the 24 keys (`gpt-6-sol`, `glm-5p3-flash`)
+had no row, and are added.*
 
 Settled 2026-08-24, after twelve benchmark runs were discarded for having been
 made at an inherited default nobody chose.
@@ -35,6 +37,7 @@ numbers are trusted.**
 | `gpt-5.6-luna` | 0.2 | Bruce, 2026-08-24 |
 | `gpt-5.6-terra` (grader) | 0.1 | Bruce, 2026-08-24 — kept from the prior hardcoded value |
 | `gpt-6-luna` | 1.0 | Bruce, 2026-09-22. **OpenAI publishes no recommendation.** With reasoning on, the API accepts only the default temperature 1 and rejects `top_p` outright, so 1.0 is what runs above effort `none`; the backend drops the rejected `top_p` for the session. Route `measure/models/openai_gpt6luna_medium.yaml` |
+| `gpt-6-sol` | 1.0 | Bruce, 2026-09-23. OpenAI recommends 0.3 with reasoning off; with reasoning on the API accepts only the default 1 (0.3 at medium returned `unsupported_value`, checked 2026-09-23). Route `measure/models/openai_gpt6sol_medium.yaml` |
 | `gpt-6.1-sol` | 1.0 | Bruce, 2026-09-29. **OpenAI publishes no recommendation** (model page and launch post checked). The API accepts only the default temperature 1 and rejects `top_p`, and reasoning cannot be turned off (`none` is rejected), so 1.0 is the only value that runs; the backend drops the rejected `top_p` for the session. Route `measure/models/openai_gpt61sol_medium.yaml` |
 | `grok-4.6` | 0.5 | Bruce, 2026-08-24. **xAI publishes no recommendation** — checked the model page and the 4.6 docs page; the "0.7/0.95" seen in search results is third-party example code, not xAI guidance |
 | `grok-4.7` | 0.5 | Bruce, 2026-09-22, the grok-4.6 value. **xAI publishes no recommendation**: checked the grok-4.7 model page on docs.x.ai the day after release |
@@ -49,6 +52,7 @@ numbers are trusted.**
 | `nemotron-3-super` | 1.0 | Bruce, 2026-08-24, same publisher as Ultra |
 | `minimax-m3` | 1.0 | publisher, 2026-08-26 — the MiniMax-M3 card gives 1.0 / top_p 0.95 as general guidance for best performance, not a benchmark config. Confirmed by Bruce. Their top_p equals our global, so nothing per-model is recorded for it |
 | `glm-5.3-flash` | 1.0 | Bruce, 2026-08-26. **Z.ai publishes no general recommendation** — the card gives only per-benchmark configs and they disagree (1.0/0.95 HLE-with-tools, 1.0/1.0 NL2Repo and Terminal-Bench, 0.95/1.0 DeepSWE). Chose the standard 1.0 / top_p 0.95 pair. Also covers local quants of the same weights, which the key matches by substring: first TabbyAPI `GLM-5.3-Flash-exl3-sc_2.10bpw` (2.1 bits per weight), Bruce, 2026-11-13; that quant's quality on our work is not measured |
+| `glm-5p3-flash` | 1.0 | Bruce, 2026-09-02: the Fireworks id of GLM-5.3-Flash (`accounts/fireworks/models/glm-5p3-flash`) inherits the `glm-5.3-flash` setting. **This is the claims-review production route**: `src/client_ui/jobs.py` runs every job step on `measure/models/fw_glm53flash.yaml`, and the repeats pass on `fw_glm53flash_low.yaml` |
 | `glm-5p3-fast` | 1.0 | Bruce, 2026-09-27. The full GLM-5.3 through Fireworks' fast router. **Z.ai publishes no agentic recommendation**: Fireworks' page gives Z.ai's defaults, 1.0 / top_p 0.95; the card gives only per-benchmark configs (1.0/0.95 HLE with tools, 1.0/1.0 Terminal Bench and DeepSWE). Same choice as `glm-5.3-flash`. The key names the router because `glm-5p3` would also match `glm-5p3-flash`. Route `measure/models/fw_glm53fast_medium.yaml` |
 | `qwen3.8-flash-next` (local) | 1.0 | Qwen, via the Qwen3.8-Flash-Next open-weights card. **The one row whose publisher recommendation applies to the model it names** — these are those weights, at a third party's quantization. 1.0 is the THINKING-mode value and thinking is the mode we run; Qwen publishes 0.7 for non-thinking, so a config that turns thinking off is at the wrong operating point and needs its own conversation. Non-thinking 0.7 added 2026-10-31 (Bruce) as `NONTHINKING_TEMPERATURE`; it applies only to a caller that passes `resolve_temperature(..., thinking=False)`, which no chat or audit path does |
 | `qwen/qwen3.8-flash` | 1.0 | Bruce, 2026-08-28. Publisher value, but for a model that is **probably, not provably, this one**: Qwen publishes 1.0 (thinking) and 0.7 (non-thinking) on the Qwen3.8-Flash-Next open-weights card, and it is not established that the hosted route serves those weights — OpenRouter's entry declares image+video input where the card describes a text stack. No recommendation for the hosted model was found. **One value across both the reasoning-on and reasoning-off arms**, rather than the published pair, so those runs vary reasoning and not two things at once; the off arm therefore runs above its recommended 0.7 |
@@ -94,7 +98,7 @@ configs still send exactly what they declare.
 | `deepseek-v4.1-flash` (QuixiInfer) | `none` (thinking off) | `high` | none, low, high | no | 0 | Bruce, 2026-11-20. `low` added the same day because subagents are capped at `low` and every subagent call was refused; on this server `low` is the same as `high`. QuixiInfer's thinking is on/off only: `none` or `minimal` is off, any other value, and sending nothing, is on. It matches stop strings against all generated text, so stops are cut client-side only. Probe: 8 tokens at `none` answered in 1 token, finish=stop; at `high` it spent the 8 on reasoning, 2026-11-20 |
 
 Subagents keep their `low` ceiling: a subagent whose caller names no effort
-clamps the backend's `main` level, so it runs at `low` on both models. A call that
+clamps the backend's `main` level, so it runs at `low` on every model above. A call that
 passes `enable_thinking=False` with no effort is a reduced call. Headroom is
 added to `max_tokens` on reduced calls only.
 
@@ -139,9 +143,11 @@ mislabelled result.
 - `_ChatBackend.resolved_model()` reads `/v1/models` for `model: ""` configs,
   so a local run is labelled with the model that answered rather than the
   empty string the config wrote down.
-- An explicit `temperature=` argument is still honoured — `run.py
-  --temperature` is a real experimental knob — but it is now a decision
-  someone made rather than one nobody made.
+- An explicit `temperature=` argument is still honoured — `--temperature`
+  on `workflowsv2/claims_audit/runner.py`, `workflowsv2/security_audit/runner.py`
+  and the `measure/temp_sweep/` runners is a real experimental knob, which
+  the site's jobs never pass — but it is now a decision someone made rather
+  than one nobody made.
 - `tests/test_model_params.py` — eight tests: the house `top_p`, every arm in
   `measure/models/`, every scenario's model, that an unknown model raises, that
   `model: ""` is an error rather than a wildcard, that each retired model fails
@@ -152,7 +158,8 @@ mislabelled result.
 
 Nothing was misconfigured on 2026-08-24. No scenario and no model set a
 temperature, so all twelve runs inherited `chat_loop.py`'s 0.7, and
-`run.py --help` reported that default as though it were a decision. The three
+`run.py --help` (the benchmark runner of the since-deleted `bench/`) reported
+that default as though it were a decision. The three
 DeepInfra models are the sharp case: their yaml states the publisher's 1.0,
 explains that the runner must pass it, and warns in as many words about "the
 silent second variable this exists to avoid".
