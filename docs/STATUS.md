@@ -14,8 +14,9 @@ indexed from their own opening lines, not re-verified against code);
 fourth full review **2026-11-29** (every doc read whole and checked against
 the tree at e9ad2bcd; rows reclassified, the DRIFTED and OBSOLETE categories
 added, unindexed docs added, rows for two docs deleted 2026-08-22 removed).
-After the review, concerns-architecture.md, configuration.md and
-getting-started.md were corrected and moved to LIVE. The DRIFTED docs have not
+After the review, concerns-architecture.md, configuration.md,
+getting-started.md, claims-review-workflow.md and workflowsv2-architecture.md
+were corrected and moved to LIVE, and two obsolete docs were deleted. The DRIFTED docs have not
 yet been corrected; each DRIFTED row names what is wrong.
 
 Context: the OODA executive, incremental planner (Stage 0–3, envisioning,
@@ -53,7 +54,7 @@ Since 2026-08 the repository also carries the claims review practice:
 claims audit, review, materiality, report) and the client site
 `src/client_ui/`. It imports the chat loop and is otherwise separate from
 the Jill runtime. Start at [claims-review-workflow.md](claims-review-workflow.md),
-but read its DRIFTED row first.
+and `workflowsv2-architecture.md` for the programs.
 
 `exec-script` is a bubblewrap sandbox (live again 2026-08-20): no network,
 no `$HOME`, empty environment, a per-call tmpfs `/tmp`, fail-closed if
@@ -119,8 +120,10 @@ point of recording this here:
 | [concerns-architecture.md](concerns-architecture.md) | Concern layers + dynamics: two layers, firing, triage, the eight creation paths, closure and deletion, candidates / expectations / mint, workflow mode; brought up to date 2026-11-29 against `src/chat/concerns.py` |
 | [configuration.md](configuration.md) | Scenario YAML (including `exec_scope`, `tool_dirs`, the `chat:` block, `reasoning_levels`), tool discovery and launcher flags; re-derived 2026-11-29 |
 | [getting-started.md](getting-started.md) | Install, prerequisites (`bwrap`), credentials per tool, first run; credentials and flags re-derived 2026-11-29 |
+| [claims-review-workflow.md](claims-review-workflow.md) | The claims review top down: engagement, stages, intake, materials and question sources, the surface, the passes before the freeze, the chain (optional composition scan, audit, review, materiality, report), release, signing and supplements; brought up to date 2026-11-29 |
+| [workflowsv2-architecture.md](workflowsv2-architecture.md) | The claims-review programs as built (`workflowsv2/`, `src/client_ui/`, `src/demo/`): each step's program, method, inputs and outputs, the site and its jobs, release and signing, the controls the code enforces, what is not built; brought up to date 2026-11-29 |
 | [commands.md](commands.md) | Chat-CLI slash commands; re-verified 2026-11-29. Not documented: `/resources [char]` and `@a,b` / `@all` addressing |
-| [jill-review-levels.md](jill-review-levels.md) | How a change that affects Jill is reviewed: the three levels and the stored-state rule (adopted 2026-10-27). Gap: the snapshot rule names `scenarios/jill_chat/Jill/`; her infospace (`resources.json`, FAISS indexes) is in `scenarios/jill_chat/resources/Jill/` |
+| [jill-review-levels.md](jill-review-levels.md) | How a change that affects Jill is reviewed: the three levels and the stored-state rule (adopted 2026-10-27). The snapshot rule names both `scenarios/jill_chat/Jill/` and her infospace, `scenarios/jill_chat/resources/Jill/` (2026-11-29) |
 | [practice-remote-access.md](practice-remote-access.md) | Reaching the client site and practice pages away from the desk: `tuuyi-site` unit, tunnel, Access; verified 2026-11-29. Does not cover the seller role (`seller_emails`) |
 | [sensor_spec_change_order_1.md](sensor_spec_change_order_1.md) | Sensor disposition field; banner 2026-07-19 accurate — field stamped, `trigger`/`alert` have no consumer |
 | [sentinel-setup.md](sentinel-setup.md) | Sentinel desktop-security character: Tier 0 unprivileged probes, Tier 2 argument-exact sudoers fence, `adm`-group prerequisite, sandboxed `exec-script`; verified 2026-11-29. Note path is `CW/Sentinel/Security/…`, not `Security/…` |
@@ -129,8 +132,6 @@ point of recording this here:
 
 | Doc | Covers / what is wrong (review of 2026-11-29) |
 |---|---|
-| [claims-review-workflow.md](claims-review-workflow.md) | The claims review top down. Wrong: still describes the review reading phase (removed 53638582, 2026-10-24); behaviour split shown as always on (now only with `operation_records: true`, 9c26e220); "four steps" in the chain (five with the optional composition scan); question and property sources absent; question sources live outside the target |
-| [workflowsv2-architecture.md](workflowsv2-architecture.md) | The claims-review programs as built (re-derived 2026-09-19). Wrong: reading legs (removed); behaviour split default; job tables omit `questions.py`, `properties.py`, `supplement.py`, the composition scan and the Sign step; report section list incomplete, `evidence.md` not mentioned; `exec_scope: materials` not mentioned |
 | [claim-source-selection.md](claim-source-selection.md) | Procedure for sorting a seller's materials into claim sources and evidence excludes. Wrong: says the fee follows the number of claims (now $499 seller-paid, larger targets quoted at intake, 13aca74f); question sources not covered |
 | [model-settings.md](model-settings.md) | Provenance for `src/chat/model_params.py`. Wrong: no rows for `glm-5p3-flash` (the production claims-review route) or `gpt-6-sol`, yet says it lists the literal keys; "twelve configured models" (now 24); reasoning levels now cover three models; `run.py --temperature` refers to a file that no longer exists |
 | [model-prescreen.md](model-prescreen.md) | Three gates before a model gets a temperature conversation; runner `measure/prescreen.py`. Wrong: "Adding a candidate" shows only the OpenRouter call, though the rule is Fireworks first; the direct-route form (`effort url key_env`) and default effort `low` are undocumented; local routes are not said to be exempt |
@@ -162,14 +163,19 @@ point of recording this here:
 
 | Doc | Why |
 |---|---|
-| [model-qualification.md](model-qualification.md) | The v1 qualification gates: reads `blocks_*` fields, `conformance.json`, `citations.json` and an ADMISSIBLE line that v2 no longer writes (3be600fe, 3a5f875f); runner paths under `workflows/`; pins `grok-4.6` as reviewer (now `glm-5p3-flash`); scored on the withdrawn dataroom fixture. Qualification since uses doc9 must-finds (`measure/fixtures/dataroom/RESULTS.md`) |
-| [knowledge-base-system.md](knowledge-base-system.md) | Built on the OODA goal/task system, envisioning and similar-plans (deleted 65ef489d). What exists is the `obsidian` tool (writes fenced to `CW/<agent>/`) and the `obsidian-clipper` sensor |
-| [cw-voice-sensor.md](cw-voice-sensor.md) | Implementation guide for a design that was replaced: ingestion via `ingest_voice_event` / `acoustic_sensor`, CW-driven head orient, `look-at-target`. The shipped sensor is `src/chat/voice_sensor.py` (source "Voice"; the bearing rides on the turn and Jill decides, fca96d3e) |
+| [model-qualification.md](model-qualification.md) | Bannered 2026-11-29; kept because `measure/models/*.yaml` and `measure/yield_probe.py` cite its Q0 (when a run is void). The v1 qualification gates: reads `blocks_*` fields, `conformance.json`, `citations.json` and an ADMISSIBLE line that v2 no longer writes (3be600fe, 3a5f875f); runner paths under `workflows/`; pins `grok-4.6` as reviewer (now `glm-5p3-flash`); scored on the withdrawn dataroom fixture. Qualification since uses doc9 must-finds (`measure/fixtures/dataroom/RESULTS.md`) |
 
-## SUPERSEDED — deleted 2026-06-11, 2026-07-19, 2026-08-08 and 2026-08-22
+## SUPERSEDED — deleted 2026-06-11, 2026-07-19, 2026-08-08, 2026-08-22 and 2026-11-29
 
 Banner-stamped docs describing deleted machinery are removed from the
 tree (recover any via `git log --diff-filter=D -- docs/<name>`).
+
+**2026-11-29 set**: knowledge-base-system.md (built on the OODA goal/task
+system deleted 65ef489d; what exists is the `obsidian` tool and the
+`obsidian-clipper` sensor), cw-voice-sensor.md (an implementation guide for a
+design the shipped `src/chat/voice_sensor.py` replaced; the copy
+`src/utils/voice_pipeline.py` cites for its wire formats is the one in the
+ChatterBot repository).
 
 **2026-08-22 set** (deleted in 5a2d472b, rows removed from this index
 2026-11-29): m1-collection-inputs.md, substack_awareness_evaluation.md.
@@ -223,7 +229,7 @@ SPACEMAP_ARCHITECTURE.md
 | [Workflow/](Workflow/) | Essays on the workflow design: `giving-an-agent-a-defined-job.md` and `methods-and-runners.md` (current as of 2026-11-29), `essay-01-teaser-x.md` (about the old 16-section method) |
 | [workflow-concern-layers.md](workflow-concern-layers.md) | Which layer owns what: continuation (concerns) / acceptance (METHOD + runner) / isolation (scenario), written 2026-08-26. The argument stands; its `workflows/` paths, GAP MAP loop, `score.py` and linked essay are gone |
 | [concerns-status-2026-09-12.md](concerns-status-2026-09-12.md) | Dated record: the agent's own concerns after the PROBE review of 2026-09-12. Its state lines are superseded (`_EXPECTATIONS_LIVE` and `_MINT_LIVE` are now True; the instruction requirement now covers every creation path) |
-| [method-superseded-rules.md](method-superseded-rules.md) | METHOD's former §19: each rule the claims-review method once had and why it changed. Two entries have since been reversed: the frozen surface (`--surface`) and the priority tiers (TIERS.md) are both back |
+| [method-superseded-rules.md](method-superseded-rules.md) | METHOD's former §19: each rule the claims-review method once had and why it changed. The two entries since reversed (the frozen surface, the priority tiers) say so (2026-11-29) |
 | [held-claims-are-unreviewed.md](held-claims-are-unreviewed.md) | Finding of 2026-08-27 on the first real-target run; describes the v1 prose report, which no longer exists |
 | [derived-findings-and-uncited-evidence.md](derived-findings-and-uncited-evidence.md) | Understanding recorded 2026-08-27; the `[derived]` / `[uncited]` shapes it describes no longer exist (`derived` is now an evidence form, METHOD §7) |
 | [audit-sample-body-report.md](audit-sample-body-report.md) | A sample audit report recovered from a reasoning trace of 2026-08-22, incomplete; obsolete as a sample (recommendation band and Gap Map removed) |

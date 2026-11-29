@@ -5,8 +5,10 @@ level at a time, each term defined where it first appears. Written
 2026-09-05 against the code in `workflowsv2/` and `src/client_ui/`, and
 brought up to date on 2026-09-18 for the stages added since: the seller's
 materials page, the sorting of the materials, the pass that marks repeated
-claims, the reliance statement, the tiers, and hand-back. The architecture
-of the runners is in `workflowsv2-architecture.md`.
+claims, the reliance statement, the tiers, and hand-back; and on 2026-11-29
+for question sources, the gated behaviour split, the composition scan, the
+review without a reading phase, and signing. The architecture of the runners
+is in `workflowsv2-architecture.md`.
 
 ## The engagement and its stages
 
@@ -30,7 +32,15 @@ it, a person does, from the page.
 
 **Materials** are the **target**, the repository the review reads as
 evidence, plus the **claim sources**, the documents in which the seller
-says what the software does, named by path inside the target. **Evidence
+says what the software does, named by path inside the target. A **question
+source** is a claim source the practice writes instead, in the engagement
+directory outside the target (which the seller can read): statements of
+what the target is expected to have, one per line, from the buyer's
+questions at intake, the practice's standard questions
+(`method/STANDARD_QUESTIONS.md`), or property questions
+(`claims_audit/properties.py`). Each statement is tested like a claim and is
+always tier 1; no model enumerates it (`claims_audit/questions.py` writes
+its draft surface). **Evidence
 excludes** are the paths, claim sources and docs directories, that the
 review may list but not read as text or cite (METHOD §7).
 
@@ -67,7 +77,9 @@ the client reads it and comments. **Decompose** asks the agent to propose
 testable properties of one broad claim (`method/DECOMPOSE.md`); each
 accepted proposal becomes a **subclaim**, an ordinary claim marked
 `implied_by` its parent, with the parent's quote and lines and the
-practice's statement. Enumeration ends with the **behaviour split**
+practice's statement. When the engagement's materials include records of
+the software running (`operation_records: true` in `engagement.yaml`),
+enumeration ends with the **behaviour split**
 (`method/BEHAVIOUR_SPLIT.md`): a claim that says what the software does when
 it runs becomes a mechanism claim, which code can settle, and a behaviour
 claim, which only records of the software running can settle. The parent's
@@ -134,7 +146,12 @@ only listed.
 **Run the review** on the practice page starts a **job**: a background
 process the site supervises (`src/client_ui/jobs.py`), with a log under the
 engagement's `jobs/` and a lock so one engagement runs one job at a time.
-The chain job has four **steps**, one program each, in order:
+The chain job has four **steps**, one program each, in order. When the
+engagement includes the optional composition analysis (`composition: true`),
+a fifth comes first: `workflowsv2/composition/scan.py` lists the components
+the dependency files declare, their known vulnerabilities and any
+credentials written into the files or history, with no model, for an
+appendix of the report.
 
 1. **Audit** (`workflowsv2/claims_audit/runner.py`). Takes the frozen
    surface, so its own enumeration is skipped. Claims in tier 2 or 3 go
@@ -161,7 +178,7 @@ The chain job has four **steps**, one program each, in order:
    found and offers a continuation id; the auditor may resume it once,
    filed under the same claims. (The subagent's `map`
    primitive, a repository map with a category per directory, is switched
-   off for the audit and the review: on chhoto, audits run with it scored
+   off for the audit: on chhoto, audits run with it scored
    worse on review, 49 and 47 findings holding of 58 against 55 and 55,
    with the reviewer shown unchanged.) Every evidence request is
    tagged with the claims it serves; the auditor organizes requests by
@@ -180,7 +197,9 @@ The chain job has four **steps**, one program each, in order:
    verifies every citation mechanically.
 
 2. **Review** (`workflowsv2/audit_review/runner.py`). A different agent, in
-   its own world, reads the run and the target, then answers in **parts**:
+   its own world, with REVIEW.md and the METHOD the audit received as its
+   instructions, answers in **parts** from the run's record, with no reading
+   phase before it:
    **claim checks**, one per claim, on whether the statement is faithful to
    the quote; **finding reviews**, one per finding, four **observations**:
    evidence relevant, evidence supports, verdict calibration, searches
@@ -214,7 +233,13 @@ The chain job has four **steps**, one program each, in order:
    basis, read from the frozen surfaces.
 
 **Release** is the practice's mark after reading the report; before it the
-client cannot open the report page. The **report page** is the
+client cannot open the report page. It records who released which text, by
+its hash, and adds nothing to the report. **Signing** is separate and costs
+extra: the practice's expert puts their name to the attestation, and the
+signature becomes the report's last section
+(`workflowsv2/audit_report/signoff.py`). After delivery, a claim that was
+listed and not tested can be tested on request as a **supplement**
+(`claims_audit/supplement.py`). The **report page** is the
 post-delivery **conversation**: a chat agent bound to the merged record and
 the target (`workflowsv2/claims_audit/post_session.py`), answering the
 client's questions from the record. **Close** marks the end; deletion on

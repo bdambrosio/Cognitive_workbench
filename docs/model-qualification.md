@@ -1,5 +1,17 @@
 # Model qualification — the frozen pass criteria
 
+> **OBSOLETE (review of 2026-11-29).** This describes the v1 qualification
+> gates. Q1–Q4 read artifacts the v2 programs no longer write (`blocks_*`
+> fields, `review/conformance.json`, `citations.json`, an ADMISSIBLE line),
+> the runner paths under `workflows/` no longer exist, the pinned reviewer is
+> now `glm-5p3-flash`, not `grok-4.6`, and the dataroom fixture runs it scores
+> were withdrawn. Qualification since has used doc9 must-finds and "findings
+> that hold" (`measure/fixtures/dataroom/RESULTS.md`). The file is kept
+> because Q0 (when a run is void) is still cited by `measure/models/*.yaml`
+> and `measure/yield_probe.py`; Q0's second test reads `review/summary.md`,
+> which v2 also no longer writes. Whether Q0 still applies as written has not
+> been checked.
+
 What a model must do before it is trusted with a delivered report. The
 pre-screen ([model-prescreen.md](model-prescreen.md)) asks whether a model can
 be *used* at all; this document asks whether its output can be *shipped*.

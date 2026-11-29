@@ -94,9 +94,11 @@ while the code ran.
 **What it means at each level.** A change that would be level 1 or 2 becomes
 level 2 or 3. A level 3 change stays at level 3, and the requirements below
 are added. The proposal also includes:
-- **Snapshot.** Copy `scenarios/jill_chat/Jill/` immediately before the
-  restart. If infospace or anything else she recalls lives outside that
-  directory, the proposal names it and copies it too.
+- **Snapshot.** Copy `scenarios/jill_chat/Jill/` and
+  `scenarios/jill_chat/resources/Jill/` immediately before the restart. The
+  second holds her infospace (`resources.json` and its FAISS indexes), which
+  includes her concerns and notes. If anything else she recalls lives
+  outside those two directories, the proposal names it and copies it too.
 - **Rollback.** How to return to the snapshot, and what would be lost from
   the time since it was taken.
 - **Contamination check.** The trial measure includes a check that bad

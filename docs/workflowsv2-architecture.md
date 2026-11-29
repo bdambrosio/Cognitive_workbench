@@ -1,7 +1,10 @@
 # workflowsv2 — the claims-review programs, as built
 
-Re-derived from the code on 2026-09-19, at commit `ad2a8cd5` (tag `v2.2`).
-Every statement here was checked against the file it names. The vocabulary
+Re-derived from the code on 2026-09-19, at commit `ad2a8cd5` (tag `v2.2`);
+brought up to date 2026-11-29 for what changed since (no review reading
+phase, the behaviour split's gate, question sources, property questions,
+supplements, the composition scan, signing, `exec_scope`). Every statement
+here was checked against the file it names. The vocabulary
 (engagement, surface, tier, finding, holds, material) is defined in
 `claims-review-workflow.md` and is not repeated here. This document says which
 program does each step, what it reads and writes, and which controls the code
@@ -23,24 +26,31 @@ Before the freeze, per engagement:
 |---|---|---|---|---|
 | intake | `intake/runner.py`, `intake/session.py` | `INTAKE.md` | the client's turns | `intakes/<id>/intake.json`, `intake.log`; on finish `blocks.yaml`, `intake_meta.json`, and `brief.md` if there is none |
 | sorting | `materials_sorting/runner.py` | `SORTING.md` | every prose file under the target | `sorting/selection.json`, `SELECTION.md`; on confirm, `claim_sources` and `evidence_excludes` in `engagement.yaml` and extracted text under `target/claim_sources/` |
+| question sources | `claims_audit/questions.py` | none (no model) | each question source, a file in the engagement directory | its draft surface: one claim per statement line, tier 1 |
+| property questions | `claims_audit/properties.py`, run by the practice | `PROPERTY_SELECTION.md`, `PROPERTIES.md`, `PROPERTY_QUESTIONS.md`, `TIERS.md` | the target's file list, the newest composition scan, the frozen surfaces, the buyer's questions | `properties/<stamp>/`: `identify.json`, `screen.json`, `tiers.json`, `questions.md`, which the practice edits into a `practice` question source |
 | enumeration | `claims_audit/runner.py --enumerate-only` | `METHOD.md`, `BEHAVIOUR_SPLIT.md` | one claim source | `runs/<ts>_<world>/claims.json` |
 | repeats | `claims_audit/duplicates.py` | `DUPLICATES.md` | the latest enumeration of every source | `same_as` and `within` marks in those `claims.json`; `surface/duplicates.json` |
 | reliance | `claims_audit/reliance.py` | `RELIANCE.md` | the current intake's whole form (else the engagement's two blocks), every claim statement | `surface/reliance.json` |
-| tiers | `claims_audit/tiers.py` | `TIERS.md` | the two blocks, the reliance statement, the claims | `tier` and `tier_basis` on each claim; `surface/tiers.json` |
+| tiers | `claims_audit/tiers.py` | `TIERS.md` | the two blocks, the reliance statement, the claims (question sources are skipped: every statement is tier 1) | `tier` and `tier_basis` on each claim; `surface/tiers.json` |
 | decompose | `claims_audit/decompose.py`, from the surface page | `DECOMPOSE.md` | one claim and its section | proposals; accepted ones become draft claims |
 
 After the freeze, the chain:
 
 | step | program | method | reads | writes |
 |---|---|---|---|---|
+| composition (optional) | `composition/scan.py`, when `engagement.yaml` has `composition: true` | none (syft, grype, gitleaks, licence lookup; no model) | the target, its git history | `composition/`; shown as a report appendix |
 | audit | `claims_audit/runner.py --surface` | `METHOD.md` | the frozen surface of one claim source, `brief.md`, the target | `runs/<ts>_<world>/claims.json`, `findings.json`, `run_meta.json`, `run.log`, `issues.jsonl`, `working_record/` |
-| review | `audit_review/runner.py` | `REVIEW.md` | one audit run directory and the target | `<run>/review/statistics.json`, `review.json`, `outcomes.json`, `retest.json`, `adverse_recall.json`, `review_meta.json` |
+| review | `audit_review/runner.py` | `REVIEW.md` + the run's `working_record/method_as_delivered.md` | one audit run directory and the target | `<run>/review/statistics.json`, `review.json`, `outcomes.json`, `retest.json`, `adverse_recall.json`, `review_meta.json` |
 | materiality | `audit_materiality/runner.py` | `MATERIALITY.md` | the named runs, the intake's blocks, the reliance statement | `merged/<ts>_<label>/merged.json`, `materiality.json`, `materiality.md`, `meta.json`, `issues.jsonl` |
-| report | `audit_report/runner.py` | `REPORT.md` | one merged directory, the intake it pinned, the frozen surfaces, `surface/duplicates.json` | `report.md`, `report.html`, `report.pdf`, `report_skeleton.md`, `prose.json`, `report_meta.json`, `worklist.md` |
+| report | `audit_report/runner.py` | `REPORT.md` | one merged directory, the intake it pinned, the frozen surfaces, `surface/duplicates.json`, the composition scan if any | `report.md`, `evidence.md`, `report.html`, `report.pdf`, `report_skeleton.md`, `prose.json`, `report_meta.json`, `worklist.md` |
 
-Beside the chain: `claims_audit/handback.py` (a command, not a job step), and
-the post-delivery conversation (`claims_audit/post_session.py`,
-`continuation.py`, `record.py`, method `CONTINUATION.md`).
+Beside the chain: `claims_audit/handback.py` (a command, not a job step);
+`claims_audit/supplement.py` (after delivery, a reviewed test of one claim
+the delivered review listed and did not test: `run`, `approve`, `list`;
+`--experiment` runs are never approved); `audit_report/signoff.py` (release
+and signing, below); and the post-delivery conversation
+(`claims_audit/post_session.py`, `continuation.py`, `record.py`, method
+`CONTINUATION.md`).
 
 All paths in the tables are under
 `workflowsv2/claims_audit/engagements/<name>/`; methods are under each
@@ -128,10 +138,13 @@ section is one call that sees the claims so far. `schemas.assemble_surface`
 assigns ids in document order and folds a claim carrying `restates`, or a
 repeat of the same quote and statement within a section, into the earlier
 claim's `locations`. Each claim is marked `about`: `target`, `seller` or
-`document`. Then `behaviour_split.propose` runs once per section and `apply`
-rewrites the parent's statement and appends the behaviour claim (`implied_by`,
-`approved_by` the pass); `--no-behaviour-split` skips it, and a section whose
-call fails keeps its claims and records an issue. `schemas.check_surface`
+`document`. Then, only when `engagement.yaml` has `operation_records: true`
+(the materials include records of the software running, without which a
+behaviour claim cannot be settled), `behaviour_split.propose` runs once per
+section and `apply` rewrites the parent's statement and appends the behaviour
+claim (`implied_by`, `approved_by` the pass); `--no-behaviour-split` also
+skips it, and a section whose call fails keeps its claims and records an
+issue. `schemas.check_surface`
 checks every quote against the source; problems are recorded as blocking
 issues. `--enumerate-only` stops here.
 
@@ -215,9 +228,11 @@ and their record.
 
 `statistics()` recomputes the mechanical properties of the audit's output from
 `claims.json`, `findings.json` and the target; it does not read the audit's
-own checks. Reading legs follow (default cap 12), with the same `subagent_map:
-false` and the run's `evidence_excludes`. Then schema-constrained calls in
-batches of ten: one claim check per claim, one finding review per finding with
+own checks. There is no reading phase (removed 2026-10-24, 53638582: nothing
+the legs read reached the emission, which has no history). The system text of
+every call is REVIEW.md followed by the METHOD the audit received,
+`working_record/method_as_delivered.md`; a run without that file is refused.
+Then schema-constrained calls in batches of ten: one claim check per claim, one finding review per finding with
 four observations (`evidence_relevant`, `evidence_supports`,
 `verdict_calibration`, `searches_adequate`) and a required exception when one
 is not clean, and one record check. `schemas.derive_outcomes` sets `holds`
@@ -255,13 +270,18 @@ uphold is recorded as issue `rated_but_not_upheld`.
 ## Report
 
 `render.py` assembles the document from the record and re-judges nothing:
-transaction, executive summary, scope and approach (a table of tested and
-not-tested counts per claim source, including a source with no run), what the
-review showed by materiality, unsettled claims by exposure, unsettled claims
-about the seller, unexamined claims, claims that hold, questions for the
-seller, observations the seller did not claim, coverage, limitations, an
-appendix of every tested claim with its verdict, and a second appendix of
-claims listed and not tested. `not_tested` reads the engagement's frozen
+what this document is, how to read a finding, transaction, executive summary,
+scope and approach (a table of tested and not-tested counts per claim source,
+including a source with no run), what the review showed by materiality, found
+without a claim, unsettled claims by exposure, unsettled claims about the
+seller, unexamined claims, one section per question source (*Questions the
+buyer asked*, *Questions the practice asked*), claims that hold, questions for
+the seller, observations the seller did not claim, coverage, limitations, an
+appendix of every tested claim with its verdict, a second appendix of claims
+listed and not tested, and the composition appendix when there is a scan. Every
+finding's and every observation's evidence in full goes in a companion
+document, `evidence.md`, for a reader who checks a finding against the
+materials. `not_tested` reads the engagement's frozen
 surfaces and `covered_by` reads `surface/duplicates.json`, both by path from
 the merged directory; a claim marked `within` is reported with the wider claim
 beside it and its verdict is never derived.
@@ -296,7 +316,8 @@ materials are marked ready; paths that leave the target root are refused.
 Practice pages are under `/p/`: engagements and settings, current and cancel
 for intakes and runs, the three stage buttons (`materials` ready, `release`,
 `closed`; release is refused without a `report.md` in the current run), the
-job buttons and logs, the sorting page with confirm, the scrub guidance
+**sign** action (`/p/api/engagements/<name>/sign`, refused before release),
+the job buttons and logs, the sorting page with confirm, the scrub guidance
 (`SCRUB.md`), and the surface page: draft save, reliance correction,
 decompose, freeze and unfreeze. `freeze` writes `surface/<slug>.surface.json`
 from the draft or the enumeration and marks the stage when every source is
@@ -304,10 +325,12 @@ frozen. `unfreeze` archives the frozen file, makes it the draft, and marks a
 finished chain `superseded`; it is refused while a job runs.
 
 `jobs.py` runs three job kinds as subprocesses in a thread, logging to
-`jobs/<id>.log`: `sort`; `enumerate` (one `--enumerate-only` run per claim
+`jobs/<id>.log`: `sort`; `enumerate` (`questions.py` first when any claim
+source is a question source; then one `--enumerate-only` run per other claim
 source, then duplicates on the low-reasoning model file, reliance, tiers);
-`chain` (per source an audit on the frozen surface and its review, then
-materiality over those runs with the current intake, then the report). The
+`chain` (the composition scan first when enabled; then per source an audit on
+the frozen surface and its review, then materiality over those runs with the
+current intake, then the report). The
 chain is refused if any source has no frozen surface or no claim would be
 tested, and it skips a source with nothing to test. A step that exits non-zero
 ends the job as failed. Since 2026-10-19 the per-source steps of both jobs run
@@ -329,6 +352,15 @@ thread each, evicts the least recently used, and limits turns in flight.
 holds the earlier single-session client pages. They still run, and `site.py`
 imports two helpers from it. The single-session practice page, `practice.py`,
 was deleted on 2026-09-19; its static files are the ones `/p/` serves.
+
+**Release and signing** (`audit_report/signoff.py`). Release writes
+`release.json`: who released the report, when, the SHA-256 of `report.md`,
+and the open worklist items by severity; it adds nothing to the report.
+Signing is a separate step, not part of the default engagement: the
+practice's expert puts their name to the attestation. `sign` writes
+`signature.json` (signer, attestation, time, the report's hash) and renders
+the printable report again with the signature as its last section; the
+client's report page shows it. `report.md` is not changed by either.
 
 ## Post-delivery conversation and the demo
 
@@ -354,6 +386,10 @@ browser. The public site is the static folder `site/`.
   overrides the per-model value for action emission; the jobs never pass it.
 - **Schema-constrained deliverables.** A route that drops `response_format`
   fails the audit and the report; `emit` records parse state for every call.
+- **What exec-script sees.** The audit, review, materiality, report and
+  continuation scenarios set `exec_scope: materials`: the sandbox reads the
+  bound target and the inspect root, and masks the target's `.git` and the
+  evidence excludes (`src/chat/tools.py` `resolve_exec_scope`).
 - **A fresh world per audit run**, refused otherwise. Review, materiality and
   report name their worlds from a timestamp or the run. Intake and
   post-delivery worlds persist by design.
@@ -368,8 +404,8 @@ browser. The public site is the static folder `site/`.
   documents are not in its list.
 - **World sweep.** `sweep_worlds.py` lists, and with `--delete` removes,
   worlds under `scenarios/` older than `--days` (default 30), keeping names
-  that start `jill_`, `post_`, `client_` (the intake worlds), `intake_` or
-  `demo_`. It never touches run or merged directories.
+  that start `jill_`, `post_`, `client_` (the intake worlds), `intake_`,
+  `demo_` or `consult_`. It never touches run or merged directories.
 
 ## Routes
 

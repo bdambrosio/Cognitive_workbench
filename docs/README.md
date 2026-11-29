@@ -57,7 +57,6 @@ For the project itself — what it is, why, and a quick start — see the
 |---|---|
 | [design_note_threads.md](design_note_threads.md) | Conversation threads |
 | [design_note_agreements_rag.md](design_note_agreements_rag.md) | Discourse and agreements; write side shipped, read side deferred |
-| [knowledge-base-system.md](knowledge-base-system.md) | Obsidian-backed three-tier knowledge base (obsolete) |
 | [cognitive_graph_spec.md](cognitive_graph_spec.md) | CognitiveGraph structure; store built, integration dormant |
 | [metadata-is-a-relation.md](metadata-is-a-relation.md) | Data-model essay on metadata as relation |
 
@@ -86,8 +85,7 @@ For the project itself — what it is, why, and a quick start — see the
 | [game-embodiment-assessment.md](game-embodiment-assessment.md) | Why Factorio, and the v1 plan and success criteria |
 | [cohabitation-writeup.md](cohabitation-writeup.md) | Five days living with the Factorio agent |
 | [jill-integration.md](jill-integration.md) | The ChatterBot head binding |
-| [cw-voice-sensor.md](cw-voice-sensor.md) | The voice sensor: mic → STT → turn (obsolete guide) |
-| [cw-voice-sensor-plan.md](cw-voice-sensor-plan.md) | The build plan behind it |
+| [cw-voice-sensor-plan.md](cw-voice-sensor-plan.md) | The build plan behind the voice sensor (`src/chat/voice_sensor.py`) |
 | [audio-out-design.md](audio-out-design.md) | Audio out — the "say" path (no longer used by the chat loop) |
 
 ## Other surfaces
