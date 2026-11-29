@@ -1,12 +1,12 @@
 # Concerns: how the agent decides what to act on
 
 *Re-derived from `src/chat/concerns.py`, `chat_loop.py`, `reflection.py`,
-`claims.py`, `prompts.py` and `zenoh_io.py` on 2026-08-29. Every number and
-every path below was read out of the code, not recalled. The previous version
-(2026-07-19) had drifted: it listed a `derived` category that no longer exists,
-named three creation paths where there are six, and predated the deletion
-lifecycle entirely. For the motivating essay see
-[what-agents-care-about.md](what-agents-care-about.md).*
+`claims.py`, `prompts.py` and `zenoh_io.py` on 2026-08-29; brought up to date
+2026-11-29 (eight creation paths, not six; candidates, expectations and mint
+are live; a non-seed concern needs an instruction; reminders and scheduled
+items on the tick; the triage `reset` verdict and defer limit). Every number
+and every path below was read out of the code, not recalled. For the
+motivating essay see [what-agents-care-about.md](what-agents-care-about.md).*
 
 ## Two layers, one asymmetry
 
@@ -69,16 +69,28 @@ triage defer. Concerns flagged `polled` are skipped: their material arrives on
 a clock, so talking about the topic is not evidence that new material exists.
 
 **Fire-time triage.** At threshold, one LLM call asks whether acting *now* is
-warranted. A `defer` verdict is cached and suppresses re-triage for
-`rhythm/8` hours, clamped to **[1, 24]**.
+warranted, and returns `fire`, `defer` or `reset`. A `defer` verdict is cached
+and suppresses re-triage for `rhythm/8` hours, clamped to **[1, 24]**; after
+**6** consecutive defers (`_TRIAGE_MAX_CONSECUTIVE_DEFERS`) the concern fires
+without triage and the count and the cached reason are cleared. `reset` means
+nothing is needed this cycle: activation drops by the full-service amount, as
+if serviced, without running ReAct. Triage cannot close or abandon a concern.
+An LLM error or an unparseable verdict counts as `fire`.
 
 **Per-tick dispatch cap: 2.** The rest stay due and surface next tick.
 
 ## What the autonomy flag does, exactly
 
-`_handle_tick` returns early when `--autonomy` is off. Above that return:
-the **stale sweep**, which is housekeeping and always runs. Below it:
-**growth** and **firing**.
+`_handle_tick` runs, in order:
+
+1. the **stale sweep** — housekeeping, always runs;
+2. a due **reminder** from the action list (`src/chat/actions.py`) — always
+   emailed to Bruce; the agent's own turn on it needs autonomy. If one fires,
+   the tick ends here;
+3. the **autonomy gate** — returns when `--autonomy` is off;
+4. a due **scheduled item** of Bruce's (`src/chat/background.py`), ahead of
+   the concerns, which get the next tick;
+5. **growth**, then **firing**.
 
 `_bump_agent_concerns_on_input` is **not** in `_handle_tick` and is not gated.
 So with autonomy off, activation still rises on every user turn and nothing
@@ -98,19 +110,24 @@ The stale sweep retires an `active` non-seed concern whose last activity
 (fire, bump, creation) exceeds its lifetime, with a floor of `2 × rhythm/24`
 days so a never-fired concern outlives its own rhythm.
 
-## The six ways a concern is created
+## The eight ways a concern is created
 
 | path | fires when | notes |
 |---|---|---|
 | `_seed_concerns_from_config` | launch | scenario `concerns:` block, `seed=True` |
-| `reflection.py` stage 4 | post-turn | the only path that *asks a model* what to create; suppressed under `workflow_mode` |
+| `reflection.py` stage 4 | post-turn | asks a model what to create; suppressed under `workflow_mode` |
+| `_log_concern_candidates` (reflection stage 7) | a candidate recurs | see *Candidates* below; needs the instruction reflection wrote for it |
+| `_run_mint` (the `mint` action) | the agent mints, in a user turn or a fire | her sentence, instruction and rhythm (snapped, 8–168 h); one per turn; recurrence and cap apply |
 | `_spawn_concern_from_user_yield` | a **user** turn exits `yield`/`max_iters` | depth 0, no parent |
 | `_create_successor_concern` | an **autonomous fire** exits `yield`/`max_iters` | depth +1, retires a one-shot parent as `superseded` |
 | `_maybe_spawn_suspect_verification` (`claims.py`) | post-turn claim grading | **autonomy-gated**; `system_spawned` |
 | `_spawn_concern_from_hop_exhaustion` (`zenoh_io.py`) | a peer exchange runs out of hops | needs peer tools |
 
-A grep that finds one of these and stops will describe the system wrongly. That
-has happened.
+All eight go through `_add_agent_concern`, which refuses a non-seed concern
+without an instruction (2026-11-28; logged as `concern_refused_no_instruction`
+in autonomy.jsonl): it could never fire and would hold a cap slot. A grep that
+finds one of these and stops will describe the system wrongly. That has
+happened twice.
 
 ## Flags, and what each one prevents
 
@@ -129,8 +146,9 @@ has happened.
   seeds heat coupling, the stalled-work loop, and capability-gap recording
   target by flag rather than by name.
 - **`domain`** — supported end to end (read from the seed, carried into
-  `disposition.py`'s state vector) and **declared by no scenario**. Plumbing
-  waiting for a use, not a live tag.
+  `disposition.py`'s state vector) and **declared by no active seed** (the
+  only one, `domain: factorio`, is commented out with the Factorio project).
+  Plumbing waiting for a use, not a live tag.
 - **`successor_of` / `successor_depth`** — the chain, capped at
   **`_CONCERN_SUCCESSOR_MAX_DEPTH = 2`**. At the cap no successor is created
   and a one-shot parent is retired `depth_cap`, so an autonomous chain stops
@@ -166,11 +184,14 @@ topic are two debts, and merging them forgives the older.
 
 ## What reaches the prompt
 
-Top **5** agent concerns by activation, each rendered with its activation,
-`rank i/N`, and `last evidence <date>` where one exists, closing with
-`Showing 5 of 13 active. Highest not shown: 0.42`. A top-K list without its
-denominator reads as "these are my concerns" when it means "these five of
-thirteen".
+Top **5** fire-capable agent concerns (those with an instruction) by
+activation, each rendered with its activation, `rank i/N`, and
+`last evidence <date>` where one exists. When more exist the list closes with
+`Showing 5 of N fire-capable. Not shown: <activations>.` A top-K list without
+its denominator reads as "these are my concerns" when it means "these five of
+N". Concerns without an instruction (seeds such as `track-user-wants`) follow
+under `Standing, not ranked`: they never fire and shape what the agent attends
+to. The block ends with `Non-seed n / cap 12`.
 
 The instruction is shown at **120 characters when firing is on** — a fire
 delivers it whole as the turn's input, so the line is only an awareness
@@ -203,11 +224,12 @@ reflection-created concern at the cap is refused and logged as
 count and, at the cap, says to close one first. A yield's remainder and
 `system_spawned` work pass the cap: they are debts, not choices.
 
-## Candidates and expectations — shadow (2026-09-07)
+## Candidates, expectations and mint (2026-09-07; all live)
 
-Two new sources of the agent's own concerns, both writing rows under
-`<memory>/` and changing nothing until a flag in concerns.py is flipped
-(`_CANDIDATES_LIVE`, `_EXPECTATIONS_LIVE`, both False):
+Sources of the agent's own concerns. Each writes rows under `<memory>/` and
+acts only while its flag in concerns.py is True. All three are True:
+`_CANDIDATES_LIVE` (since 2026-09-10), `_EXPECTATIONS_LIVE` (2026-09-22) and
+`_MINT_LIVE` (2026-10-04).
 
 - **Candidates.** Reflection stage 7 sees the turn's own `thought` lines
   (from the reasoning record, capped at 4,000 chars) and memories that came
@@ -215,8 +237,11 @@ Two new sources of the agent's own concerns, both writing rows under
   written by `_recall` on the turn path) and emits `candidates`: text, why,
   source, sign (aversive | appetitive | neutral), affectable. Rows go to
   `concern_candidates.jsonl`; a candidate seen three times in a week and
-  affectable gets a `would_promote` row. Live: it becomes a durable agent
-  concern with no instruction, subject to the cap.
+  affectable gets a `would_promote` row and becomes a durable agent concern,
+  subject to the cap, if reflection marked it for promotion and wrote an
+  instruction for it; otherwise the row records `skipped: no_instruction`. A
+  theme is promoted once: a later recurrence merges into the concern it
+  created, and revives it if it was satisfied.
 - **Expectations.** The last line of an agent concern's WIP (after a fire)
   and of a user concern's context (from reflection) is `EXPECT: <one
   sentence>`. Fresh within `rhythm_hours` (agent) or a week (user). For the
@@ -234,11 +259,15 @@ Two new sources of the agent's own concerns, both writing rows under
   line, to write `CHECK: <verdict>; <direction>; <evidence>` immediately
   before the new EXPECT line. The line is parsed, removed from the stored
   WIP, and logged to `expectation_checks.jsonl` with `kind: fire`. A
-  missing or malformed line is dropped with a warning. Live: the same
-  violated-aversive bump, once per fire. Open before the flag flips
-  (raised by Jill): a structurally violated expectation on a fast rhythm
-  bumps on every fire and never drops below threshold; skip the bump above
-  threshold, or stop after repeated violations of the same line.
+  missing or malformed line is dropped with a warning. The same
+  violated-aversive bump applies, once per fire.
+- **Repeat violations do not bump.** When a concern's previous logged check
+  was also `violated`, no bump is applied (`_repeat_violation`): a second
+  violation in a row means the expectation is wrong, not the world. This
+  closes the ratchet Jill raised, where a wrong expectation on a fast rhythm
+  bumped every fire and never dropped below threshold.
+- **Mint.** The `mint` action, above. Every mint is recorded to
+  `self_mints.jsonl`.
 
 No new model calls: stages 7 and 8 ride the reflection call, the fire-side
 check rides the WIP rewrite, and each addition is appended only when its
@@ -246,8 +275,10 @@ inputs exist, so a turn without them keeps a byte-identical prompt.
 
 ## Under `workflow_mode`
 
-`src/chat/workflow.py` suppresses **discourse**, **orientation** and
-**reflection**. It does **not** suppress concern creation: a `yield` carries
+`src/chat/workflow.py` suppresses **discourse**, **orientation**,
+**reflection**, **claim attribution** (so no verification concerns) and the
+**substrate** and **embodiment** prompt blocks. It does **not** suppress
+concern creation: a `yield` carries
 its remainder into the next leg as a concern, and an audit runs on yields.
 Reflection is suppressed because it authors continuations *without* being told
 `exit_reason`, so it cannot tell a leg that yielded from one that stopped, and

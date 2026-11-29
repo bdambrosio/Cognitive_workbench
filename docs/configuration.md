@@ -1,13 +1,12 @@
 # Configuration
 
-*(Rewritten 2026-07-19 against `scenarios/jill-chat.yaml` and
-`src/launcher.py`; the previous version documented the deleted
-agent-mode schema.)*
+*(Re-derived 2026-11-29 against `scenarios/jill-chat.yaml`,
+`src/launcher.py`, `src/chat/chat_loop.py` and `src/chat/backend.py`.)*
 
 A scenario is a YAML file under `scenarios/`. `scenarios/jill-chat.yaml`
 is the reference scenario and is heavily commented — read it alongside
-this page. Sibling `jill-chat-*.yaml` files are backend variants of the
-same shape.
+this page. The other files in `scenarios/` are benchmark, coordination
+and workflow scenarios of the same shape.
 
 ## Top-level keys
 
@@ -39,10 +38,13 @@ actual chat backend.
 | `llm_config` | Backend selection, below |
 | `character` | Persona text (who the agent is) |
 | `self_model` | Self-model text (how the agent understands its own machinery) |
-| `capabilities` | Capability/grounding notes injected into the prompt (e.g. tool conventions, the Factorio y-axis line) |
+| `capabilities` | Capability/grounding notes injected into the prompt (e.g. tool conventions) |
 | `discourse.enabled` | Discourse-state tracking (on by default per project decision) |
 | `orientation.enabled` | Per-turn orientation pass (`src/character_evaluator.py`) |
 | `external_repo` | Initial binding for the `inspect_external` tool; the `/set-external-repo` CLI command overrides it (persisted Note wins on conflict) |
+| `exec_scope` | What exec-script's sandbox may read, write and mask, below |
+| `tool_dirs` | Extra tool directories, scanned after `src/tools/` at startup (Jill: `[src/tools_jill]`). A name already in `src/tools/` is not replaced |
+| `chat` | Chat-loop settings, below |
 | `concerns` | Seed concern list, below |
 | `sensors` | Sensor list, below |
 
@@ -60,7 +62,47 @@ llm_config:
                               # for openrouter/openai (legacy path reads
                               # OPENROUTER_API_KEY / OPENAI_API_KEY)
   is_reasoning_model: false   # override name-substring reasoning detection
+  reasoning_levels: model     # local server only: take each call's
+                              # reasoning effort from the served model's
+                              # entry in src/chat/model_params.py
+                              # REASONING_LEVELS. Cannot be combined with
+                              # reasoning_effort.
+  reasoning_effort: low       # low | medium | high — a fixed effort, for
+                              # a config without reasoning_levels
+  extra_body: {}              # extra fields sent with every request
 ```
+
+Temperature and `top_p` are not set here. They resolve from the model
+name in `src/chat/model_params.py`; see [model-settings.md](model-settings.md).
+
+### `exec_scope`
+
+```yaml
+exec_scope:
+  read: ["."]                  # bound read-only; relative to the repo root
+  write: [src/tools_jill]      # bound writable; created if missing
+  mask:                        # hidden inside the read/write binds
+    - workflowsv2/claims_audit/engagements
+```
+
+A `read` path that does not exist stops the run. A `mask` path that does
+not exist is dropped. The workflow scenarios use `exec_scope: materials`
+instead: read the bound external repo and the inspect root, and mask that
+repo's `.git` and the evidence excludes. Resolved by `resolve_exec_scope`
+in `src/chat/tools.py`.
+
+### `chat`
+
+| Key | Default | Purpose |
+|---|---|---|
+| `omitted_tools` | `[]` | Tool names left out of this character's catalog (Jill omits `agent-activity`). The launcher adds to this list for `--head`, `--world` and `--factorio`, below |
+| `head` | false | This character has the ChatterBot head; takes effect only with `--head` |
+| `react_max_tokens` | 8192 | Ceiling on tokens per ReAct action |
+| `history_limit` | code default | Number of history turns kept in the prompt |
+| `history_timestamps` | false | Each history turn shows its local time |
+| `substrate_setup` | false | The substrate line names the running sensors and when the record with the user begins |
+| `hop_budget` | code default | Agent-to-agent legs allowed in one exchange |
+| `benchmark_mode` | false | Run post-turn reflection inline, for harnesses that need deterministic ordering |
 
 ### `concerns` — seed concerns
 
@@ -69,14 +111,14 @@ architectural baseline and are never closed). Fields:
 
 ```yaml
 concerns:
-  - text: "Keep iron-plate production healthy in my assigned zone."
-    name: iron-plate           # stable identifier
-    category: durable          # one_shot | durable | derived
-    rhythm_hours: 1            # firing rhythm; snapped to buckets
+  - text: "Periodically review what the user has been tracking ..."
+    name: review-tracking      # stable identifier
+    category: durable          # one_shot | durable
+    rhythm_hours: 168          # firing rhythm; snapped to buckets
                                # (1, 2, 4, 8, 12, 24, 168); default 168
     instruction: |             # REQUIRED for the concern to fire:
       ...                      #   what an autonomous fire should do
-    domain: factorio           # optional tag, stamped on fire records
+    domain: research           # optional tag, stamped on fire records
                                #   for stratified analysis
     user_model_reviewer: true  # optional: heat-coupling target — hot
                                #   user_concerns pull this fire forward
@@ -85,6 +127,9 @@ concerns:
     self_extension: true       # optional: the capability-gap concern
 ```
 
+At startup an existing seed takes its instruction, flags and domain from
+the YAML; its activation, WIP and status are kept. An instruction removed
+from the YAML is not removed from the concern.
 Concern dynamics (activation growth, firing, triage, WIP) are documented
 in [concerns-architecture.md](concerns-architecture.md). Autonomous
 firing also requires the launcher `--autonomy` flag — off by default.
@@ -95,37 +140,46 @@ firing also requires the launcher `--autonomy` flag — off by default.
 sensors:
   - name: tick                 # directory name under src/sensors/
     schedule: "1m"
-  - name: factorio-telemetry
-    schedule: "2m"
+  - name: world-presence
+    schedule: "30s"
 ```
 
-Sensor results arrive as user-like turns via
-`cognitive/{character}/sense_data`. See [sensor_spec.md](sensor_spec.md)
-(note its status banner) and `src/sensors/*/SKILL.md`.
+The sensors in `src/sensors/` are browser-visits, factorio-telemetry
+(shelved), job-reports, mail-watcher, obsidian-clipper, rss-watcher, tick
+and world-presence. A sensor report arrives on
+`cognitive/{character}/sense_data` as a sensor turn, which is not treated
+as a user turn. See [sensor_spec.md](sensor_spec.md) (note its status
+row in STATUS.md) and `src/sensors/*/SKILL.md`.
 
 ## Tools
 
-Tools are not configured in the scenario: every directory under
-`src/tools/` with a `Skill.md` + `tool.py` is auto-discovered into the
-catalog at launch (there is currently no per-scenario tool filter).
-Restart to pick up new tools.
+Every directory under `src/tools/` with a `Skill.md` + `tool.py` is
+discovered into the catalog at launch, then every directory under each
+`tool_dirs` entry. A character's catalog is that set minus its
+`chat.omitted_tools`. Restart to pick up new tools. Shelved tools live in
+`src/tools_out/` and are not discovered.
 
 ## Launcher flags
 
-`python launcher.py <scenario.yaml> [flags]` — full list via `--help`:
+`python launcher.py <scenario.yaml> [flags]`, run from `src/` — full list
+via `--help`:
 
 | Flag | Purpose |
 |---|---|
 | `--cli` | interactive terminal chat |
 | `--autonomy` | enable autonomous concern firing (off by default) |
+| `--reasoning` | request `reasoning_effort=medium` on ReAct action selection and orientation/triage |
 | `--resource-browser` | web UI on :3001 — memories, concerns, notes, traces |
 | `--affect` / `--affect-size` / `--affect-pos` | processing-state widget window |
 | `--canvas` / `--canvas-size` / `--canvas-pos` | rich-display widget window |
-| `--voice` / `--wake PHRASE` | ChatterBot mic→turn voice sensor |
+| `--outputs` / `--outputs-size` / `--outputs-pos` | one line per reply the first character sends, with the affect display in its corner |
+| `--head` | the ChatterBot head is connected: for a character with `chat.head: true`, keeps head-move and camera-capture in the catalog and runs the voice sensor (mic → local STT → turns). Without it those two tools are dropped from every catalog. Replies are text; nothing is spoken |
+| `--wake PHRASE` | wake phrase for the `--head` voice sensor (default Jill, or `CW_WAKE_WORD`) |
+| `--world` / `--world-size` / `--world-pos` / `--world-player` / `--world-characters` | launch the shared walkable world ([shared-world.md](shared-world.md)); drops the fac-* tools. Exclusive with `--factorio` |
+| `--factorio` | select the Factorio factory as the embodiment (drops the world-* tools). The fac-* tools are shelved, so this currently has no tools to select |
 | `--telegram` | Telegram DM bridge (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`) |
 | `--ui` / `--ui-port` | legacy FastAPI web UI on :3000 (OODA-era display; of limited use in chat mode) |
-| `--image-server` | image HTTP server for canvas/affect assets |
-| `--head-aliveness` | ChatterBot head idle-motion binding |
+| `--image-server` | prestart the local text-to-image backend so `generate-image` is warm |
 | `--browser CMD` | browser command for widget windows |
 | `--characters NAME...` / `--list-only` | select / list characters |
 | `--debug` | verbose logging (same as `CWB_DEBUG=1`) |

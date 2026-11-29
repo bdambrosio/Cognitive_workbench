@@ -14,8 +14,9 @@ indexed from their own opening lines, not re-verified against code);
 fourth full review **2026-11-29** (every doc read whole and checked against
 the tree at e9ad2bcd; rows reclassified, the DRIFTED and OBSOLETE categories
 added, unindexed docs added, rows for two docs deleted 2026-08-22 removed).
-The 2026-11-29 review changed only this index and `README.md`. The docs
-themselves have not yet been corrected; each DRIFTED row names what is wrong.
+After the review, concerns-architecture.md, configuration.md and
+getting-started.md were corrected and moved to LIVE. The DRIFTED docs have not
+yet been corrected; each DRIFTED row names what is wrong.
 
 Context: the OODA executive, incremental planner (Stage 0–3, envisioning,
 vision eval), GoalScheduler, and task-execution machinery were deleted
@@ -115,6 +116,9 @@ point of recording this here:
 
 | Doc | Covers |
 |---|---|
+| [concerns-architecture.md](concerns-architecture.md) | Concern layers + dynamics: two layers, firing, triage, the eight creation paths, closure and deletion, candidates / expectations / mint, workflow mode; brought up to date 2026-11-29 against `src/chat/concerns.py` |
+| [configuration.md](configuration.md) | Scenario YAML (including `exec_scope`, `tool_dirs`, the `chat:` block, `reasoning_levels`), tool discovery and launcher flags; re-derived 2026-11-29 |
+| [getting-started.md](getting-started.md) | Install, prerequisites (`bwrap`), credentials per tool, first run; credentials and flags re-derived 2026-11-29 |
 | [commands.md](commands.md) | Chat-CLI slash commands; re-verified 2026-11-29. Not documented: `/resources [char]` and `@a,b` / `@all` addressing |
 | [jill-review-levels.md](jill-review-levels.md) | How a change that affects Jill is reviewed: the three levels and the stored-state rule (adopted 2026-10-27). Gap: the snapshot rule names `scenarios/jill_chat/Jill/`; her infospace (`resources.json`, FAISS indexes) is in `scenarios/jill_chat/resources/Jill/` |
 | [practice-remote-access.md](practice-remote-access.md) | Reaching the client site and practice pages away from the desk: `tuuyi-site` unit, tunnel, Access; verified 2026-11-29. Does not cover the seller role (`seller_emails`) |
@@ -131,9 +135,6 @@ point of recording this here:
 | [model-settings.md](model-settings.md) | Provenance for `src/chat/model_params.py`. Wrong: no rows for `glm-5p3-flash` (the production claims-review route) or `gpt-6-sol`, yet says it lists the literal keys; "twelve configured models" (now 24); reasoning levels now cover three models; `run.py --temperature` refers to a file that no longer exists |
 | [model-prescreen.md](model-prescreen.md) | Three gates before a model gets a temperature conversation; runner `measure/prescreen.py`. Wrong: "Adding a candidate" shows only the OpenRouter call, though the rule is Fireworks first; the direct-route form (`effort url key_env`) and default effort `low` are undocumented; local routes are not said to be exempt |
 | [measurement-v3.md](measurement-v3.md) | Scoring traces rather than tasks (design note of 2026-08-22). Wrong: grader is `gpt-5.6-terra` at effort high (`measure/regrade.py`), not luna at low; HLE pin-30 anchor gone; `measure/` now mostly holds model-measurement work for the claims review, which the doc does not mention |
-| [concerns-architecture.md](concerns-architecture.md) | Concern layers + dynamics (re-derived 2026-08-29). Wrong: says candidates and expectations are shadow — `_CANDIDATES_LIVE`, `_EXPECTATIONS_LIVE` and `_MINT_LIVE` are all True; lists six creation paths, there are eight (candidate promotion and `mint` missing); a concern without an instruction is now refused (13250cc6); prompt rendering text changed; tick also fires reminders and scheduled items; triage `reset` verdict and the six-defer limit missing |
-| [configuration.md](configuration.md) | Scenario YAML / LLM / tool configuration. Wrong: "no per-scenario tool filter" (`chat.omitted_tools`, `tool_dirs` and launcher drops exist); key table lacks `exec_scope`, `tool_dirs`, the `chat:` block, `reasoning_levels`; `--voice` and `--head-aliveness` removed (now `--head`); `--reasoning`, `--outputs*`, `--world*`, `--factorio` undocumented; `--image-server` description wrong; no `jill-chat-*.yaml` variants exist |
-| [getting-started.md](getting-started.md) | Install, venv, credentials. Wrong: search-web keys (live tool reads `OPENAI_API_KEY` / `CLAUDE_API_KEY`); Obsidian variables are `OBSIDIAN_URL` (default port 27123) and `OBSIDIAN_API_KEY`; send-email, post-bluesky and fac-* are shelved in `src/tools_out/`; `--voice` / `--head-aliveness` removed; `bwrap` missing from prerequisites; only `run.sh` reads `.env` |
 | [ui-guide.md](ui-guide.md) | The live UI surfaces. Wrong: no `--outputs` window; sensor list omits world-presence, mail-watcher and job-reports and lists the shelved factorio-telemetry; canvas section predates the 2026-08-20 pager additions |
 | [RESOURCE_BROWSER.md](RESOURCE_BROWSER.md) | Standalone web resource browser (`src/resource_browser.py`, port 3001). Wrong: "read-only" (it edits); zenoh keys are `cognitive/{character}/resources…`, not `cognitive/map/…`; `--map` only sets a label; `--character`, `--no-browser` undocumented; binds `0.0.0.0` |
 | [REMOTE_VIEWER_DESIGN.md](REMOTE_VIEWER_DESIGN.md) | Remote viewing via `mirror.sh`. Wrong: cites `tools/smoke_test_remote_viewer.py`, which never existed; scp paths use `~/Projects/…`; the desktop launch is `mirror.sh`, not `run.sh` (now the macOS launcher) |

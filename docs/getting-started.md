@@ -1,7 +1,8 @@
 # Getting Started
 
-*(Rewritten 2026-07-19 against the live ChatLoop runtime; the previous
-version described the deleted OODA/goal UI.)*
+*(Rewritten 2026-07-19 against the live ChatLoop runtime; credentials,
+prerequisites and flags re-derived 2026-11-29 against `src/tools/` and
+`src/launcher.py`.)*
 
 ## Prerequisites
 
@@ -24,14 +25,18 @@ pip install -r requirements.txt          # + requirements-dev.txt for tests/benc
 > dependencies (PyTorch, PyQt6, pygame). The system degrades gracefully
 > when optional dependencies are missing.
 
+`bwrap` (bubblewrap) is needed for the `exec-script` tool, which refuses
+to run without it.
+
 Optional system binaries (all degrade gracefully if missing): `ripgrep`
 (inspect subagent), `nmap` (security subagent), a Chromium-family browser
-(`--affect` / `--canvas` windows), Playwright browsers (`playwright
-install chromium`, JS-heavy page-fetch fallback).
+(`--affect` / `--canvas` / `--outputs` windows), Playwright browsers
+(`playwright install chromium`, JS-heavy page-fetch fallback).
 
 ## Environment Variables & Credentials
 
-Set in your shell profile (`.bashrc`, `.zshrc`) or a `.env` file in the
+Set in your shell profile (`.bashrc`, `.zshrc`). The launcher does not read
+a `.env` file; only `run.sh` (the macOS launcher) sources one from the
 project root.
 
 ### LLM Backend (choose one)
@@ -50,18 +55,22 @@ scenario YAML (see [configuration.md](configuration.md)):
 
 | Variable | Tool | Notes |
 |----------|------|-------|
-| `GMAIL_ADDRESS` | check-email, send-email | Your Gmail address |
-| `GMAIL_APP_PASSWORD` | check-email, send-email | 16-character app password (requires 2FA; generate at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)) |
-| `GOOGLE_API_KEY` | search-web | Google Custom Search API key |
-| `GOOGLE_CX` | search-web | Google Custom Search Engine ID |
+| `GMAIL_ADDRESS` | check-email, draft-email | Your Gmail address |
+| `GMAIL_APP_PASSWORD` | check-email, draft-email | 16-character app password (requires 2FA; generate at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)) |
+| `CALENDAR_ICS_<NAME>` | check-calendar | One variable per calendar, holding its iCal feed address (a bearer secret); the calendar is named `<name>` |
+| `OPENAI_API_KEY` | search-web | Primary route (OpenAI web search) |
+| `CLAUDE_API_KEY` | search-web | Fallback route (Anthropic web search) |
 | `TAVILY_API_KEY` | tavily | From [tavily.com](https://www.tavily.com/); every call is an `advanced` search (2 credits) because page extraction is unreliable on `basic` |
 | `ALPHA_VANTAGE_API_KEY` | stock-price, get-financial-statements | From [alphavantage.co](https://www.alphavantage.co/) |
-| `BLUESKY_ACCOUNT_HANDLE` | post-bluesky | Bluesky handle (e.g., `alice.bsky.social`) |
-| `BLUESKY_APP_PASSWORD` | post-bluesky | App password from Bluesky Settings > App Passwords |
-| `OBSIDIAN_MCP_URL` | obsidian | Obsidian MCP server URL (default: `http://127.0.0.1`) |
-| `OBSIDIAN_MCP_API_KEY` | obsidian | Obsidian MCP server API key |
+| `X_BEARER_TOKEN`, `X_LIST_ID` | check-x-feed | |
+| `SEMANTIC_SCHOLAR_API_KEY` | semantic-scholar | |
+| `HF_TOKEN` or `HUGGINGFACE_TOKEN` | fetch-text | Hugging Face access |
+| `OBSIDIAN_URL` | obsidian | Obsidian REST API URL (default `http://127.0.0.1:27123`) |
+| `OBSIDIAN_API_KEY` | obsidian | Obsidian REST API key |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS` | `--telegram` bridge | |
-| `FACTORIO_URL` | fac-* tools | Bridge URL, default `http://localhost:3004` (see `factorio/README.md`) |
+
+Shelved tools in `src/tools_out/` (send-email, post-bluesky, the fac-*
+Factorio tools) are not loaded, so their variables are not needed.
 
 ### Debug & System
 
@@ -82,9 +91,8 @@ That starts the chat loop with the interactive terminal CLI. Type
 `/status`, `/note`, `/img`, …) — the primary way to inspect agent state
 outside the turn flow. See [commands.md](commands.md).
 
-Before first run, edit the `llm_config` block in
-`scenarios/jill-chat.yaml` (or start from a sibling `jill-chat-*.yaml`
-variant that already targets your backend).
+Before first run, edit the per-character `llm_config` block in
+`scenarios/jill-chat.yaml` to target your backend.
 
 A fuller session:
 
@@ -98,9 +106,10 @@ python launcher.py jill-chat.yaml --cli --autonomy --resource-browser --affect -
 - `--affect` / `--canvas` open the processing-state and rich-display
   widget windows.
 
-Full flag list: `python launcher.py --help` (includes `--voice`,
-`--wake`, `--telegram`, `--characters`, `--list-only`, `--ui`,
-`--image-server`, `--head-aliveness`, `--browser`, `--debug`).
+Full flag list: `python launcher.py --help` (includes `--head`, `--wake`,
+`--reasoning`, `--outputs`, `--world`, `--telegram`, `--characters`,
+`--list-only`, `--ui`, `--image-server`, `--browser`, `--debug`); see
+[configuration.md](configuration.md#launcher-flags).
 
 ## Optional Services
 
