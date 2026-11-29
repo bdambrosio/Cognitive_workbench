@@ -82,7 +82,8 @@ class ResearchSubagent(Subagent):
             return ("ERROR: this leg has used its time and no further tool will "
                     "run in it. Another leg will follow from your notes. Respond "
                     "NOW with what is established, what is still to do and which "
-                    "Notes matter.")
+                    "Notes matter, with the Note id of each quotation you mean "
+                    "to use.")
         return super().budget_exhausted_observation()
 
     def precheck(self, query: str) -> Optional[str]:
@@ -97,7 +98,8 @@ class ResearchSubagent(Subagent):
                     "given your named notes, the index of your Notes and what "
                     "you write now, but not this log. Emit a respond action "
                     "now saying what is established, what is still to do and "
-                    "which Notes matter.")
+                    "which Notes matter, with the Note id of each quotation "
+                    "you mean to use.")
         return ("NOTE: you are out of steps and no further tool will run. "
                 "Emit a respond action now, in the answer form: the findings "
                 "you verified, what you could not verify, and what you did "
@@ -185,8 +187,9 @@ class ResearchSubagent(Subagent):
         self.question = question
         return ("OK: your question is recorded and will be put to the agent "
                 "that dispatched you when this leg ends. End the leg now: emit "
-                "respond with what is established so far and what you will do "
-                "if no answer comes.")
+                "respond with what is established so far, with the Note id of "
+                "each quotation you mean to use, and what you will do if no "
+                "answer comes.")
 
     def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
         if self._ws is None:
@@ -283,7 +286,7 @@ Each result starts with `OK:` (the tool worked; content follows), `EMPTY:` (the 
 {form}Write "none" under a heading that has no entries."""
 
 # The method and answer form of a worker that reads sources.
-_METHOD = "## Method\n\n- Find sources that bear on the question. Read a source before you rely on it. A tool that returns a model's summary of what it found does not count as reading the source: confirm a figure or a quotation from such a summary by reading the page or document with a tool that returns its own text.\n- Report a claim as a finding only with a quotation copied exactly from text that one of your tools returned from the source. Do not quote from memory. Do not correct or shorten a quotation.\n- A claim whose source you could not read goes under UNVERIFIED, with where the claim came from and why you could not confirm it.\n- When few steps are left, stop searching and report. Do not repeat a call that returned ERROR.\n\n"
+_METHOD = "## Method\n\n- Find sources that bear on the question. Read a source before you rely on it. A tool that returns a model's summary of what it found does not count as reading the source: confirm a figure or a quotation from such a summary by reading the page or document with a tool that returns its own text.\n- Report a claim as a finding only with a quotation copied exactly from text that one of your tools returned from the source. Do not quote from memory. Do not correct or shorten a quotation.\n- A figure or claim given in the query, including anything under \"Unverified leads:\", is not a source: confirm it by reading a source, or put it under UNVERIFIED.\n- A claim whose source you could not read goes under UNVERIFIED, with where the claim came from and why you could not confirm it.\n- When few steps are left, stop searching and report. Do not repeat a call that returned ERROR.\n\n"
 _FORM = '## Answer form\n\nPut this in the `text` of `respond`:\n\nFINDINGS\n1. CLAIM: <one sentence>\n   QUOTE: "<exact words from the source>"\n   SOURCE: <URL, file path or memory file>\n\nUNVERIFIED\n- <claim> — <where it came from, and why it is not confirmed>\n\nGAPS\n- <a part of the question you did not answer, and why>\n\n'
 
 # The method and answer form of a worker whose result is judged by a measure:

@@ -598,7 +598,12 @@ class ToolsMixin:
             "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
             "`research` is a separate worker with no memory of this conversation: it gets only "
             "the query, so the query must say what to find, from which kind of source, and for "
-            "what period. It works in legs of 12 steps and runs one leg unless you give "
+            "what period, and when a person asked the question, include it in their own words. "
+            "Anything you found or chose yourself before dispatching, such as a figure, a "
+            "conclusion or a list of topics, goes in the query only under the heading "
+            "\"Unverified leads:\", for the worker to check. Findings from an earlier "
+            "worker's report may be given with their quotations and sources, as that report's findings. "
+            "It works in legs of 12 steps and runs one leg unless you give "
             "`legs`. With more, when a leg runs out of steps the next starts from the "
             "worker's own notes, without waking you, up to `legs` legs, 30 minutes and 60 "
             "steps in all; give more than one for a question that needs several sources "
@@ -681,7 +686,7 @@ class ToolsMixin:
             "or one that needs more than a few minutes, dispatch workers instead and "
             "tell the person you will report when they finish. For a fact you can state "
             "from the prompt or from this turn's observations, use neither. The worker "
-            "gets only the query. Non-terminal — the loop continues."))
+            "gets only the query; what may go in it is as for a research dispatch. Non-terminal — the loop continues."))
         tools.append(("task",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"task\", "
             "\"op\": \"list\"|\"status\"|\"answer\"|\"stop\"|\"resume\", "

@@ -702,7 +702,10 @@ class BackgroundMixin:
                  f"## This task so far",
                  f"This is leg {st['legs_used'] + 1} of at most {st['legs']}. The "
                  f"logs of earlier legs are not shown; your workspace holds what "
-                 f"they gathered."]
+                 f"they gathered. Your own notes and what you wrote at the end "
+                 f"of the last leg are your words, not sources: copy a quotation "
+                 f"from the Note it came from, reading that Note to copy the words "
+                 f"exactly."]
         own = ws.own_notes()
         parts.append("### Your own notes")
         parts += [f"[{name}]\n{text}" for name, text in own] or ["(none)"]
