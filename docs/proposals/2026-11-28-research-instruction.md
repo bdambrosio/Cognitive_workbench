@@ -1,5 +1,11 @@
 # Research on request: an explicit instruction, for library and bench work
 
+*Status 2026-11-29 (added after the fact): branch A landed as
+f6ccd79e..69f4f54a and branch B as f1842a28..a13d16f7; the merged diffs are
+beside this file. The 5-minute cap was settled as option (a), a command must
+finish within 5 minutes. No sign of Section C was found, but the evaluator
+was not searched for it.*
+
 Written 2026-11-28. Design only; nothing is built. Follows the trials of the
 same day: on F1 and F3 Jill answered survey questions from one search and from
 memory, and on a bench task (speed up `line_of_sight`) she got a 10x speed-up

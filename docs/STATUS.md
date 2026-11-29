@@ -223,7 +223,7 @@ SPACEMAP_ARCHITECTURE.md
 
 | Doc | Covers |
 |---|---|
-| [proposals/](proposals/) | Proposals for changes to Jill, 2026-11-27/28: each `.diff` is the change as merged (all 16 verified identical to the commits by patch-id, 2026-11-29). The three plan `.md` files still say "nothing is built"; in fact long-tasks Steps 1–4 and research-instruction branches A and B landed. Not built: the long-tasks Step 1 model-call gate in `_ChatBackend`, and Step 5. complex-task-program.md is superseded by long-tasks-architecture.md |
+| [proposals/](proposals/) | Proposals for changes to Jill, 2026-11-27/28: each `.diff` is the change as merged (all 16 verified identical to the commits by patch-id, 2026-11-29). Each of the three plan `.md` files carries a status note (2026-11-29) saying what landed and how it differs from the plan; the plan text is kept as accepted. Not built: the long-tasks Step 1 model-call gate in `_ChatBackend`, and Step 5 |
 | [acquirer/](acquirer/) | `one_pager.md`, `technical_report.md`: a SEALED test fixture with deliberate overstatements graded against a sealed list. Do not edit |
 | [Workflow/](Workflow/) | Essays on the workflow design: `giving-an-agent-a-defined-job.md` and `methods-and-runners.md` (current as of 2026-11-29), `essay-01-teaser-x.md` (about the old 16-section method) |
 | [measurement-v3.md](measurement-v3.md) | Design note of 2026-08-22: scoring traces rather than tasks, with its August results. Status note added 2026-11-29: the pinned grader is now `gpt-5.6-terra` at effort high, and `measure/` now mostly holds claims-review model measurement, which the note does not describe |

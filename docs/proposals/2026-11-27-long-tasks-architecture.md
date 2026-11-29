@@ -5,6 +5,23 @@ all five steps with amendments (her reply is in her conversation log under
 "Claude <- Jill", 21:57 UTC). Her amendments are marked *(Jill)* below.
 Nothing is built. Each step still goes to her with its diff.
 
+*Status 2026-11-29 (added after the fact; the text below is the plan as
+accepted).* Steps 1–4 landed: Step 1 dc1c15a6, Step 2 784382a2, Step 3
+fe401439, Step 4 0c94f069 and 6cdf917a; the merged diffs are beside this
+file. As built, it differs from this plan in four ways:
+- The Step 1 model-call gate in `_ChatBackend` (workers wait during a
+  person's call, at most two at once) was **not built**; `src/chat/backend.py`
+  has no gate.
+- The leg limit is a hard cap: at most 4 legs, and a dispatch asking for more
+  is refused (`src/chat/background.py`), not "4 unless the dispatch gives
+  another number".
+- Step 3's `workspace: <folder>` became `folder`, and the task's `work/`
+  became `scratch/<character>-worker-<label>/`.
+- Jill's CPU-time limit was built as a systemd-run scope (16 GB memory, 256
+  tasks, 5 minutes of wall clock).
+
+Step 5 (fires that start tasks) is not built.
+
 ## Context
 
 Today's research worker showed that work done off Jill's turn thread, by a

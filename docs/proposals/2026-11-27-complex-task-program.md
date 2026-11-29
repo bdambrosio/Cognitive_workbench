@@ -4,6 +4,11 @@ Written 2026-11-27 by Claude for Bruce. Status: proposal. Nothing here is
 built. Each phase that changes Jill goes to her first under
 `docs/jill-review-levels.md`.
 
+*Status 2026-11-29 (added after the fact).* Superseded by
+[2026-11-27-long-tasks-architecture.md](2026-11-27-long-tasks-architecture.md),
+which is what was built from. Phase 1 (in-turn `research`, the quote check)
+landed with 784382a2; Phases 2 and 4 landed as that plan's Steps 3 and 4.
+
 Inputs:
 - the research worker deployed today (commit 3b9d32e5);
 - the task set in `measure/jill_tasks/tasks.yaml` (24 tasks);
