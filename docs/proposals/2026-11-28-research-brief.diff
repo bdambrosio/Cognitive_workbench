@@ -1,0 +1,107 @@
+commit 3aeb6b4424895145c8fcd864b9ed11ba51f4743c
+Author: bdambrosio <bruce.dambrosio@gmail.com>
+Date:   Sat Nov 28 19:23:35 2026 -0800
+
+    jill: a dispatch brief marks her own findings as leads; a worker quotes from Notes, not from its own summary
+    
+    On 2026-11-28 the ETH dispatch carried Jill's unverified spot price and
+    topic list into the query as facts, and the worker's last leg copied its
+    quotations from its own leg-1 summary, so the QUOTE CHECK found 0 of 12
+    although most figures were in the fetched pages.
+    
+    The dispatch description now asks for the person's question in their own
+    words and puts anything Jill found or chose under "Unverified leads:".
+    The worker's method says a figure in the query is not a source. A later
+    leg is told that its notes and summary are not sources, and each prompt
+    that ends a leg asks for the Note id of each quotation.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/chat/background.py b/src/chat/background.py
+index a2727523..be243fde 100644
+--- a/src/chat/background.py
++++ b/src/chat/background.py
+@@ -702,7 +702,10 @@ class BackgroundMixin:
+                  f"## This task so far",
+                  f"This is leg {st['legs_used'] + 1} of at most {st['legs']}. The "
+                  f"logs of earlier legs are not shown; your workspace holds what "
+-                 f"they gathered."]
++                 f"they gathered. Your own notes and what you wrote at the end "
++                 f"of the last leg are your words, not sources: copy a quotation "
++                 f"from the Note it came from, reading that Note to copy the words "
++                 f"exactly."]
+         own = ws.own_notes()
+         parts.append("### Your own notes")
+         parts += [f"[{name}]\n{text}" for name, text in own] or ["(none)"]
+diff --git a/src/chat/subagents/research.py b/src/chat/subagents/research.py
+index 64ee1551..5fe0325c 100644
+--- a/src/chat/subagents/research.py
++++ b/src/chat/subagents/research.py
+@@ -82,7 +82,8 @@ class ResearchSubagent(Subagent):
+             return ("ERROR: this leg has used its time and no further tool will "
+                     "run in it. Another leg will follow from your notes. Respond "
+                     "NOW with what is established, what is still to do and which "
+-                    "Notes matter.")
++                    "Notes matter, with the Note id of each quotation you mean "
++                    "to use.")
+         return super().budget_exhausted_observation()
+ 
+     def precheck(self, query: str) -> Optional[str]:
+@@ -97,7 +98,8 @@ class ResearchSubagent(Subagent):
+                     "given your named notes, the index of your Notes and what "
+                     "you write now, but not this log. Emit a respond action "
+                     "now saying what is established, what is still to do and "
+-                    "which Notes matter.")
++                    "which Notes matter, with the Note id of each quotation "
++                    "you mean to use.")
+         return ("NOTE: you are out of steps and no further tool will run. "
+                 "Emit a respond action now, in the answer form: the findings "
+                 "you verified, what you could not verify, and what you did "
+@@ -185,8 +187,9 @@ class ResearchSubagent(Subagent):
+         self.question = question
+         return ("OK: your question is recorded and will be put to the agent "
+                 "that dispatched you when this leg ends. End the leg now: emit "
+-                "respond with what is established so far and what you will do "
+-                "if no answer comes.")
++                "respond with what is established so far, with the Note id of "
++                "each quotation you mean to use, and what you will do if no "
++                "answer comes.")
+ 
+     def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
+         if self._ws is None:
+@@ -283,7 +286,7 @@ Each result starts with `OK:` (the tool worked; content follows), `EMPTY:` (the
+ {form}Write "none" under a heading that has no entries."""
+ 
+ # The method and answer form of a worker that reads sources.
+-_METHOD = "## Method\n\n- Find sources that bear on the question. Read a source before you rely on it. A tool that returns a model's summary of what it found does not count as reading the source: confirm a figure or a quotation from such a summary by reading the page or document with a tool that returns its own text.\n- Report a claim as a finding only with a quotation copied exactly from text that one of your tools returned from the source. Do not quote from memory. Do not correct or shorten a quotation.\n- A claim whose source you could not read goes under UNVERIFIED, with where the claim came from and why you could not confirm it.\n- When few steps are left, stop searching and report. Do not repeat a call that returned ERROR.\n\n"
++_METHOD = "## Method\n\n- Find sources that bear on the question. Read a source before you rely on it. A tool that returns a model's summary of what it found does not count as reading the source: confirm a figure or a quotation from such a summary by reading the page or document with a tool that returns its own text.\n- Report a claim as a finding only with a quotation copied exactly from text that one of your tools returned from the source. Do not quote from memory. Do not correct or shorten a quotation.\n- A figure or claim given in the query, including anything under \"Unverified leads:\", is not a source: confirm it by reading a source, or put it under UNVERIFIED.\n- A claim whose source you could not read goes under UNVERIFIED, with where the claim came from and why you could not confirm it.\n- When few steps are left, stop searching and report. Do not repeat a call that returned ERROR.\n\n"
+ _FORM = '## Answer form\n\nPut this in the `text` of `respond`:\n\nFINDINGS\n1. CLAIM: <one sentence>\n   QUOTE: "<exact words from the source>"\n   SOURCE: <URL, file path or memory file>\n\nUNVERIFIED\n- <claim> — <where it came from, and why it is not confirmed>\n\nGAPS\n- <a part of the question you did not answer, and why>\n\n'
+ 
+ # The method and answer form of a worker whose result is judged by a measure:
+diff --git a/src/chat/tools.py b/src/chat/tools.py
+index 02f67c20..37a66da7 100644
+--- a/src/chat/tools.py
++++ b/src/chat/tools.py
+@@ -598,7 +598,12 @@ class ToolsMixin:
+             "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
+             "`research` is a separate worker with no memory of this conversation: it gets only "
+             "the query, so the query must say what to find, from which kind of source, and for "
+-            "what period. It works in legs of 12 steps and runs one leg unless you give "
++            "what period, and when a person asked the question, include it in their own words. "
++            "Anything you found or chose yourself before dispatching, such as a figure, a "
++            "conclusion or a list of topics, goes in the query only under the heading "
++            "\"Unverified leads:\", for the worker to check. Findings from an earlier "
++            "worker's report may be given with their quotations and sources, as that report's findings. "
++            "It works in legs of 12 steps and runs one leg unless you give "
+             "`legs`. With more, when a leg runs out of steps the next starts from the "
+             "worker's own notes, without waking you, up to `legs` legs, 30 minutes and 60 "
+             "steps in all; give more than one for a question that needs several sources "
+@@ -681,7 +686,7 @@ class ToolsMixin:
+             "or one that needs more than a few minutes, dispatch workers instead and "
+             "tell the person you will report when they finish. For a fact you can state "
+             "from the prompt or from this turn's observations, use neither. The worker "
+-            "gets only the query. Non-terminal — the loop continues."))
++            "gets only the query; what may go in it is as for a research dispatch. Non-terminal — the loop continues."))
+         tools.append(("task",
+             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"task\", "
+             "\"op\": \"list\"|\"status\"|\"answer\"|\"stop\"|\"resume\", "
