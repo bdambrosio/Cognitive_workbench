@@ -1,0 +1,166 @@
+commit 13250cc62c88b21c2dbb446653737abe8efd2cf1
+Author: bdambrosio <bruce.dambrosio@gmail.com>
+Date:   Sat Nov 28 18:14:48 2026 -0800
+
+    jill: an agent concern without an instruction is not recorded
+    
+    A concern with no instruction can never fire, yet it held a cap slot at
+    activation 1.0: on 2026-11-28 two such concerns sat in the 12 slots while
+    the cap refused three that could fire. _add_agent_concern now refuses a
+    non-seed concern with no instruction, and a similarity match is revived
+    only when the matched concern has an instruction of its own. Reflection's
+    prompt no longer offers a null instruction, and its rhythm line now says
+    what null means (the weekly default).
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/chat/concerns.py b/src/chat/concerns.py
+index ff7f0654..216db9d2 100644
+--- a/src/chat/concerns.py
++++ b/src/chat/concerns.py
+@@ -806,8 +806,9 @@ class ConcernsMixin:
+         """Create an agent_concern. Activation starts at 0; per-tick
+         growth is proportional to elapsed wall-clock / rhythm_hours.
+         Fires when activation ≥ _AGENT_CONCERN_FIRE_THRESHOLD AND
+-        instruction is non-null. Seeds carry seed=True; their activation
+-        still grows but they won't fire without an instruction.
++        instruction is non-null. A non-seed concern without an instruction
++        is refused (returns None). Seeds carry seed=True and may have no
++        instruction; their activation still grows but they won't fire.
+ 
+         skip_recurrence bypasses similarity merge — used by successor
+         concerns. extra_properties merges into the note's properties
+@@ -828,8 +829,24 @@ class ConcernsMixin:
+         if not seed and not skip_recurrence:
+             existing = self._find_similar_concern(
+                 text, self._agent_concerns_collection_id)
+-            if existing:
++            # Revive the match only if it has an instruction of its own.
++            # Reviving one without would put a concern that cannot fire back
++            # in a cap slot, past both checks below, and would drop the
++            # instruction this call brought. Otherwise this is a new create.
++            if existing and ((self.resource_manager.get_resource(existing) or {})
++                             .get('properties') or {}).get('instruction'):
+                 return self._promote_existing_agent_concern(existing)
++        # NO INSTRUCTION, NO CONCERN (2026-11-28, agreed with Jill). The fire
++        # gate skips a concern without an instruction, so it can never fire,
++        # and it holds a cap slot at activation 1.0 until someone closes it:
++        # two did on 2026-11-28 while the cap refused three that could fire.
++        # Seeds are exempt; they are not counted against the cap.
++        if not seed and not instruction:
++            self._write_autonomy_event({
++                'event': 'concern_refused_no_instruction', 'text': text[:200]})
++            logger.info(f"[{self.character_name}] agent_concern refused, "
++                        f"no instruction: {text[:80]!r}")
++            return None
+         # THE CAP. Applies to concerns the agent chooses — reflection's and
+         # a promoted candidate's. A yield's remainder (skip_recurrence) and
+         # machine-scheduled work (system_spawned) are debts, not choices,
+diff --git a/src/chat/reflection.py b/src/chat/reflection.py
+index 0f386600..ec54e26c 100644
+--- a/src/chat/reflection.py
++++ b/src/chat/reflection.py
+@@ -267,9 +267,10 @@ class ReflectionMixin:
+         "concern is the only thing that will make the work happen.\n"
+         "Schema per agent_concern:\n"
+         "- `text` (≤120 chars): short summary of what the concern is about.\n"
+-        "- `instruction` (string|null): the procedure {character} executes "
+-        "when this concern fires. null = the concern is logged for context "
+-        "but never fires. Usually a one-line imperative, but when the user "
++        "- `instruction` (string): the procedure {character} executes "
++        "when this concern fires. A concern without one is not recorded: "
++        "if there is nothing {character} would do when it fires, it "
++        "belongs in memories or user_concerns, not here. Usually a one-line imperative, but when the user "
+         "DICTATES a multi-step procedure (URL templates, ranges, output "
+         "rules, edge cases), capture the FULL spec verbatim — multi-paragraph "
+         "instructions are encouraged in that case. The autonomous fire path "
+@@ -302,7 +303,7 @@ class ReflectionMixin:
+         "    several-times-a-day work / project: 4 or 8\n"
+         "    daily event (S&P close, daily roundup): 12 or 24\n"
+         "    weekly check-in (project, hobby): 168\n"
+-        "    null = no autonomous fire (concern still logs).\n"
++        "    null = the default, 168 (weekly).\n"
+         "    If case (b) and you genuinely cannot tell the cadence, guess "
+         "168 (weekly) — the conservative choice for a recurring check. "
+         "This fallback is for case (b) ONLY: case (a) is never a guess, "
+@@ -332,7 +333,7 @@ class ReflectionMixin:
+         "   \"user_concerns_closed\": [\"<exact text of an existing user_concern>\", ...],\n"
+         "   \"agent_concerns\": [{{\n"
+         "     \"text\": \"...\",\n"
+-        "     \"instruction\": \"<imperative>|null\",\n"
++        "     \"instruction\": \"<imperative>\",\n"
+         "     \"rhythm_hours\": <int|null>,\n"
+         "     \"category\": \"one_shot|durable\"\n"
+         "   }}, ...],\n"
+diff --git a/tests/test_concern_candidates.py b/tests/test_concern_candidates.py
+index 45f09674..8743d4e7 100644
+--- a/tests/test_concern_candidates.py
++++ b/tests/test_concern_candidates.py
+@@ -82,15 +82,46 @@ def test_cap_refuses_chosen_concerns_and_passes_debts(loop, tmp_path):
+                                   "activation": 0.1, "instruction": None, "rhythm_hours": 24}, text="seed")
+     assert loop._active_nonseed_agent_count() == C._AGENT_CONCERN_POPULATION_CAP
+     # reflection's kind of create: refused, logged
+-    assert loop._add_agent_concern("one more", entity="User") is None
++    assert loop._add_agent_concern("one more", entity="User", instruction="do") is None
+     ev = _rows(tmp_path / "autonomy.jsonl")
+     assert ev[-1]["event"] == "concern_refused_cap" and ev[-1]["cap"] == C._AGENT_CONCERN_POPULATION_CAP
+     # a yield's remainder and system-spawned work pass
+-    assert loop._add_agent_concern("remainder", entity="User", skip_recurrence=True) is not None
+-    assert loop._add_agent_concern("verify", entity="User",
++    assert loop._add_agent_concern("remainder", entity="User", skip_recurrence=True, instruction="do") is not None
++    assert loop._add_agent_concern("verify", entity="User", instruction="do",
+                                    extra_properties={"system_spawned": True}) is not None
+ 
+ 
++def test_a_concern_without_an_instruction_is_not_recorded(loop, tmp_path):
++    """The fire gate skips a concern with no instruction, so it could only
++    hold a cap slot. Seeds may have none. A repeat with no instruction
++    revives a satisfied concern that has one. A concern that has none is
++    never revived: a repeat without an instruction is refused, and one with
++    an instruction becomes a new concern."""
++    assert loop._add_agent_concern("nothing to do", entity="User") is None
++    assert loop._add_agent_concern("blank", entity="User", instruction="  ") is None
++    assert loop._active_nonseed_agent_count() == 0
++    ev = _rows(tmp_path / "autonomy.jsonl")
++    assert [e["event"] for e in ev] == ["concern_refused_no_instruction"] * 2
++    assert loop._add_agent_concern("a seed", entity="User", seed=True) is not None
++    def status(nid):
++        return loop.resource_manager.get_resource(nid)["properties"]["status"]
++    fires = _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "satisfied",
++                                          "activation": 0.1, "instruction": "do"}, text="fires")
++    loop._find_similar_concern = lambda text, cid: fires
++    assert loop._add_agent_concern("fires, reworded", entity="User") == fires
++    assert status(fires) == "active"
++    dead = _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "satisfied",
++                                         "activation": 0.1, "instruction": None}, text="dead")
++    loop._find_similar_concern = lambda text, cid: dead
++    assert loop._add_agent_concern("dead, reworded", entity="User") is None
++    assert status(dead) == "satisfied"
++    assert _rows(tmp_path / "autonomy.jsonl")[-1]["event"] == "concern_refused_no_instruction"
++    # a repeat that brings an instruction creates a concern that can fire
++    new = loop._add_agent_concern("dead, reworded", entity="User", instruction="do it")
++    assert new not in (None, dead) and status(dead) == "satisfied"
++    assert loop.resource_manager.get_resource(new)["properties"]["instruction"] == "do it"
++
++
+ def test_cap_refusal_records_the_shadow_displacement_victims(loop, tmp_path):
+     """Nothing is retired; the refusal event says which concern each rule
+     would have chosen. Seeds, one-shots and system-spawned work are never
+@@ -126,7 +157,7 @@ def test_cap_refusal_records_the_shadow_displacement_victims(loop, tmp_path):
+     old_ts = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+     for _ in range(5):                                              # never_new: all too old
+         append_jsonl(log, {"ts": old_ts, "event": "triage", "concern_id": never_new, "verdict": "reset"})
+-    assert loop._add_agent_concern("one more", entity="User") is None
++    assert loop._add_agent_concern("one more", entity="User", instruction="do") is None
+     ev = _rows(log)[-1]
+     assert ev["event"] == "concern_refused_cap"
+     assert ev["would_displace_last_fired"] == never_old
+@@ -142,7 +173,7 @@ def test_cap_refusal_records_the_shadow_displacement_victims(loop, tmp_path):
+     for nid, note, _a in loop._iter_active_agent_concerns():
+         if (note["properties"].get("content") or note.get("text")) == "filler":
+             note["properties"]["system_spawned"] = True
+-    assert loop._add_agent_concern("another", entity="User") is None
++    assert loop._add_agent_concern("another", entity="User", instruction="do") is None
+     ev = _rows(log)[-1]
+     assert ev["would_displace_last_fired"] is None and ev["would_displace_triage"] is None
+ 
