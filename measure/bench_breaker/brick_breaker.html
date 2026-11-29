@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brick Breaker</title>
+<style>
+  html,body{margin:0;padding:0;background:#0b0b18;display:flex;justify-content:center;align-items:center;height:100vh;font-family:monospace;}
+  #wrap{position:relative;}
+  canvas{background:#141428;border:2px solid #333355;display:block;}
+  #overlay{position:absolute;top:0;left:0;width:100%;height:100%;display:none;flex-direction:column;justify-content:center;align-items:center;background:rgba(0,0,0,0.75);color:#fff;}
+  #overlay h1{margin:0 0 10px;color:#66ff66;}
+  #overlay button{font-family:monospace;font-size:16px;padding:8px 24px;cursor:pointer;background:#223;color:#fff;border:1px solid #666;}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="cv" width="640" height="480"></canvas>
+  <div id="overlay">
+    <h1 id="ov-title">LEVEL COMPLETE</h1>
+    <p id="ov-score">Score: 0</p>
+    <button id="ov-btn">NEXT LEVEL</button>
+  </div>
+</div>
+<script>
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const W=640,H=480;
+const BRICK_TYPES=[
+  {name:'normal',color:'#ff5566',points:10,hp:1},
+  {name:'tough', color:'#ffaa33',points:25,hp:2},
+  {name:'steel', color:'#aaaacc',points:50,hp:99},
+  {name:'gold',  color:'#ffdd44',points:100,hp:1}
+];
+const POWERUP_TYPES=[
+  {id:'wide', label:'W', color:'#44ff88', desc:'Wide paddle'},
+  {id:'slow', label:'S', color:'#44ccff', desc:'Slow ball'},
+  {id:'life', label:'+', color:'#ff44ff', desc:'Extra life'}
+];
+let state;
+const COLS=10,ROWS=5,BRICK_W=60,BRICK_H=22,GAP=4,TOP=60;
+function makeLevel(n){
+  const bricks=[];
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      let t;
+      const roll=Math.random();
+      if(r===0)t=BRICK_TYPES[2]; // top row steel (needs many hits but breakable after 99? no—make it 3 hits for steel)
+      else if(roll<0.15)t=BRICK_TYPES[3];
+      else if(roll<0.40)t=BRICK_TYPES[1];
+      else t=BRICK_TYPES[0];
+      bricks.push({c,r,x:c*(BRICK_W+GAP)+10,y:r*(BRICK_H+GAP)+TOP,hp:t.name==='steel'?3:t.hp,pts:t.points,color:t.color,alive:true});
+    }
+  }
+  return bricks;
+}
+function resetState(){
+  state={score:0,lives:3,level:1,paddleX:W/2-40,paddleW:80,paddleH:12,
+    ball:{x:W/2,y:H-50,vx:3.2,vy:-3.8,r:7},
+    bricks:makeLevel(1),powerups:[],activePowers:{},msg:'',paused:false,gameOver:false,levelComplete:false};
+}
+function startLevel(){
+  state.bricks=makeLevel(state.level);
+  state.powerups=[];state.activePowers={};
+  state.paddleW=80;state.paddleX=W/2-40;
+  state.ball={x:W/2,y:H-50,vx:3.2+state.level*0.3,vy:-(3.8+state.level*0.2),r:7};
+  state.levelComplete=false;
+  updateOverlay();
+}
+const keys={};
+document.addEventListener('keydown',e=>{keys[e.key]=true;if(e.key===' '&&state&&!state.ballLaunched){state.ballLaunched=true;}});
+document.addEventListener('keyup',e=>{keys[e.key]=false;});
+document.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();const mx=e.clientX-r.left;if(state)state.paddleX=mx-state.paddleW/2;});
+document.getElementById('ov-btn').addEventListener('click',()=>{if(state.gameOver){resetState();startLevel();}else if(state.levelComplete){state.level++;startLevel();}});
+function spawnPowerup(x,y){
+  if(Math.random()<0.22){const t=POWERUP_TYPES[Math.floor(Math.random()*POWERUP_TYPES.length)];state.powerups.push({x,y,vy:1.8,t});}
+}
+function applyPowerup(t){
+  if(t.id==='wide'){state.paddleW=130;state.activePowers.wide=600;}
+  else if(t.id==='slow'){state.ball.vx*=0.6;state.ball.vy*=0.6;state.activePowers.slow=480;}
+  else if(t.id==='life'){state.lives++;}}
+function powerupsExpired(){
+  for(const k of Object.keys(state.activePowers)){
+    state.activePowers[k]--;
+    if(state.activePowers[k]<=0){
+      if(k==='wide')state.paddleW=80;
+      delete state.activePowers[k];
+    }
+  }
+}
+function update(){
+  if(!state||state.gameOver||state.levelComplete)return;
+  // paddle
+  if(keys['ArrowLeft']||keys['a'])state.paddleX-=7;
+  if(keys['ArrowRight']||keys['d'])state.paddleX+=7;
+  state.paddleX=Math.max(0,Math.min(W-state.paddleW,state.paddleX));
+  if(!state.ballLaunched){state.ball.x=state.paddleX+state.paddleW/2;state.ball.y=H-50;powerupsExpired();updatePowerups();return;}
+  const b=state.ball;
+  b.x+=b.vx;b.y+=b.vy;
+  // walls
+  if(b.x<b.r){b.x=b.r;b.vx=Math.abs(b.vx);}
+  if(b.x>W-b.r){b.x=W-b.r;b.vx=-Math.abs(b.vx);}
+  if(b.y<b.r){b.y=b.r;b.vy=Math.abs(b.vy);}
+  // paddle bounce
+  if(b.vy>0&&b.y+b.r>=H-20&&b.y+b.r<=H-20+state.paddleH+4&&b.x>=state.paddleX&&b.x<=state.paddleX+state.paddleW){
+    b.vy=-Math.abs(b.vy);
+    const hit=(b.x-(state.paddleX+state.paddleW/2))/(state.paddleW/2);
+    b.vx=hit*5;
+  }
+  // brick collision
+  for(const br of state.bricks){
+    if(!br.alive)continue;
+    if(b.x>br.x-b.r&&b.x<br.x+BRICK_W+b.r&&b.y>br.y-b.r&&b.y<br.y+BRICK_H+b.r){
+      br.hp--;
+      if(br.hp<=0){br.alive=false;state.score+=br.pts;spawnPowerup(br.x+BRICK_W/2,br.y+BRICK_H);}
+      // resolve direction
+      const ox=Math.min(b.x-(br.x-b.r),(br.x+BRICK_W+b.r)-b.x);
+      const oy=Math.min(b.y-(br.y-b.r),(br.y+BRICK_H+b.r)-b.y);
+      if(ox<oy)b.vx=-b.vx;else b.vy=-b.vy;
+      break;
+    }
+  }
+  // ball lost
+  if(b.y>H+20){
+    state.lives--;
+    if(state.lives<=0){state.gameOver=true;showOverlay('GAME OVER','RESTART');}
+    else{state.ballLaunched=false;state.paddleW=80;state.activePowers={};b.vx=3.2+state.level*0.3;b.vy=-(3.8+state.level*0.2);}
+  }
+  // level complete
+  if(state.bricks.every(br=>!br.alive||br.hp>0&&br.color==='#aaaacc'&&!br.alive)){/* handled below */}
+  const breakable=state.bricks.filter(br=>br.alive);
+  if(breakable.length===0){state.levelComplete=true;showOverlay('LEVEL COMPLETE','NEXT LEVEL');}
+  updatePowerups();
+  powerupsExpired();
+}
+function updatePowerups(){
+  const toRemove=[];
+  state.powerups.forEach((p,i)=>{
+    p.y+=p.vy;
+    if(p.y>H-20&&p.y<H-20+state.paddleH+6&&p.x>state.paddleX&&p.x<state.paddleX+state.paddleW){
+      applyPowerup(p.t);toRemove.push(i);
+    }
+    if(p.y>H)toRemove.push(i);
+  });
+  state.powerups=state.powerups.filter((_,i)=>!toRemove.includes(i));
+}
+function showOverlay(title,btn){
+  document.getElementById('ov-title').textContent=title;
+  document.getElementById('ov-score').textContent='Score: '+state.score;
+  document.getElementById('ov-btn').textContent=btn;
+  document.getElementById('overlay').style.display='flex';
+}
+function updateOverlay(){document.getElementById('overlay').style.display='none';}
+function draw(){
+  ctx.fillStyle='#141428';ctx.fillRect(0,0,W,H);
+  // bricks
+  for(const br of state.bricks){
+    if(!br.alive)continue;
+    ctx.fillStyle=br.color;
+    ctx.fillRect(br.x,br.y,BRICK_W,BRICK_H);
+    ctx.strokeStyle='rgba(0,0,0,0.4)';ctx.strokeRect(br.x,br.y,BRICK_W,BRICK_H);
+    if(br.hp>1){ctx.fillStyle='#fff';ctx.font='10px monospace';ctx.fillText('x'+br.hp,br.x+25,br.y+15);}
+  }
+  // paddle
+  ctx.fillStyle='#44ffcc';
+  ctx.fillRect(state.paddleX,H-20,state.paddleW,state.paddleH);
+  // ball
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.arc(state.ball.x,state.ball.y,state.ball.r,0,Math.PI*2);ctx.fill();
+  // powerups
+  state.powerups.forEach(p=>{
+    ctx.fillStyle=p.t.color;
+    ctx.fillRect(p.x-10,p.y-8,20,16);
+    ctx.fillStyle='#000';ctx.font='bold 12px monospace';ctx.fillText(p.t.label,p.x-4,p.y+5);
+  });
+  // HUD
+  ctx.fillStyle='#fff';ctx.font='16px monospace';
+  ctx.fillText('Score: '+state.score,10,H-2);
+  ctx.fillText('Lives: '+state.lives,200,H-2);
+  ctx.fillText('Level: '+state.level,380,H-2);
+}
+resetState();startLevel();
+function loop(){update();draw();requestAnimationFrame(loop);}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
