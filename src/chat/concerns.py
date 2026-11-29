@@ -806,8 +806,9 @@ class ConcernsMixin:
         """Create an agent_concern. Activation starts at 0; per-tick
         growth is proportional to elapsed wall-clock / rhythm_hours.
         Fires when activation ≥ _AGENT_CONCERN_FIRE_THRESHOLD AND
-        instruction is non-null. Seeds carry seed=True; their activation
-        still grows but they won't fire without an instruction.
+        instruction is non-null. A non-seed concern without an instruction
+        is refused (returns None). Seeds carry seed=True and may have no
+        instruction; their activation still grows but they won't fire.
 
         skip_recurrence bypasses similarity merge — used by successor
         concerns. extra_properties merges into the note's properties
@@ -828,8 +829,24 @@ class ConcernsMixin:
         if not seed and not skip_recurrence:
             existing = self._find_similar_concern(
                 text, self._agent_concerns_collection_id)
-            if existing:
+            # Revive the match only if it has an instruction of its own.
+            # Reviving one without would put a concern that cannot fire back
+            # in a cap slot, past both checks below, and would drop the
+            # instruction this call brought. Otherwise this is a new create.
+            if existing and ((self.resource_manager.get_resource(existing) or {})
+                             .get('properties') or {}).get('instruction'):
                 return self._promote_existing_agent_concern(existing)
+        # NO INSTRUCTION, NO CONCERN (2026-11-28, agreed with Jill). The fire
+        # gate skips a concern without an instruction, so it can never fire,
+        # and it holds a cap slot at activation 1.0 until someone closes it:
+        # two did on 2026-11-28 while the cap refused three that could fire.
+        # Seeds are exempt; they are not counted against the cap.
+        if not seed and not instruction:
+            self._write_autonomy_event({
+                'event': 'concern_refused_no_instruction', 'text': text[:200]})
+            logger.info(f"[{self.character_name}] agent_concern refused, "
+                        f"no instruction: {text[:80]!r}")
+            return None
         # THE CAP. Applies to concerns the agent chooses — reflection's and
         # a promoted candidate's. A yield's remainder (skip_recurrence) and
         # machine-scheduled work (system_spawned) are debts, not choices,

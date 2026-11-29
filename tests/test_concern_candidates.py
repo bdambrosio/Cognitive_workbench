@@ -82,13 +82,44 @@ def test_cap_refuses_chosen_concerns_and_passes_debts(loop, tmp_path):
                                   "activation": 0.1, "instruction": None, "rhythm_hours": 24}, text="seed")
     assert loop._active_nonseed_agent_count() == C._AGENT_CONCERN_POPULATION_CAP
     # reflection's kind of create: refused, logged
-    assert loop._add_agent_concern("one more", entity="User") is None
+    assert loop._add_agent_concern("one more", entity="User", instruction="do") is None
     ev = _rows(tmp_path / "autonomy.jsonl")
     assert ev[-1]["event"] == "concern_refused_cap" and ev[-1]["cap"] == C._AGENT_CONCERN_POPULATION_CAP
     # a yield's remainder and system-spawned work pass
-    assert loop._add_agent_concern("remainder", entity="User", skip_recurrence=True) is not None
-    assert loop._add_agent_concern("verify", entity="User",
+    assert loop._add_agent_concern("remainder", entity="User", skip_recurrence=True, instruction="do") is not None
+    assert loop._add_agent_concern("verify", entity="User", instruction="do",
                                    extra_properties={"system_spawned": True}) is not None
+
+
+def test_a_concern_without_an_instruction_is_not_recorded(loop, tmp_path):
+    """The fire gate skips a concern with no instruction, so it could only
+    hold a cap slot. Seeds may have none. A repeat with no instruction
+    revives a satisfied concern that has one. A concern that has none is
+    never revived: a repeat without an instruction is refused, and one with
+    an instruction becomes a new concern."""
+    assert loop._add_agent_concern("nothing to do", entity="User") is None
+    assert loop._add_agent_concern("blank", entity="User", instruction="  ") is None
+    assert loop._active_nonseed_agent_count() == 0
+    ev = _rows(tmp_path / "autonomy.jsonl")
+    assert [e["event"] for e in ev] == ["concern_refused_no_instruction"] * 2
+    assert loop._add_agent_concern("a seed", entity="User", seed=True) is not None
+    def status(nid):
+        return loop.resource_manager.get_resource(nid)["properties"]["status"]
+    fires = _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "satisfied",
+                                          "activation": 0.1, "instruction": "do"}, text="fires")
+    loop._find_similar_concern = lambda text, cid: fires
+    assert loop._add_agent_concern("fires, reworded", entity="User") == fires
+    assert status(fires) == "active"
+    dead = _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "satisfied",
+                                         "activation": 0.1, "instruction": None}, text="dead")
+    loop._find_similar_concern = lambda text, cid: dead
+    assert loop._add_agent_concern("dead, reworded", entity="User") is None
+    assert status(dead) == "satisfied"
+    assert _rows(tmp_path / "autonomy.jsonl")[-1]["event"] == "concern_refused_no_instruction"
+    # a repeat that brings an instruction creates a concern that can fire
+    new = loop._add_agent_concern("dead, reworded", entity="User", instruction="do it")
+    assert new not in (None, dead) and status(dead) == "satisfied"
+    assert loop.resource_manager.get_resource(new)["properties"]["instruction"] == "do it"
 
 
 def test_cap_refusal_records_the_shadow_displacement_victims(loop, tmp_path):
@@ -126,7 +157,7 @@ def test_cap_refusal_records_the_shadow_displacement_victims(loop, tmp_path):
     old_ts = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
     for _ in range(5):                                              # never_new: all too old
         append_jsonl(log, {"ts": old_ts, "event": "triage", "concern_id": never_new, "verdict": "reset"})
-    assert loop._add_agent_concern("one more", entity="User") is None
+    assert loop._add_agent_concern("one more", entity="User", instruction="do") is None
     ev = _rows(log)[-1]
     assert ev["event"] == "concern_refused_cap"
     assert ev["would_displace_last_fired"] == never_old
@@ -142,7 +173,7 @@ def test_cap_refusal_records_the_shadow_displacement_victims(loop, tmp_path):
     for nid, note, _a in loop._iter_active_agent_concerns():
         if (note["properties"].get("content") or note.get("text")) == "filler":
             note["properties"]["system_spawned"] = True
-    assert loop._add_agent_concern("another", entity="User") is None
+    assert loop._add_agent_concern("another", entity="User", instruction="do") is None
     ev = _rows(log)[-1]
     assert ev["would_displace_last_fired"] is None and ev["would_displace_triage"] is None
 
