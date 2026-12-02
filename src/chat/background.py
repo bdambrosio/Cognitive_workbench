@@ -781,7 +781,8 @@ class BackgroundMixin:
                     name=worker_name if RESEARCH_VAULT_TOOL in tools else None,
                     workspace=ws, deadline=t0 + leg_seconds,
                     legs_left=1 if another else 0,
-                    can_ask=another, bench=bool(st.get('measure')))
+                    can_ask=another, bench=bool(st.get('measure')),
+                    think=not st['inline'])
                 self._task_workers[label] = worker
                 said = str(worker.run(self._leg_prompt(st, ws)) or '').strip()
                 st['legs_used'] += 1
