@@ -97,6 +97,12 @@ class Subagent:
     # keeps its own value, and None (nothing sent) stays None. A subclass
     # whose work really is reasoning can raise its own.
     max_reasoning_effort: Optional[str] = 'low'
+    #: Most thinking tokens per model call (local route only), and a
+    #: sentence put first in the system prompt telling the model about it.
+    #: None for every subagent except a research worker on a task
+    #: (chat/subagents/research.py).
+    thinking_budget: Optional[int] = None
+    effort_note: Optional[str] = None
 
     # CONTINUATION (2026-09-12, agreed with Jill). A subclass that sets
     # `continuable` and `state_dir` persists its working log when it hits
@@ -130,7 +136,10 @@ class Subagent:
 
     def __init__(self, llm_backend, trace_dir: Path, *,
                  reasoning_effort: Optional[str] = None,
-                 deadline: Optional[float] = None):
+                 deadline: Optional[float] = None,
+                 unclamped: bool = False):
+        """`unclamped` skips `max_reasoning_effort`, so the subagent runs at
+        the effort it is given or, given none, the model's main level."""
         self.llm_backend = llm_backend
         self.trace_dir = Path(trace_dir)
         # A backend using model reasoning levels gives a call that names no
@@ -139,7 +148,8 @@ class Subagent:
         if reasoning_effort is None:
             main = getattr(llm_backend, 'main_reasoning_effort', None)
             reasoning_effort = main() if callable(main) else None
-        self.reasoning_effort = self._clamp_effort(reasoning_effort)
+        self.reasoning_effort = (reasoning_effort if unclamped
+                                 else self._clamp_effort(reasoning_effort))
         if self.reasoning_effort != reasoning_effort:
             logger.info(
                 f"{self.label}: reasoning_effort {reasoning_effort!r} -> "
@@ -154,6 +164,13 @@ class Subagent:
         # later model call of this run, as in the main loop: a retry after a
         # parse failure must still see it. Never written to the log or trace.
         self._image_uri: Optional[str] = None
+
+    def _budget_kw(self) -> Dict[str, Any]:
+        # Sent only when set, so a backend without the argument sees the
+        # call unchanged.
+        if self.thinking_budget is None:
+            return {}
+        return {'thinking_token_budget': self.thinking_budget}
 
     def attach_image(self, data_uri: str, label: str = '') -> None:
         """Show this image to the model from the next call on, in place of
@@ -298,6 +315,8 @@ class Subagent:
             return early
 
         sys_prompt = self.system_prompt()
+        if self.effort_note:
+            sys_prompt = self.effort_note + "\n\n" + sys_prompt
         if resume is not None:
             sys_prompt = self.continuation_preamble() + "\n\n" + sys_prompt
             self.restore_continuation_state(resume.get('state') or {})
@@ -344,7 +363,8 @@ class Subagent:
                     messages, max_tokens=budget,
                     temperature=self.temperature,
                     reasoning_effort=self.reasoning_effort,
-                    response_schema=self.response_schema)
+                    response_schema=self.response_schema,
+                    **self._budget_kw())
             except Exception as e:
                 logger.warning(
                     f"{self.label}: llm call failed at iter {i+1}: {e}")
@@ -487,7 +507,8 @@ class Subagent:
                      {'role': 'user', 'content': _user_content()}],
                     max_tokens=self.max_tokens, temperature=self.temperature,
                     reasoning_effort=self.reasoning_effort,
-                    response_schema=last_word_schema)
+                    response_schema=last_word_schema,
+                    **self._budget_kw())
             except Exception as e:                               # noqa: BLE001
                 logger.warning(f"{self.label}: last-word call failed: {e}")
                 raw = ''

@@ -39,6 +39,26 @@ SHOWN_CHARS = 3000
 #: Most that one `read` returns.
 READ_CHARS = 8000
 
+#: A research worker on a task (not an inline dispatch) is not held to the
+#: subagent ceiling: it runs at the effort it is given or, under
+#: `reasoning_levels: model`, the model's main level. Its thinking is capped
+#: at THINK_BUDGET tokens per call and THINK_NOTE goes in its system prompt.
+#: The cap is vLLM's `thinking_token_budget`, sent on the local route only;
+#: on another server or a cloud route the note describes a cap that may not
+#: exist. "Set to high" is deliberate: the note is what was measured, at
+#: medium, which on the Qwen template adds no sentence of its own.
+#: Measured 2026-12-01 on replays of one worker's final report: at the
+#: ceiling (low) it misreported a figure 5 times in 5; at medium with this
+#: note and cap, 1 in 12. The note must name the cap: a shorter note
+#: ("Think for 3000 tokens maximum...") cut thinking to a few hundred
+#: tokens and the error returned in 8 of 10.
+THINK_BUDGET = 3072
+THINK_NOTE = ("Reasoning effort is set to high. Your thinking is limited to "
+              "about 3,000 tokens per step, and thinking past that is cut "
+              "off. Spend it on the decisions that matter, check each claim "
+              "against the evidence, and stop thinking once the next action "
+              "is clear.")
+
 
 class ResearchSubagent(Subagent):
     label = 'research'
@@ -55,16 +75,21 @@ class ResearchSubagent(Subagent):
                  deadline: Optional[float] = None,
                  legs_left: int = 0,
                  can_ask: bool = True,
-                 bench: bool = False):
+                 bench: bool = False,
+                 think: bool = False):
         """`tools` maps a tool name to (catalog entry, handler). The handler
         takes the emitted action and returns an OK:/EMPTY:/ERROR: observation.
         `name` is the worker's name in the vault, given only when the vault
         tool is among its tools. `workspace` is the worker's private Notes
         store (chat/subagents/workspace.py). `legs_left` is how many further
         legs the task may run after this one. `bench` gives the method and
-        answer form for work judged by a measure (chat/background.py)."""
+        answer form for work judged by a measure (chat/background.py).
+        `think` applies THINK_BUDGET and THINK_NOTE."""
         super().__init__(llm_backend, trace_dir, reasoning_effort=reasoning_effort,
-                         deadline=deadline)
+                         deadline=deadline, unclamped=think)
+        if think:
+            self.thinking_budget = THINK_BUDGET
+            self.effort_note = THINK_NOTE
         self._tools = tools
         self._name = name
         self._ws = workspace

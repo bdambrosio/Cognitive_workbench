@@ -627,7 +627,11 @@ class _ChatBackend:
              # emission with a 32k budget on the local route runs ~385s at
              # 85 tok/s, and the 300s constant voided a ChatterMate
              # enumeration on 2026-09-02. None keeps the constant.
-             timeout_s: Optional[float] = None) -> str:
+             timeout_s: Optional[float] = None,
+             # Most thinking tokens this call may use, local route only;
+             # vLLM ends the thinking there and the answer follows. None
+             # sends nothing. Used by research workers (2026-12-01).
+             thinking_token_budget: Optional[int] = None) -> str:
         # THE DEFAULT COMES FROM THE MODEL, NOT FROM THIS SIGNATURE. Raises
         # for a model with no configured temperature, which is the point:
         # a run that cannot name its own sampling settings must not start.
@@ -844,6 +848,9 @@ class _ChatBackend:
                     'type': 'json_schema',
                     'json_schema': {'name': 'react_action', 'schema': response_schema},
                 }
+
+            if thinking_token_budget is not None:
+                body['thinking_token_budget'] = int(thinking_token_budget)
 
             # Per-request thinking suppression for Qwen3.x and similar jinja
             # templates that auto-prefix <think>. Setting enable_thinking=False
