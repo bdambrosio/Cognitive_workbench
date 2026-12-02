@@ -71,3 +71,18 @@ def test_a_note_taken_out_of_the_collection_is_not_found_there_but_still_exists(
     assert ok and count == 1, err
     assert _found(mgr, cid, "meeting moved tuesday") == ["the meeting is in room four"]
     assert mgr.get_resource(out) is not None
+
+
+def test_old_chunks_do_not_crowd_out_a_current_match(mgr):
+    cid, (busy, other) = _collection_with(mgr, "alpha beta gamma", "alpha delta")
+    for t in ("alpha beta gamma 1", "alpha beta gamma 2", "alpha beta gamma 3", "zeta"):
+        mgr.update_note_content(busy, t)
+    ok, results, err = mgr.search_collection("Tester", cid, "alpha beta gamma", limit=1)
+    assert ok and [r['document'] for r in results] == ["alpha delta"], err
+
+
+def test_a_note_rewritten_back_to_an_earlier_text_is_returned_once(mgr):
+    cid, (nid,) = _collection_with(mgr, "the meeting moved to tuesday")
+    mgr.update_note_content(nid, "the meeting moved to friday")
+    mgr.update_note_content(nid, "the meeting moved to tuesday")
+    assert _found(mgr, cid, "meeting moved") == ["the meeting moved to tuesday"]

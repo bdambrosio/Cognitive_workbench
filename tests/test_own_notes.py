@@ -155,3 +155,13 @@ def test_a_retired_concern_reopens_only_under_the_cap(loop, monkeypatch):
     monkeypatch.setattr(C, '_AGENT_CONCERN_POPULATION_CAP', 12)
     assert loop._run_revise(nid, {'reopen': True}).startswith('OK')
     assert loop.resource_manager.get_resource(nid)['properties']['status'] == 'active'
+
+
+def test_a_store_file_that_will_not_load_is_left_as_it_is(loop):
+    loop._run_note('create', {'name': 'keep', 'text': 'still here'})
+    path = loop._own_notes_mgr.resources_file
+    path.write_text(path.read_text()[:-20])                   # cut short
+    before = path.read_text()
+    _restart(loop)
+    assert loop._run_note('list', {}).startswith('ERROR')
+    assert path.read_text() == before

@@ -1804,23 +1804,37 @@ class InfospaceResourceManager:
             # Notes that were deleted, taken out of this Collection, or
             # rewritten. Ask for more than needed and skip those, so that
             # only the current text of current members is returned.
+            # The window widens until enough current chunks are found or the
+            # store is exhausted, so old chunks cannot crowd out current
+            # ones. A Note rewritten back to an earlier text has two sets of
+            # chunks with the same fingerprint; each chunk is returned once.
             members = set((self.resource_registry.get(collection_id) or {})
                           .get('properties', {}).get('content') or [])
-            chunk_results = store.search(query_embedding, search_limit * 3, threshold,
-                                         max_tokens, token_estimate_chars_per_token)
-            results = []
-            for r in chunk_results:
-                meta = r.get('metadata') or {}
-                nid = meta.get('source_note_id')
-                note = self.resource_registry.get(nid) if nid else None
-                if nid and (note is None or nid not in members):
-                    continue
-                fp = meta.get('fingerprint')
-                if fp and note is not None and fp != (note.get('properties') or {}).get('fingerprint'):
-                    continue
-                results.append(r)
-                if len(results) >= search_limit:
+            total = len(store.documents)
+            window = search_limit * 3
+            while True:
+                chunk_results = store.search(query_embedding, window, threshold,
+                                             max_tokens, token_estimate_chars_per_token)
+                results, seen = [], set()
+                for r in chunk_results:
+                    meta = r.get('metadata') or {}
+                    nid = meta.get('source_note_id')
+                    note = self.resource_registry.get(nid) if nid else None
+                    if nid and (note is None or nid not in members):
+                        continue
+                    fp = meta.get('fingerprint')
+                    if fp and note is not None and fp != (note.get('properties') or {}).get('fingerprint'):
+                        continue
+                    key = (nid, meta.get('chunk_index'), fp)
+                    if nid and key in seen:
+                        continue
+                    seen.add(key)
+                    results.append(r)
+                    if len(results) >= search_limit:
+                        break
+                if len(results) >= search_limit or window >= total:
                     break
+                window *= 4
             logger.info(f"Search found {len(results)} chunk results")
             
             return True, results, None

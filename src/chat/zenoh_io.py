@@ -433,7 +433,10 @@ class ZenohMixin:
             payload_bytes = query.payload.to_bytes() if query.payload else b'{}'
             params = json.loads(payload_bytes.decode('utf-8')) if payload_bytes else {}
             new_content = params.get('content', '')
-            success, err = self.resource_manager.update_note_content(resource_id, new_content)
+            # Under the lock: an update now also adds chunks to the
+            # Collection stores that the chat loop searches.
+            with self._faiss_lock:
+                success, err = self.resource_manager.update_note_content(resource_id, new_content)
             if success:
                 self._reply(query, {'success': True, 'message': f'Note {resource_id} updated'})
                 self._persist_to_disk()

@@ -53,7 +53,9 @@ def _now() -> str:
 
 
 def _clean_name(name: Any) -> str:
-    return ' '.join(str(name or '').split())
+    if not isinstance(name, str):
+        return ''
+    return ' '.join(name.split())
 
 
 class NotesMixin:
@@ -74,8 +76,11 @@ class NotesMixin:
         # Her Notes are searched through each Collection's own index; the
         # store-wide per-Note index is not used.
         mgr.indexing_deferred = True
-        if mgr.resources_file.is_file():
-            mgr.load_from_file()
+        # A store file that exists but will not load is never replaced: the
+        # empty store made below would be saved over her Notes.
+        if mgr.resources_file.is_file() and not mgr.load_from_file():
+            raise RuntimeError(f"{mgr.resources_file} exists but could not be read; "
+                               f"nothing was changed")
         if ALL not in mgr.named_collections:
             ok, cid, err, _ = mgr.create_collection(
                 self.character_name, [], 'list', 'note', '', ALL, {'kind': 'own_collection'})
@@ -157,12 +162,15 @@ class NotesMixin:
         wanted = a.get('collections') or []
         if isinstance(wanted, str):
             wanted = [wanted]
+        if not isinstance(wanted, list):
+            return "ERROR: `collections` is a list of Collection names"
         cids = []
         for c in wanted:
             cid = self._own_collection_id(mgr, _clean_name(c))
             if not cid:
                 return f"ERROR: no Collection named {c!r}; nothing was created"
-            cids.append(cid)
+            if cid not in cids:
+                cids.append(cid)
         ok, nid, err, _ = mgr.create_note(self.character_name, text, 'text', 'note', '',
                                           name, {'kind': _KIND})
         if not ok:
@@ -531,6 +539,7 @@ class NotesMixin:
                 ok, err = self._set_concern_status(nid, 'active')
                 if not ok:
                     return f"ERROR: {err}"
+                props.pop('retire_reason', None)
                 changed['status'] = ('retired or satisfied', 'active')
         self._write_autonomy_event({
             'event': 'concern_revised', 'concern_id': nid, 'concern_kind': kind,
