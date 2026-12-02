@@ -450,6 +450,17 @@ class NotesMixin:
 
     # -- revise ------------------------------------------------------------
 
+    def _in_concern_graveyard(self, nid: str) -> bool:
+        path = self._memory_dir() / 'concerns_graveyard.jsonl'
+        try:
+            with open(path, encoding='utf-8') as f:
+                return any(f'"note_id": "{nid}"' in line for line in f)
+        except FileNotFoundError:
+            return False
+        except OSError as e:
+            logger.warning(f"[{self.character_name}] concerns graveyard unreadable: {e}")
+            return False
+
     def _run_revise(self, concern_id: Any, args: Dict[str, Any]) -> str:
         """Change one of her concerns. What may change depends on the
         concern:
@@ -465,6 +476,10 @@ class NotesMixin:
         note = self.resource_manager.get_resource(nid) if nid else None
         props = (note or {}).get('properties') or {}
         kind = props.get('kind')
+        if note is None and nid and self._in_concern_graveyard(nid):
+            return (f"ERROR: {nid} was deleted when its grace period after retirement ended, "
+                    f"and cannot be reopened. Its last state is in concerns_graveyard.jsonl; "
+                    f"to take it up again, make a new concern with `mint`.")
         if kind not in ('agent_concern', 'user_concern'):
             return f"ERROR: {nid or '(no id)'} is not one of your concerns; read the ids with concern-state"
         given = {k: args.get(k) for k in ('text', 'instruction', 'rhythm_hours', 'wip',
@@ -496,6 +511,12 @@ class NotesMixin:
             if 'reopen' in given:
                 if props.get('status') == 'active':
                     return f"ERROR: {nid} is already active: {text_now}"
+                # The same gates as creating one (Jill, 2026-12-02): a
+                # non-seed concern without an instruction cannot fire and is
+                # refused at create, so it is refused here too.
+                if not str(given.get('instruction') or props.get('instruction') or '').strip():
+                    return (f"ERROR: {nid} has no instruction, so it could not fire; give "
+                            f"`instruction` with `reopen`")
                 n = self._active_nonseed_agent_count()
                 if n >= _AGENT_CONCERN_POPULATION_CAP:
                     return (f"ERROR: {n} non-seed concerns are active, the cap of "

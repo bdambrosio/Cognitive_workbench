@@ -165,3 +165,14 @@ def test_a_store_file_that_will_not_load_is_left_as_it_is(loop):
     _restart(loop)
     assert loop._run_note('list', {}).startswith('ERROR')
     assert path.read_text() == before
+
+
+def test_a_concern_reopens_only_with_an_instruction_and_not_after_deletion(loop, tmp_path):
+    loop._write_autonomy_event = lambda e: None
+    bare = _concern(loop, "Collection_ac", "A watch with nothing to do", kind='agent_concern',
+                    status='abandoned', seed=False)
+    assert 'no instruction' in loop._run_revise(bare, {'reopen': True})
+    assert loop._run_revise(bare, {'reopen': True, 'instruction': 'check X'}).startswith('OK')
+    assert loop._run_revise(bare, {'instruction': ''}).startswith('ERROR')
+    (tmp_path / 'concerns_graveyard.jsonl').write_text(json.dumps({'note_id': 'Note_999999', 'note': {}}) + '\n')
+    assert 'mint' in loop._run_revise('Note_999999', {'reopen': True})
