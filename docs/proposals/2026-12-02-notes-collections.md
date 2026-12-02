@@ -122,6 +122,13 @@ autonomy.jsonl with the value it replaced.
   those changes to Bruce.
 - System-spawned concerns: nothing.
 - User concerns (her model of Bruce): the context only.
+- Jill's amendments, 2026-12-02 18:41 UTC:
+  - A non-seed concern cannot be left without an instruction, by an edit
+    or by a reopen. A reopen without one is refused unless `instruction`
+    is given with it.
+  - A concern deleted after its grace period cannot be reopened. The
+    error says so, says where its last state is kept, and says to `mint`
+    a new one.
 
 **Fix in the resource manager** (defects 1 and 8):
 - Each chunk records the fingerprint of the text it came from.
@@ -142,7 +149,7 @@ once, instead of at the next restart.
 
 ## 5. Checks done
 
-- The new tests pass: 15 of them, at the tool entry points she calls.
+- The new tests pass: 16 of them, at the tool entry points she calls.
   They cover a restart, a store file that will not load, duplicate names,
   the limits, the graveyard (and a graveyard that cannot be written),
   Collections, the scopes, and each `revise` rule.
@@ -158,7 +165,7 @@ once, instead of at the next restart.
   - repeated chunks were returned;
   - the browser's Note edit did not take the search lock;
   - minor argument handling.
-- The full suite passes: 951, with 4 skipped.
+- The full suite passes: 952, with 4 skipped.
 - The tools were run against a copy of her real store with the real
   embedder:
   - concern and memory search returned her own concerns and memories;
@@ -180,6 +187,12 @@ Rollback:
    have written in it.
 3. Revisions she made to concerns stay as she wrote them. Each is in
    autonomy.jsonl with its old value, so each can be undone by hand.
+
+Jill ACCEPTED, 2026-12-02 18:41 UTC, with the two amendments above
+(built in the last code commit on the branch) and one addition to the
+trial: every `revise` that changes an instruction is reviewed. Every
+revise is already logged to autonomy.jsonl as `concern_revised`, with the
+old and new value of each field.
 
 Trial: 7 days of machine uptime. Measures:
 - each use of `note`, `collection` and `revise`: what it was for, and
