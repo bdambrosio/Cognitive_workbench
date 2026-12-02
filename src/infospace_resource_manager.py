@@ -1189,6 +1189,16 @@ class InfospaceResourceManager:
         # Re-index if requested and Note was previously indexed
         if reindex and note_id in self.resource_indexer.note_id_to_index:
             self.resource_indexer.index_note(note_id, commentary="")
+        # Chunk the new text into every indexed Collection that holds the
+        # Note. The old chunks stay in the store; search_collection skips
+        # them because their fingerprint no longer matches.
+        for collection_id in list(self.collection_indexes):
+            collection = self.resource_registry.get(collection_id)
+            members = ((collection or {}).get('properties') or {}).get('content') or []
+            if note_id in members and collection_id in self.vector_stores:
+                self._index_note_chunks(note_id, collection_id,
+                                        self.vector_stores[collection_id],
+                                        fields={}, index_type='semantic')
         
         logger.info(f"📝 Updated Note {note_id} content")
         return True, None
@@ -1490,6 +1500,29 @@ class InfospaceResourceManager:
         
         return True, collection['properties']['item_count'], None
     
+    def remove_from_collection(self, collection_id: str, note_id: str,
+                               agent_name: str) -> Tuple[bool, Optional[int], Optional[str]]:
+        """Take one Note out of a Collection's members. The Note itself is
+        kept. Its chunks stay in the Collection's store, and
+        search_collection skips them because the Note is no longer a member.
+
+        Returns:
+            Tuple of (success, item_count, error_msg)
+        """
+        collection = self.resource_registry.get(collection_id)
+        if not collection:
+            return False, None, f"Collection {collection_id} not found"
+        content_list = collection['properties'].get('content', [])
+        if not isinstance(content_list, list):
+            return False, None, f"Collection {collection_id} content is not a list"
+        if note_id not in content_list:
+            return False, None, f"{note_id} is not in {collection_id}"
+        collection['properties']['content'] = [n for n in content_list if n != note_id]
+        collection['properties']['item_count'] = len(collection['properties']['content'])
+        logger.info(f"📚 Removed {note_id} from {collection_id} "
+                    f"(now {collection['properties']['item_count']} items) by {agent_name}")
+        return True, collection['properties']['item_count'], None
+
     def mark_persistent(self, resource_id: str, character_name: str) -> Tuple[bool, Optional[str]]:
         """
         Mark a Note, Collection, or Relation as persistent.
@@ -1707,6 +1740,11 @@ class InfospaceResourceManager:
                 metadata = {
                     'timestamp': time.time(),
                     'source_note_id': note_id,
+                    # The text this chunk came from. A chunk store cannot
+                    # drop an entry, so search_collection compares this
+                    # with the Note's current fingerprint and skips a
+                    # chunk of text that has since changed.
+                    'fingerprint': note.get('properties', {}).get('fingerprint'),
                     'chunk_index': i,
                     'chunk_total': len(chunks),
                     'is_complete_note': len(chunks) == 1
@@ -1762,10 +1800,27 @@ class InfospaceResourceManager:
             else:
                 search_limit = limit
             
-            chunk_results = store.search(query_embedding, search_limit, threshold, max_tokens, token_estimate_chars_per_token)
-            
-            # Always return chunks as-is
-            results = chunk_results
+            # A chunk store cannot drop an entry, so it still holds chunks of
+            # Notes that were deleted, taken out of this Collection, or
+            # rewritten. Ask for more than needed and skip those, so that
+            # only the current text of current members is returned.
+            members = set((self.resource_registry.get(collection_id) or {})
+                          .get('properties', {}).get('content') or [])
+            chunk_results = store.search(query_embedding, search_limit * 3, threshold,
+                                         max_tokens, token_estimate_chars_per_token)
+            results = []
+            for r in chunk_results:
+                meta = r.get('metadata') or {}
+                nid = meta.get('source_note_id')
+                note = self.resource_registry.get(nid) if nid else None
+                if nid and (note is None or nid not in members):
+                    continue
+                fp = meta.get('fingerprint')
+                if fp and note is not None and fp != (note.get('properties') or {}).get('fingerprint'):
+                    continue
+                results.append(r)
+                if len(results) >= search_limit:
+                    break
             logger.info(f"Search found {len(results)} chunk results")
             
             return True, results, None

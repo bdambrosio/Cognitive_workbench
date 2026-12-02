@@ -584,6 +584,58 @@ class ToolsMixin:
             "concerns are refused; user concerns are not yours to retire. The "
             "observation names the concern retired; check it is the one you meant. "
             "Non-terminal — the loop continues."))
+        # Changing a concern through the concern rules (2026-12-02, Bruce's
+        # request, agreed with Jill). chat/notes.py says what each kind of
+        # concern allows.
+        tools.append(("revise",
+            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"revise\", "
+            "\"concern_id\": <Note_N>, \"text\": <one sentence>, \"instruction\": <string>, "
+            "\"rhythm_hours\": <number>, \"wip\": <string>, \"context\": <string>, "
+            "\"reopen\": true, \"reason\": <one sentence>}` — change one of your concerns. "
+            "Give `concern_id` (from `concern-state`, never from memory), `reason`, and only the "
+            "fields to change. On your own non-seed concerns: `text`, `instruction`, "
+            "`rhythm_hours` (" + f"{_MINT_RHYTHM_MIN_HOURS} to {_MINT_RHYTHM_MAX_HOURS}" + "), "
+            "`wip` (an empty string clears it), and `reopen` for one you retired or that was "
+            "satisfied; the population cap applies to a reopen. On a seed concern only `wip`: "
+            "its text, instruction and rhythm come from the scenario file, so propose a change "
+            "to the user in words. On a user concern only `context`: it is your model of the "
+            "user, and its text is theirs. System-spawned concerns cannot be revised. Every "
+            "change is logged with what it replaced. Non-terminal — the loop continues."))
+        # Her own Notes and Collections (2026-12-02, Bruce's request, agreed
+        # with Jill): a store of her own, chat/notes.py.
+        from chat.notes import NOTE_MAX_CHARS, NOTE_CAP
+        tools.append(("note",
+            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"note\", "
+            "\"op\": \"create\"|\"read\"|\"update\"|\"delete\"|\"search\"|\"list\", "
+            "\"name\": <string>, \"text\": <string|$stepN>, \"collections\": [<name>, ...], "
+            "\"query\": <string>, \"collection\": <name>, "
+            "\"scope\": \"mine\"|\"concerns\"|\"memories\", \"id\": <Note_N>, "
+            "\"reason\": <one sentence>}` — "
+            "your own Notes: text you keep on purpose and come back to by name, such as a "
+            "working paper, a list, or the state of something you are following. They are not "
+            "in your automatic memory recall; you reach them with this tool. "
+            "`create` (name, text, optional collections to put it in) refuses a name that "
+            "exists; `update` (name, text) replaces the whole text; `read` (name); "
+            "`delete` (name, reason) keeps a copy in a graveyard file; `list` (optional "
+            "collection) shows each Note's size and when it was last read and written, least "
+            "recently used first. `search` (query, optional collection) returns the passages "
+            "nearest in meaning, with the Note's name. "
+            f"A Note holds at most {NOTE_MAX_CHARS:,} characters; you can keep {NOTE_CAP} "
+            "Notes, and when that is full you choose one to delete. "
+            "With `scope` \"concerns\" or \"memories\", `search` and `read` (by `id`) look "
+            "at your concerns or your memories instead, read-only; change a concern with "
+            "`revise`. Non-terminal — the loop continues."))
+        tools.append(("collection",
+            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"collection\", "
+            "\"op\": \"create\"|\"add\"|\"remove\"|\"read\"|\"delete\"|\"list\", "
+            "\"name\": <string>, \"description\": <string>, \"note\": <note name>, "
+            "\"reason\": <one sentence>}` — group your own Notes. `create` (name, description); "
+            "`add` and `remove` (name, note) put a Note in or take it out, and the Note itself "
+            "stays; `read` (name) shows the description and each member with its start; "
+            "`delete` (name, reason) removes the Collection and keeps its Notes; `list`. "
+            "Every Note is also in the Collection 'all', which cannot be changed. A Note can be "
+            "in several Collections. `note search` with `collection` searches one of them. "
+            "Non-terminal — the loop continues."))
         # Background work (2026-10-01, agreed with Jill): an existing tool run
         # on a thread, its result delivered into the next turn.
         tools.append(("dispatch",

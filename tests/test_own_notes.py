@@ -1,0 +1,157 @@
+"""Her own Notes and Collections, and `revise` on her concerns (2026-12-02).
+Driven through the tool entry points she calls. No model; the embedder is
+replaced by a word-hash so passages that share words are near."""
+import hashlib
+import json
+import shutil
+import sys
+import threading
+import uuid
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from chat.chat_loop import ChatLoop                              # noqa: E402
+from chat import concerns as C                                   # noqa: E402
+from chat import notes as N                                      # noqa: E402
+from infospace_resource_manager import InfospaceResourceManager  # noqa: E402
+
+
+def _embed(self, text):
+    v = np.zeros(384, dtype='float32')
+    for w in str(text).lower().split():
+        v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 384] += 1.0
+    return v
+
+
+@pytest.fixture
+def loop(tmp_path, monkeypatch):
+    monkeypatch.setattr(InfospaceResourceManager, '_generate_embedding', _embed)
+    world = f"pytest_scratch_{uuid.uuid4().hex[:8]}"
+    mgr = InfospaceResourceManager(world, world_config={"world_name": world})
+    mgr.indexing_deferred = True
+    inst = object.__new__(ChatLoop)
+    inst.character_name = "Tester"
+    inst.config = {'world_config': {'world_name': world}}
+    inst.resource_manager = mgr
+    inst._faiss_lock = threading.Lock()
+    inst._memory_dir = lambda: tmp_path
+    for cid, kind in (("Collection_ac", "agent_concerns"), ("Collection_uc", "user_concerns"),
+                      ("Collection_mem", "memories")):
+        mgr.resource_registry[cid] = {
+            "name": cid, "type": mgr.resource_types.Collection, "location": (0, 0),
+            "description": kind, "remove_on_take": False,
+            "properties": {"content": [], "format": "list", "collection_name": kind, "kind": kind}}
+    inst._agent_concerns_collection_id = "Collection_ac"
+    inst._user_concerns_collection_id = "Collection_uc"
+    inst._memories_collection_id = "Collection_mem"
+    yield inst
+    shutil.rmtree(Path(__file__).parent.parent / "scenarios" / world, ignore_errors=True)
+
+
+def _restart(loop):
+    """What a restart does to her store: the next call opens it from disk."""
+    loop._own_notes_mgr = None
+
+
+def _concern(loop, cid, text, **props):
+    ok, nid, err, _ = loop.resource_manager.create_note("Tester", text, "text", "pytest", "", "", props)
+    assert ok, err
+    loop.resource_manager.add_to_collection(cid, nid, "Tester")
+    return nid
+
+
+def test_a_note_is_written_found_and_read_back_after_a_restart(loop):
+    assert loop._run_note('create', {'name': 'day-thread', 'text': 'the training is at six tonight'}).startswith('OK')
+    assert loop._run_note('update', {'name': 'day-thread', 'text': 'the training moved to friday'}).startswith('OK')
+    _restart(loop)
+    out = loop._run_note('search', {'query': 'training moved'})
+    assert "'day-thread'" in out and 'friday' in out and 'six tonight' not in out
+    assert loop._run_note('read', {'name': 'day-thread'}).endswith('the training moved to friday')
+    assert 'read 20' in loop._run_note('list', {})            # the read was recorded
+
+
+def test_creating_a_name_that_exists_is_refused_and_the_note_is_unchanged(loop):
+    loop._run_note('create', {'name': 'plan', 'text': 'first text'})
+    assert loop._run_note('create', {'name': 'plan', 'text': 'second text'}).startswith('ERROR')
+    assert loop._run_note('read', {'name': 'plan'}).endswith('first text')
+
+
+def test_size_and_count_limits(loop, monkeypatch):
+    assert 'at most' in loop._run_note('create', {'name': 'big', 'text': 'x' * (N.NOTE_MAX_CHARS + 1)})
+    monkeypatch.setattr(N, 'NOTE_CAP', 2)
+    loop._run_note('create', {'name': 'a', 'text': 'one'})
+    loop._run_note('create', {'name': 'b', 'text': 'two'})
+    assert 'Delete one first' in loop._run_note('create', {'name': 'c', 'text': 'three'})
+
+
+def test_a_deleted_note_is_in_the_graveyard_and_no_longer_found(loop, tmp_path):
+    loop._run_note('create', {'name': 'old', 'text': 'the meeting moved to tuesday'})
+    assert loop._run_note('delete', {'name': 'old', 'reason': 'done'}).startswith('OK')
+    grave = [json.loads(l) for l in (tmp_path / N._GRAVEYARD).read_text().splitlines()]
+    assert grave[0]['name'] == 'old' and 'tuesday' in grave[0]['note']['properties']['content']
+    assert loop._run_note('search', {'query': 'meeting tuesday'}).startswith('EMPTY')
+
+
+def test_nothing_is_deleted_when_the_graveyard_cannot_be_written(loop, tmp_path):
+    loop._run_note('create', {'name': 'keep', 'text': 'still here'})
+    (tmp_path / N._GRAVEYARD).mkdir()                         # a directory cannot be appended to
+    assert loop._run_note('delete', {'name': 'keep'}).startswith('ERROR')
+    assert loop._run_note('read', {'name': 'keep'}).endswith('still here')
+
+
+def test_collections_group_notes_and_search_one_of_them(loop):
+    loop._run_note('create', {'name': 'pv', 'text': 'battery voltage fell to fifty volts'})
+    loop._run_note('create', {'name': 'cadem', 'text': 'battery of tests at the training'})
+    assert loop._run_collection('create', {'name': 'house', 'description': 'the house'}).startswith('OK')
+    loop._run_collection('add', {'name': 'house', 'note': 'pv'})
+    _restart(loop)
+    out = loop._run_note('search', {'query': 'battery', 'collection': 'house'})
+    assert "'pv'" in out and "'cadem'" not in out
+    loop._run_collection('remove', {'name': 'house', 'note': 'pv'})
+    assert loop._run_note('search', {'query': 'battery', 'collection': 'house'}).startswith('EMPTY')
+    assert loop._run_collection('delete', {'name': 'house'}).startswith('OK')
+    assert loop._run_note('read', {'name': 'pv'}).endswith('fifty volts')
+    assert loop._run_collection('delete', {'name': N.ALL}).startswith('ERROR')
+
+
+def test_her_notes_are_not_in_her_memories_and_concerns_are_searched_read_only(loop):
+    nid = _concern(loop, "Collection_ac", "Check the battery voltage", kind='agent_concern',
+                   status='active', instruction='read the meter')
+    loop._run_note('create', {'name': 'pv', 'text': 'battery voltage fell'})
+    assert loop._run_note('search', {'query': 'battery voltage', 'scope': 'memories'}).startswith('EMPTY')
+    out = loop._run_note('search', {'query': 'battery voltage', 'scope': 'concerns'})
+    assert nid in out and "'pv'" not in out
+    assert 'read the meter' in loop._run_note('read', {'scope': 'concerns', 'id': nid})
+
+
+def test_revise_follows_the_concern_rules(loop):
+    own = _concern(loop, "Collection_ac", "Watch the S&P close", kind='agent_concern', status='active',
+                   instruction='check the close', seed=False)
+    seed = _concern(loop, "Collection_ac", "What is Bruce working toward", kind='agent_concern',
+                    status='active', instruction='ask', seed=True)
+    user = _concern(loop, "Collection_uc", "Space management", kind='user_concern', status='active')
+    events = []
+    loop._write_autonomy_event = events.append
+    assert loop._run_revise(own, {'text': 'Watch the Nasdaq close', 'rhythm_hours': 2}).startswith('OK')
+    props = loop.resource_manager.get_resource(own)['properties']
+    assert props['content'] == 'Watch the Nasdaq close' and props['rhythm_hours'] >= C._MINT_RHYTHM_MIN_HOURS
+    assert events[-1]['changes']['text']['from'] == 'Watch the S&P close'
+    assert 'scenario file' in loop._run_revise(seed, {'instruction': 'other'})
+    assert loop._run_revise(seed, {'wip': 'asked on monday'}).startswith('OK')
+    assert 'context' in loop._run_revise(user, {'text': 'Storage'})
+    assert loop._run_revise(user, {'context': 'asked about disks'}).startswith('OK')
+
+
+def test_a_retired_concern_reopens_only_under_the_cap(loop, monkeypatch):
+    nid = _concern(loop, "Collection_ac", "Old pursuit", kind='agent_concern', status='abandoned',
+                   instruction='go on', seed=False)
+    loop._write_autonomy_event = lambda e: None
+    monkeypatch.setattr(C, '_AGENT_CONCERN_POPULATION_CAP', 0)
+    assert 'cap' in loop._run_revise(nid, {'reopen': True})
+    monkeypatch.setattr(C, '_AGENT_CONCERN_POPULATION_CAP', 12)
+    assert loop._run_revise(nid, {'reopen': True}).startswith('OK')
+    assert loop.resource_manager.get_resource(nid)['properties']['status'] == 'active'

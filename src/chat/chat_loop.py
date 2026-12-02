@@ -84,6 +84,7 @@ from chat.disposition import DispositionMixin  # noqa: E402
 from chat.background import BackgroundMixin, HUMAN_SOURCES  # noqa: E402
 from chat.inbox import PersonFirstInbox  # noqa: E402
 from chat.actions import ActionsMixin  # noqa: E402
+from chat.notes import NotesMixin  # noqa: E402
 from chat.zenoh_io import ZenohMixin, AGENT_HOP_BUDGET  # noqa: E402
 
 
@@ -285,7 +286,7 @@ def is_sensor_source(source: str) -> bool:
 
 class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                ReactMixin, ConcernsMixin, DispositionMixin, ToolsMixin,
-               PromptsMixin, ZenohMixin, BackgroundMixin, ActionsMixin):
+               PromptsMixin, ZenohMixin, BackgroundMixin, ActionsMixin, NotesMixin):
     def __init__(
         self,
         character_name: str,
