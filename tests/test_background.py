@@ -215,6 +215,39 @@ def test_a_quiet_period_item_waits_for_quiet_and_stops_once_she_has_spoken(tmp_p
     assert "when no person has spoken to me for 1h" in host._render_schedule_block()
 
 
+def test_an_item_with_show_said_is_shown_what_she_said_in_its_earlier_turns(tmp_path, monkeypatch):
+    import chat.background as bg
+    clock = {'now': datetime(2026, 12, 3, 9, 5)}
+    monkeypatch.setattr(bg, '_now', lambda: clock['now'])
+    host = _Host(tmp_path)
+    pv_replies = iter(["PV flag: input 51.30 V, below the 51.5 V floor.", "", ""])
+
+    def turn(**kw):
+        host.turns.append(kw)
+        host._turn_reply = (next(pv_replies) if "PV battery check" in kw['text']
+                            else "Other said this.")
+    host._process_user_turn = turn
+    (tmp_path / "schedule.yaml").write_text(
+        "- text: PV battery check\n  at: 2026-12-01 09:05\n  every_hours: 1\n"
+        "  show_said: true\n  instruction: Check the battery.\n"
+        "- text: Other\n  at: 2026-12-03 09:30\n  every_hours: 1\n  instruction: Other work.\n",
+        encoding="utf-8")
+
+    assert host._fire_due_schedule()                          # 09:05, first turn
+    assert host.turns[0]['text'].endswith("earlier turns: nothing on record.")
+    clock['now'] = datetime(2026, 12, 3, 10, 5)
+    assert host._fire_due_schedule()                          # 09:30 Other: no record shown
+    assert "earlier turns" not in host.turns[1]['text']
+    assert host._fire_due_schedule()                          # 10:05; she stays silent
+    assert "[2026-12-03 09:05] PV flag: input 51.30 V" in host.turns[2]['text']
+    clock['now'] = datetime(2026, 12, 3, 11, 5)
+    host._fire_due_schedule()                                 # 10:30 Other
+    assert host._fire_due_schedule()                          # 11:05
+    shown = host.turns[4]['text']
+    assert shown.count("PV flag") == 1                        # the silent turn added nothing
+    assert "Other said this" not in shown                     # only this item's own turns
+
+
 def test_an_item_whose_tools_cannot_be_read_does_not_run_without_a_limit(tmp_path):
     past = (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
     (tmp_path / "schedule.yaml").write_text(

@@ -2516,6 +2516,11 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # Read by a quiet-period schedule item, which gives no further turns
         # once she has spoken in one (chat/background.py).
         self._turn_spoke = not intentionally_silent
+        # Read by a schedule item with `show_said`, which records what she
+        # said in its turn (chat/background.py). A crashed turn's error
+        # message is not something she said.
+        self._turn_reply = ('' if intentionally_silent or exit_reason == 'crashed'
+                            else reply)
 
         # Assign this turn's seq now, before publish, so the reply can
         # carry the number the user needs to ask for its provenance

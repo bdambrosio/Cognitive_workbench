@@ -96,6 +96,16 @@ strangers, such as mail: it removes the tools that could carry what was read
 to anyone but Bruce. It does not cover later turns. Her reply in a limited
 turn, and that turn's working log, are in the prompts of later turns, which
 are not limited.
+
+WHAT SHE SAID (Bruce, 2026-12-02). An item of either kind may carry
+`show_said: true`. After each of its turns in which she speaks, the start of
+what she said is recorded in `<memory>/schedule_said.json` under the item's
+`text`, with the time; the last SAID_KEEP are kept. Each turn of that item is
+shown the record, so that a recurring check can tell whether it has already
+reported something. The record is what she said, written by this code, not a
+rule: what to do about a repeat is for the item's instruction to say. It is
+the schedule's counterpart of a concern's `surfaced` list (chat/concerns.py),
+and keeps the same number of entries at the same length.
 """
 from __future__ import annotations
 
@@ -204,6 +214,11 @@ QUESTION_SECONDS = 7200
 INLINE_SECONDS = 180
 SCHEDULE_FILE = 'schedule.yaml'
 SCHEDULE_FIRED_FILE = 'schedule_fired.json'
+SCHEDULE_SAID_FILE = 'schedule_said.json'
+#: Entries kept per item in the record of what she said, and the characters
+#: kept of each: the values of a concern's `surfaced` list.
+SAID_KEEP = 12
+SAID_CHARS = 220
 DISPATCH_LOG = 'background_dispatch.jsonl'
 #: How many upcoming schedule items the prompt lists.
 SCHEDULE_PROMPT_ITEMS = 5
@@ -1309,6 +1324,10 @@ class BackgroundMixin:
             except (TypeError, ValueError):
                 every = -1
             quiet = (it or {}).get('after_quiet_hours') if isinstance(it, dict) else None
+            show_said = isinstance(it, dict) and it.get('show_said') is True
+            if isinstance(it, dict) and it.get('show_said') not in (None, True, False):
+                logger.warning(f"[{self.character_name}] {SCHEDULE_FILE} item {n}: "
+                               f"`show_said` must be true or false; taken as false")
             tools_ok, tools = _parse_tools(it.get('tools') if isinstance(it, dict) else None)
             if not tools_ok:
                 logger.warning(f"[{self.character_name}] {SCHEDULE_FILE} item {n} left out: "
@@ -1326,6 +1345,7 @@ class BackgroundMixin:
                     continue
                 items.append({'text': text, 'at': None, 'every_hours': None,
                               'after_quiet_hours': quiet, 'tools': tools,
+                              'show_said': show_said,
                               'instruction': str(it.get('instruction') or '').strip()})
                 continue
             if at is None or not text or (every is not None and every <= 0):
@@ -1335,6 +1355,7 @@ class BackgroundMixin:
                 continue
             items.append({'text': text, 'at': at, 'every_hours': every,
                           'after_quiet_hours': None, 'tools': tools,
+                          'show_said': show_said,
                           'instruction': str(it.get('instruction') or '').strip()})
         return items
 
@@ -1425,6 +1446,9 @@ class BackgroundMixin:
         its limit and runs under it; the limit is lifted when the turn ends,
         however it ends."""
         tools = item.get('tools')
+        if item.get('show_said'):
+            text += self._said_block(item)
+            self._turn_reply = ''
         if tools is not None:
             text += ("\n\nBruce limited this turn's tools to: "
                      + ", ".join(tuple(t for t in tools if t not in NEVER_IN_A_LIMITED_TURN)
@@ -1437,6 +1461,54 @@ class BackgroundMixin:
                                     trigger=f"schedule: {item['text']}")
         finally:
             self._turn_allowed_tools = None
+        if item.get('show_said'):
+            self._record_said(item, self._turn_reply)
+
+    def _schedule_said(self) -> Dict[str, List[Dict[str, str]]]:
+        f = self._memory_dir() / SCHEDULE_SAID_FILE
+        if not f.is_file():
+            return {}
+        try:
+            record = json.loads(f.read_text(encoding='utf-8'))
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] {SCHEDULE_SAID_FILE} unreadable: {e}")
+            return {}
+        if not isinstance(record, dict):
+            logger.warning(f"[{self.character_name}] {SCHEDULE_SAID_FILE} is not a mapping; ignored")
+            return {}
+        return record
+
+    def _record_said(self, item: Dict[str, Any], reply: str) -> None:
+        """Add what she said in this item's turn to its record. Nothing is
+        added for a turn in which she stayed silent."""
+        said = ' '.join(str(reply or '').split())
+        if not said:
+            return
+        record = self._schedule_said()
+        entries = record.get(item['text'])
+        if not isinstance(entries, list):
+            entries = []
+        entries.append({'at': _now().strftime('%Y-%m-%d %H:%M'), 'text': said[:SAID_CHARS]})
+        record[item['text']] = entries[-SAID_KEEP:]
+        from utils.file_utils import atomic_write_json
+        try:
+            atomic_write_json(self._memory_dir() / SCHEDULE_SAID_FILE, record)
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] {SCHEDULE_SAID_FILE} not written: {e}")
+
+    def _said_block(self, item: Dict[str, Any]) -> str:
+        """The record of what she said in this item's earlier turns, for its
+        turn's text."""
+        entries = self._schedule_said().get(item['text'])
+        lines = [f"- [{e.get('at', '')}] {e.get('text', '')}"
+                 for e in (entries if isinstance(entries, list) else [])
+                 if isinstance(e, dict)]
+        if not lines:
+            return "\n\nWhat you said in this item's earlier turns: nothing on record."
+        return ("\n\nWhat you said in this item's earlier turns (recorded by the "
+                "harness, the start of each message, most recent last). This is a "
+                "record, not a rule: the procedure above says what to do about a "
+                "repeat.\n" + "\n".join(lines))
 
     def _fire_due_schedule(self) -> bool:
         """Fire one due scheduled item as an autonomous turn. Returns True

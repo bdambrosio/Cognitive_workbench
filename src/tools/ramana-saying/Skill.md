@@ -13,12 +13,13 @@ narrative scene-setting passage for the talk's opening exchange, it is included
 as an italicized lead-in above the Q&A.
 
 The tool does **not** add commentary — it hands back the genuine quote so you
-can frame it in your own voice. A small recent-history file keeps successive
-calls from repeating the same saying.
+can frame it in your own voice. A recent-history file of the last 1000 sayings
+shown keeps a saying from coming round again until nearly the whole pool has
+been shown.
 
 ## Behavior
 
-- Loads the bundled pool (`data/sayings.jsonl`), skips recently-shown sayings,
+- Loads the bundled pool (`data/sayings.jsonl`), skips the last 1000 sayings shown,
   and picks one at random.
 - Returns `{status: "ok", text: <markdown quote + attribution>}`.
 - Returns `{status: "error", text: ...}` if the pool is missing or empty.

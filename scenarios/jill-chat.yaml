@@ -491,28 +491,11 @@ characters:
           paper I have NOT already raised, or stay silent. Staying
           silent is the normal outcome on a day with nothing new.
 
-      # X-feed watcher (2026-07-13): hourly sweep of the user's curated
-      # X List via the check-x-feed tool (per-account since_id polling,
-      # so frequency is ~free; cost tracks feed volume only). Requires
-      # X_BEARER_TOKEN and X_LIST_ID in the launcher environment;
-      # comment this block out to disable.
-      - text: "Stay current with the user's X feed and bring genuinely interesting new posts to their attention."
-        name: x-feed
-        category: durable
-        rhythm_hours: 1
-        polled: true
-        instruction: |
-          Call the check-x-feed tool to get posts that appeared since
-          the last check. Judge what came back the way the user would:
-          work on agents, LLMs, or robotics they would want to see,
-          items touching our ongoing projects, or something genuinely
-          surprising from someone they chose to follow. If one or two
-          posts clear that bar, mention them — who posted, the gist in
-          a sentence, the link, and why I think they'd care. Most
-          sweeps will have nothing worth interrupting for; in that
-          case stay silent. If the tool reports an error, record it in
-          my work-in-progress and tell the user at most once — do not
-          repeat the same error report every hour.
+      # The X-feed sweep was a seed here from 2026-07-13. It moved to the
+      # "X feed sweep" item in her schedule.yaml on 2026-12-02, with the
+      # PV check and the Ramana saying (agreed with Jill). Removing this
+      # entry does not retire the seed already in her infospace: it was
+      # abandoned in the resource browser at the same time.
 
       # WIP reviewer (agent-side twin of the user_model_reviewer above,
       # 2026-07-13): periodic escalate-or-retire pass over the

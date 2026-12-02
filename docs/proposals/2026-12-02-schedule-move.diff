@@ -1,0 +1,280 @@
+diff --git a/scenarios/jill-chat.yaml b/scenarios/jill-chat.yaml
+index c9c0dd17..07790b13 100644
+--- a/scenarios/jill-chat.yaml
++++ b/scenarios/jill-chat.yaml
+@@ -491,28 +491,11 @@ characters:
+           paper I have NOT already raised, or stay silent. Staying
+           silent is the normal outcome on a day with nothing new.
+ 
+-      # X-feed watcher (2026-07-13): hourly sweep of the user's curated
+-      # X List via the check-x-feed tool (per-account since_id polling,
+-      # so frequency is ~free; cost tracks feed volume only). Requires
+-      # X_BEARER_TOKEN and X_LIST_ID in the launcher environment;
+-      # comment this block out to disable.
+-      - text: "Stay current with the user's X feed and bring genuinely interesting new posts to their attention."
+-        name: x-feed
+-        category: durable
+-        rhythm_hours: 1
+-        polled: true
+-        instruction: |
+-          Call the check-x-feed tool to get posts that appeared since
+-          the last check. Judge what came back the way the user would:
+-          work on agents, LLMs, or robotics they would want to see,
+-          items touching our ongoing projects, or something genuinely
+-          surprising from someone they chose to follow. If one or two
+-          posts clear that bar, mention them — who posted, the gist in
+-          a sentence, the link, and why I think they'd care. Most
+-          sweeps will have nothing worth interrupting for; in that
+-          case stay silent. If the tool reports an error, record it in
+-          my work-in-progress and tell the user at most once — do not
+-          repeat the same error report every hour.
++      # The X-feed sweep was a seed here from 2026-07-13. It moved to the
++      # "X feed sweep" item in her schedule.yaml on 2026-12-02, with the
++      # PV check and the Ramana saying (agreed with Jill). Removing this
++      # entry does not retire the seed already in her infospace: it was
++      # abandoned in the resource browser at the same time.
+ 
+       # WIP reviewer (agent-side twin of the user_model_reviewer above,
+       # 2026-07-13): periodic escalate-or-retire pass over the
+diff --git a/src/chat/background.py b/src/chat/background.py
+index 78d97a67..54321ffc 100644
+--- a/src/chat/background.py
++++ b/src/chat/background.py
+@@ -96,6 +96,16 @@ strangers, such as mail: it removes the tools that could carry what was read
+ to anyone but Bruce. It does not cover later turns. Her reply in a limited
+ turn, and that turn's working log, are in the prompts of later turns, which
+ are not limited.
++
++WHAT SHE SAID (Bruce, 2026-12-02). An item of either kind may carry
++`show_said: true`. After each of its turns in which she speaks, the start of
++what she said is recorded in `<memory>/schedule_said.json` under the item's
++`text`, with the time; the last SAID_KEEP are kept. Each turn of that item is
++shown the record, so that a recurring check can tell whether it has already
++reported something. The record is what she said, written by this code, not a
++rule: what to do about a repeat is for the item's instruction to say. It is
++the schedule's counterpart of a concern's `surfaced` list (chat/concerns.py),
++and keeps the same number of entries at the same length.
+ """
+ from __future__ import annotations
+ 
+@@ -204,6 +214,11 @@ QUESTION_SECONDS = 7200
+ INLINE_SECONDS = 180
+ SCHEDULE_FILE = 'schedule.yaml'
+ SCHEDULE_FIRED_FILE = 'schedule_fired.json'
++SCHEDULE_SAID_FILE = 'schedule_said.json'
++#: Entries kept per item in the record of what she said, and the characters
++#: kept of each: the values of a concern's `surfaced` list.
++SAID_KEEP = 12
++SAID_CHARS = 220
+ DISPATCH_LOG = 'background_dispatch.jsonl'
+ #: How many upcoming schedule items the prompt lists.
+ SCHEDULE_PROMPT_ITEMS = 5
+@@ -1309,6 +1324,10 @@ class BackgroundMixin:
+             except (TypeError, ValueError):
+                 every = -1
+             quiet = (it or {}).get('after_quiet_hours') if isinstance(it, dict) else None
++            show_said = isinstance(it, dict) and it.get('show_said') is True
++            if isinstance(it, dict) and it.get('show_said') not in (None, True, False):
++                logger.warning(f"[{self.character_name}] {SCHEDULE_FILE} item {n}: "
++                               f"`show_said` must be true or false; taken as false")
+             tools_ok, tools = _parse_tools(it.get('tools') if isinstance(it, dict) else None)
+             if not tools_ok:
+                 logger.warning(f"[{self.character_name}] {SCHEDULE_FILE} item {n} left out: "
+@@ -1326,6 +1345,7 @@ class BackgroundMixin:
+                     continue
+                 items.append({'text': text, 'at': None, 'every_hours': None,
+                               'after_quiet_hours': quiet, 'tools': tools,
++                              'show_said': show_said,
+                               'instruction': str(it.get('instruction') or '').strip()})
+                 continue
+             if at is None or not text or (every is not None and every <= 0):
+@@ -1335,6 +1355,7 @@ class BackgroundMixin:
+                 continue
+             items.append({'text': text, 'at': at, 'every_hours': every,
+                           'after_quiet_hours': None, 'tools': tools,
++                          'show_said': show_said,
+                           'instruction': str(it.get('instruction') or '').strip()})
+         return items
+ 
+@@ -1425,6 +1446,9 @@ class BackgroundMixin:
+         its limit and runs under it; the limit is lifted when the turn ends,
+         however it ends."""
+         tools = item.get('tools')
++        if item.get('show_said'):
++            text += self._said_block(item)
++            self._turn_reply = ''
+         if tools is not None:
+             text += ("\n\nBruce limited this turn's tools to: "
+                      + ", ".join(tuple(t for t in tools if t not in NEVER_IN_A_LIMITED_TURN)
+@@ -1437,6 +1461,54 @@ class BackgroundMixin:
+                                     trigger=f"schedule: {item['text']}")
+         finally:
+             self._turn_allowed_tools = None
++        if item.get('show_said'):
++            self._record_said(item, self._turn_reply)
++
++    def _schedule_said(self) -> Dict[str, List[Dict[str, str]]]:
++        f = self._memory_dir() / SCHEDULE_SAID_FILE
++        if not f.is_file():
++            return {}
++        try:
++            record = json.loads(f.read_text(encoding='utf-8'))
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] {SCHEDULE_SAID_FILE} unreadable: {e}")
++            return {}
++        if not isinstance(record, dict):
++            logger.warning(f"[{self.character_name}] {SCHEDULE_SAID_FILE} is not a mapping; ignored")
++            return {}
++        return record
++
++    def _record_said(self, item: Dict[str, Any], reply: str) -> None:
++        """Add what she said in this item's turn to its record. Nothing is
++        added for a turn in which she stayed silent."""
++        said = ' '.join(str(reply or '').split())
++        if not said:
++            return
++        record = self._schedule_said()
++        entries = record.get(item['text'])
++        if not isinstance(entries, list):
++            entries = []
++        entries.append({'at': _now().strftime('%Y-%m-%d %H:%M'), 'text': said[:SAID_CHARS]})
++        record[item['text']] = entries[-SAID_KEEP:]
++        from utils.file_utils import atomic_write_json
++        try:
++            atomic_write_json(self._memory_dir() / SCHEDULE_SAID_FILE, record)
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] {SCHEDULE_SAID_FILE} not written: {e}")
++
++    def _said_block(self, item: Dict[str, Any]) -> str:
++        """The record of what she said in this item's earlier turns, for its
++        turn's text."""
++        entries = self._schedule_said().get(item['text'])
++        lines = [f"- [{e.get('at', '')}] {e.get('text', '')}"
++                 for e in (entries if isinstance(entries, list) else [])
++                 if isinstance(e, dict)]
++        if not lines:
++            return "\n\nWhat you said in this item's earlier turns: nothing on record."
++        return ("\n\nWhat you said in this item's earlier turns (recorded by the "
++                "harness, the start of each message, most recent last). This is a "
++                "record, not a rule: the procedure above says what to do about a "
++                "repeat.\n" + "\n".join(lines))
+ 
+     def _fire_due_schedule(self) -> bool:
+         """Fire one due scheduled item as an autonomous turn. Returns True
+diff --git a/src/chat/chat_loop.py b/src/chat/chat_loop.py
+index 81ec0fe7..1b6a2eef 100644
+--- a/src/chat/chat_loop.py
++++ b/src/chat/chat_loop.py
+@@ -2516,6 +2516,11 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+         # Read by a quiet-period schedule item, which gives no further turns
+         # once she has spoken in one (chat/background.py).
+         self._turn_spoke = not intentionally_silent
++        # Read by a schedule item with `show_said`, which records what she
++        # said in its turn (chat/background.py). A crashed turn's error
++        # message is not something she said.
++        self._turn_reply = ('' if intentionally_silent or exit_reason == 'crashed'
++                            else reply)
+ 
+         # Assign this turn's seq now, before publish, so the reply can
+         # carry the number the user needs to ask for its provenance
+diff --git a/src/tools/ramana-saying/Skill.md b/src/tools/ramana-saying/Skill.md
+index 9c282e9b..8e572d25 100644
+--- a/src/tools/ramana-saying/Skill.md
++++ b/src/tools/ramana-saying/Skill.md
+@@ -13,12 +13,13 @@ narrative scene-setting passage for the talk's opening exchange, it is included
+ as an italicized lead-in above the Q&A.
+ 
+ The tool does **not** add commentary — it hands back the genuine quote so you
+-can frame it in your own voice. A small recent-history file keeps successive
+-calls from repeating the same saying.
++can frame it in your own voice. A recent-history file of the last 1000 sayings
++shown keeps a saying from coming round again until nearly the whole pool has
++been shown.
+ 
+ ## Behavior
+ 
+-- Loads the bundled pool (`data/sayings.jsonl`), skips recently-shown sayings,
++- Loads the bundled pool (`data/sayings.jsonl`), skips the last 1000 sayings shown,
+   and picks one at random.
+ - Returns `{status: "ok", text: <markdown quote + attribution>}`.
+ - Returns `{status: "error", text: ...}` if the pool is missing or empty.
+diff --git a/src/tools/ramana-saying/tool.py b/src/tools/ramana-saying/tool.py
+index fbe2ef11..5bc4b88c 100644
+--- a/src/tools/ramana-saying/tool.py
++++ b/src/tools/ramana-saying/tool.py
+@@ -6,7 +6,8 @@ pool (data/sayings.jsonl, built by build_pool.py) and returns it as markdown
+ with source attribution. No LLM call here: the ReAct loop adds its own framing
+ and renders the card via the `display` tool.
+ 
+-A small recent-history file avoids repeating the same saying back-to-back.
++A recent-history file holds the last 1000 sayings shown, so a saying does not
++come round again until nearly the whole pool has been shown.
+ """
+ 
+ import json
+@@ -19,7 +20,7 @@ _logger = logging.getLogger(__name__)
+ 
+ _POOL_PATH = Path(__file__).parent / "data" / "sayings.jsonl"
+ _RECENT_PATH = Path("~/.cache/cognitive/ramana-saying/recent.json").expanduser()
+-_RECENT_KEEP = 20
++_RECENT_KEEP = 1000
+ 
+ 
+ def _load_pool() -> list[dict]:
+@@ -77,7 +78,11 @@ def react_invoke(args: Dict[str, Any], *, character_name=None, backend=None, log
+         return {"status": "error", "text": "sayings pool is empty"}
+ 
+     recent = _load_recent()
+-    candidates = [s for s in pool if s.get("id") not in recent] or pool
++    candidates = [s for s in pool if s.get("id") not in recent]
++    if not candidates:
++        log.warning(f"ramana-saying: all {len(pool)} sayings are in the recent history "
++                    f"(keeps {_RECENT_KEEP}); picking from the whole pool")
++        candidates = pool
+     saying = random.choice(candidates)
+ 
+     sid = saying.get("id")
+diff --git a/tests/test_background.py b/tests/test_background.py
+index 8031e0b5..3820ef04 100644
+--- a/tests/test_background.py
++++ b/tests/test_background.py
+@@ -215,6 +215,39 @@ def test_a_quiet_period_item_waits_for_quiet_and_stops_once_she_has_spoken(tmp_p
+     assert "when no person has spoken to me for 1h" in host._render_schedule_block()
+ 
+ 
++def test_an_item_with_show_said_is_shown_what_she_said_in_its_earlier_turns(tmp_path, monkeypatch):
++    import chat.background as bg
++    clock = {'now': datetime(2026, 12, 3, 9, 5)}
++    monkeypatch.setattr(bg, '_now', lambda: clock['now'])
++    host = _Host(tmp_path)
++    pv_replies = iter(["PV flag: input 51.30 V, below the 51.5 V floor.", "", ""])
++
++    def turn(**kw):
++        host.turns.append(kw)
++        host._turn_reply = (next(pv_replies) if "PV battery check" in kw['text']
++                            else "Other said this.")
++    host._process_user_turn = turn
++    (tmp_path / "schedule.yaml").write_text(
++        "- text: PV battery check\n  at: 2026-12-01 09:05\n  every_hours: 1\n"
++        "  show_said: true\n  instruction: Check the battery.\n"
++        "- text: Other\n  at: 2026-12-03 09:30\n  every_hours: 1\n  instruction: Other work.\n",
++        encoding="utf-8")
++
++    assert host._fire_due_schedule()                          # 09:05, first turn
++    assert host.turns[0]['text'].endswith("earlier turns: nothing on record.")
++    clock['now'] = datetime(2026, 12, 3, 10, 5)
++    assert host._fire_due_schedule()                          # 09:30 Other: no record shown
++    assert "earlier turns" not in host.turns[1]['text']
++    assert host._fire_due_schedule()                          # 10:05; she stays silent
++    assert "[2026-12-03 09:05] PV flag: input 51.30 V" in host.turns[2]['text']
++    clock['now'] = datetime(2026, 12, 3, 11, 5)
++    host._fire_due_schedule()                                 # 10:30 Other
++    assert host._fire_due_schedule()                          # 11:05
++    shown = host.turns[4]['text']
++    assert shown.count("PV flag") == 1                        # the silent turn added nothing
++    assert "Other said this" not in shown                     # only this item's own turns
++
++
+ def test_an_item_whose_tools_cannot_be_read_does_not_run_without_a_limit(tmp_path):
+     past = (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+     (tmp_path / "schedule.yaml").write_text(

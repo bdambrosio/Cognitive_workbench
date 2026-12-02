@@ -6,7 +6,8 @@ pool (data/sayings.jsonl, built by build_pool.py) and returns it as markdown
 with source attribution. No LLM call here: the ReAct loop adds its own framing
 and renders the card via the `display` tool.
 
-A small recent-history file avoids repeating the same saying back-to-back.
+A recent-history file holds the last 1000 sayings shown, so a saying does not
+come round again until nearly the whole pool has been shown.
 """
 
 import json
@@ -19,7 +20,7 @@ _logger = logging.getLogger(__name__)
 
 _POOL_PATH = Path(__file__).parent / "data" / "sayings.jsonl"
 _RECENT_PATH = Path("~/.cache/cognitive/ramana-saying/recent.json").expanduser()
-_RECENT_KEEP = 20
+_RECENT_KEEP = 1000
 
 
 def _load_pool() -> list[dict]:
@@ -77,7 +78,11 @@ def react_invoke(args: Dict[str, Any], *, character_name=None, backend=None, log
         return {"status": "error", "text": "sayings pool is empty"}
 
     recent = _load_recent()
-    candidates = [s for s in pool if s.get("id") not in recent] or pool
+    candidates = [s for s in pool if s.get("id") not in recent]
+    if not candidates:
+        log.warning(f"ramana-saying: all {len(pool)} sayings are in the recent history "
+                    f"(keeps {_RECENT_KEEP}); picking from the whole pool")
+        candidates = pool
     saying = random.choice(candidates)
 
     sid = saying.get("id")
