@@ -142,13 +142,23 @@ once, instead of at the next restart.
 
 ## 5. Checks done
 
-- The new tests pass: 12 of them, at the tool entry points she calls.
-  They cover a restart, duplicate names, the limits, the graveyard (and a
-  graveyard that cannot be written), Collections, the scopes, and each
-  `revise` rule.
-- The regression test for the search fix fails on the old code for the
-  reason the defect gives: the old text is returned after an update.
-- The full suite passes: 948, with 4 skipped.
+- The new tests pass: 15 of them, at the tool entry points she calls.
+  They cover a restart, a store file that will not load, duplicate names,
+  the limits, the graveyard (and a graveyard that cannot be written),
+  Collections, the scopes, and each `revise` rule.
+- Three regression tests for the search fix fail on the old code for the
+  reasons the defects give:
+  - the old text is returned after an update;
+  - old chunks crowd a current match out of a `limit=1` search;
+  - a Note rewritten back to an earlier text is returned twice.
+- A fresh-context review found five defects, and all are fixed in
+  cee60557:
+  - an unreadable store would have been saved over with an empty one;
+  - the search window was fixed, so old chunks could hide current matches;
+  - repeated chunks were returned;
+  - the browser's Note edit did not take the search lock;
+  - minor argument handling.
+- The full suite passes: 951, with 4 skipped.
 - The tools were run against a copy of her real store with the real
   embedder:
   - concern and memory search returned her own concerns and memories;
