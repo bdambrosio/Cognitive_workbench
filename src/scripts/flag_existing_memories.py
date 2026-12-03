@@ -89,7 +89,7 @@ def main() -> int:
     n_flags = 0
     with open(a.out, 'w') as out:
         for i, (created, nid, text, entity) in enumerate(live, 1):
-            for old in loop._flag_contradictions(nid, text, before=created):
+            for old in loop._flag_contradictions(nid, text, entity, before=created):
                 op = (mgr.get_resource(old) or {}).get('properties') or {}
                 out.write(json.dumps({'old_id': old, 'old_text': op.get('content'),
                                       'old_entity': op.get('entity'), 'new_id': nid,

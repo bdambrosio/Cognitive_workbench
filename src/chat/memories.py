@@ -243,8 +243,8 @@ class MemoriesMixin:
 
     def _contradiction_candidates(self, note_id: str, text: str,
                                   skip: Optional[str],
-                                  before: Optional[str] = None) -> List[Tuple[str, str]]:
-        """The nearest live memories, as (note_id, text), nearest first, at
+                                  before: Optional[str] = None) -> List[Tuple[str, str, str]]:
+        """The nearest live memories, as (note_id, text, entity), nearest first, at
         most _CONTRADICTION_NEIGHBOURS. Any `entity`: it records the channel
         a memory came from, not what it is about, so the judge decides
         whether two memories concern the same thing. A wrong flag hides
@@ -259,7 +259,7 @@ class MemoriesMixin:
                 threshold=self._CONTRADICTION_THRESHOLD)
         if not ok or not results:
             return []
-        out: List[Tuple[str, str]] = []
+        out: List[Tuple[str, str, str]] = []
         seen = {note_id, skip}
         for r in results:
             nid = ((r or {}).get('metadata') or {}).get('source_note_id')
@@ -273,12 +273,12 @@ class MemoriesMixin:
                 continue
             held = str(props.get('content') or '').strip()
             if held:
-                out.append((nid, held))
+                out.append((nid, held, str(props.get('entity') or '')))
             if len(out) >= self._CONTRADICTION_NEIGHBOURS:
                 break
         return out
 
-    def _flag_contradictions(self, note_id: str, text: str,
+    def _flag_contradictions(self, note_id: str, text: str, entity: str = '',
                              skip: Optional[str] = None,
                              before: Optional[str] = None) -> List[str]:
         """Flag the older memories that a newly written one may correct.
@@ -295,12 +295,18 @@ class MemoriesMixin:
             return []
         if not held:
             return []
-        listing = "\n".join(f"{i}. {h}" for i, (_, h) in enumerate(held, 1))
+        def said(e):
+            return f"(from a conversation with {e or 'an unknown party'})"
+        listing = "\n".join(f"{i}. {said(e)} {h}" for i, (_, h, e) in enumerate(held, 1))
         sys_msg = ("You compare statements an agent has recorded in its memory. "
                    "Answer only with numbers separated by commas, or with the word none.")
         user_msg = (
             "NEW is a memory just stored. HELD are older memories on a similar "
-            f"subject.\n\nNEW:\n{text}\n\nHELD:\n{listing}\n\n"
+            f"subject.\n\nNEW:\n{said(entity)} {text}\n\nHELD:\n{listing}\n\n"
+            "Each memory names the conversation it came from. Words such as \"the "
+            "user\" or \"you\" refer to the other party in that conversation, so two "
+            "memories from different conversations can be about different people, "
+            "and then both can be true.\n\n"
             "Which HELD memories does NEW make unreliable for what they would be "
             "recalled for? Count a HELD memory only if NEW and it cannot both be true "
             "as written, or NEW says that what it states was withdrawn, replaced or "
@@ -368,8 +374,14 @@ class MemoriesMixin:
                     break
                 if not bp.get('superseded_by'):
                     if by != note_id:
-                        return {'by': by, 'text': str(bp.get('content') or '').strip(),
+                        flag = {'by': by, 'text': str(bp.get('content') or '').strip(),
                                 'day': str(bp.get('created_at') or '')[:10]}
+                        # From a different conversation, "the user" in one
+                        # may be another person than in the other; say so.
+                        if (bp.get('entity') or '') != (props.get('entity') or ''):
+                            flag['with'] = (bp.get('entity') or 'an unknown party',
+                                            props.get('entity') or 'an unknown party')
+                        return flag
                     break
                 by = bp.get('superseded_by')
         return None
@@ -481,7 +493,7 @@ class MemoriesMixin:
             return None
         # Outside the lock: the check makes a model call.
         if written:
-            self._flag_contradictions(written, text, skip=prior_id)
+            self._flag_contradictions(written, text, entity, skip=prior_id)
         return written
 
     def _recency_adjust(self, score: float, created_at_iso: Optional[str]) -> float:

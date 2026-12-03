@@ -576,9 +576,11 @@ class PromptsMixin:
                 if flag:
                     short = text if len(text) <= 120 else text[:120].rstrip() + '…'
                     fday = f" · {flag['day']}" if flag.get('day') else ''
+                    fwith = (f" (learned with {flag['with'][0]}; the flagged one with "
+                             f"{flag['with'][1]})" if flag.get('with') else '')
                     grouped[cat].append(
                         f"{tag}{marker}[flagged] {short}{why}\n"
-                        f"  may be corrected by [{flag['by']}{fday}]: {flag['text']}")
+                        f"  may be corrected by [{flag['by']}{fday}]{fwith}: {flag['text']}")
                     continue
                 grouped[cat].append(f"{tag}{marker}{text}{why}")
 
