@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -75,6 +76,14 @@ class MemoriesMixin:
     # property there is honoured immediately with no index surgery.
     # Reclaiming the chunks needs an offline rebuild.
     _MEMORY_SIMILAR_THRESHOLD = 0.80    # matches _CONCERN_RECURRENCE_THRESHOLD
+    # The contradiction check (agreed with Jill, 2026-12-02). A correction
+    # is usually worded differently from the claim it corrects, so it is
+    # compared with several neighbours at a lower score than the revision
+    # gate above. Measured on her store: 5 of 6 uncaught corrections in a
+    # sample of 120 memories lay within the 5 nearest at 0.70 or more
+    # (docs/proposals/2026-12-02-behavior-acquisition-step1-corrections.md).
+    _CONTRADICTION_THRESHOLD = 0.70
+    _CONTRADICTION_NEIGHBOURS = 5
     # ------------------------------------------------------------------
 
     def _find_similar_memory(self, text: str,
@@ -181,6 +190,126 @@ class MemoriesMixin:
         props['superseded_by'] = by_note_id
         props['superseded_at'] = datetime.now(timezone.utc).isoformat()
 
+    @staticmethod
+    def _subject(entity: str) -> str:
+        """The subject a memory's `entity` stands for, for the
+        contradiction check. `User`, `User@<channel>` and `Claude` name the
+        channel a memory came from (the user's conversation, or the review
+        channel with Claude), and both channels record facts about the same
+        things; the measured misses included corrections across them. Other
+        agents (Jack, Sentinel) are other subjects: the 2026-08-17 renaming
+        incident under `_find_similar_memory` was across those."""
+        entity = entity or ''
+        if entity in ('User', 'Claude') or entity.startswith('User@'):
+            return 'User'
+        return entity
+
+    def _contradiction_candidates(self, note_id: str, text: str, entity: str,
+                                  skip: Optional[str]) -> List[Tuple[str, str]]:
+        """The nearest live memories about the same subject, as
+        (note_id, text), nearest first, at most _CONTRADICTION_NEIGHBOURS."""
+        with self._faiss_lock:
+            ok, results, _ = self.resource_manager.search_collection(
+                self.character_name, self._memories_collection_id, text,
+                mode='semantic', limit=self._CONTRADICTION_NEIGHBOURS * 3,
+                threshold=self._CONTRADICTION_THRESHOLD)
+        if not ok or not results:
+            return []
+        out: List[Tuple[str, str]] = []
+        seen = {note_id, skip}
+        for r in results:
+            nid = ((r or {}).get('metadata') or {}).get('source_note_id')
+            if not nid or nid in seen:
+                continue
+            seen.add(nid)
+            props = (self.resource_manager.get_resource(nid) or {}).get('properties') or {}
+            if props.get('superseded_by') or props.get('retired'):
+                continue
+            if self._subject(props.get('entity')) != self._subject(entity):
+                continue
+            held = str(props.get('content') or '').strip()
+            if held:
+                out.append((nid, held))
+            if len(out) >= self._CONTRADICTION_NEIGHBOURS:
+                break
+        return out
+
+    def _flag_contradictions(self, note_id: str, text: str, entity: str,
+                             skip: Optional[str] = None) -> List[str]:
+        """Flag the older memories that a newly written one may correct.
+
+        A flag does not hide anything (Jill, 2026-12-02): a wrong verdict
+        that hid a true memory would be the silent absence this exists to
+        remove. A flagged memory is shown at recall with the memory that
+        may correct it, and she settles it with the `memory` tool. Returns
+        the ids flagged. Fails open: no flag."""
+        try:
+            held = self._contradiction_candidates(note_id, text, entity, skip)
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] contradiction search failed: {e}")
+            return []
+        if not held:
+            return []
+        listing = "\n".join(f"{i}. {h}" for i, (_, h) in enumerate(held, 1))
+        sys_msg = ("You compare statements an agent has recorded in its memory. "
+                   "Answer only with numbers separated by commas, or with the word none.")
+        user_msg = (
+            "NEW is a memory just stored. HELD are older memories on a similar "
+            f"subject.\n\nNEW:\n{text}\n\nHELD:\n{listing}\n\n"
+            "Which HELD memories does NEW make unreliable for what they would be "
+            "recalled for? Count a HELD memory only if NEW and it cannot both be true "
+            "as written, or NEW says that what it states was withdrawn, replaced or "
+            "wrong. Two statements about different events, items, steps or dates "
+            "can both be true, and so can a statement and a later development of it; "
+            "do not count those. Most NEW memories make no HELD memory unreliable. "
+            "Answer with their numbers, or none.")
+        try:
+            raw = self.backend.chat(
+                [{'role': 'system', 'content': sys_msg},
+                 {'role': 'user', 'content': user_msg}],
+                max_tokens=16, cot_profile='none',
+                # As for _memory_relation: a short answer leaves no room for a
+                # thinking channel, and failing open only leaves no flag.
+                reasoning_effort='none')
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] contradiction probe failed: {e}; no flag")
+            return []
+        picked = sorted({int(n) for n in re.findall(r'\d+', raw or '')
+                         if 1 <= int(n) <= len(held)})
+        flagged: List[str] = []
+        now = datetime.now(timezone.utc).isoformat()
+        with self._faiss_lock:
+            for n in picked:
+                old_id = held[n - 1][0]
+                note = self.resource_manager.get_resource(old_id)
+                if not note:
+                    continue
+                props = note.setdefault('properties', {})
+                by = list(props.get('flagged_by') or [])
+                if note_id not in by:
+                    by.append(note_id)
+                props['flagged_by'] = by
+                props['flagged_at'] = now
+                flagged.append(old_id)
+        for old_id in flagged:
+            logger.info(f"[{self.character_name}] memory {note_id} may correct {old_id}; flagged")
+            self._write_memory_event({'event': 'flagged', 'note_id': old_id,
+                                      'flagged_by': note_id, 'trigger': 'contradiction check'})
+        return flagged
+
+    def _flag_for(self, note_id: Optional[str]) -> Optional[Dict[str, str]]:
+        """For a flagged memory, the newest live memory that may correct it,
+        as {'by', 'text', 'day'}; None when it has none."""
+        if not note_id:
+            return None
+        props = (self.resource_manager.get_resource(note_id) or {}).get('properties') or {}
+        for by in reversed(props.get('flagged_by') or []):
+            bp = (self.resource_manager.get_resource(by) or {}).get('properties') or {}
+            if bp and not bp.get('superseded_by') and not bp.get('retired'):
+                return {'by': by, 'text': str(bp.get('content') or '').strip(),
+                        'day': str(bp.get('created_at') or '')[:10]}
+        return None
+
     def _remember(self, text: str, entity: str = "",
                   category: str = 'fact',
                   polarity: str = 'positive') -> Optional[str]:
@@ -230,6 +359,7 @@ class MemoriesMixin:
                 return prior_id
             if relation != 'revision':
                 prior_id = None
+        written: Optional[str] = None
         try:
             with self._faiss_lock:
                 success, note_id, err, _ = self.resource_manager.create_note(
@@ -281,10 +411,14 @@ class MemoriesMixin:
                 if prior_id:
                     event['supersedes'] = prior_id
                 self._write_memory_event(event)
-                return note_id
+                written = note_id
         except Exception as e:
             logger.warning(f"[{self.character_name}] _remember failed: {e}")
             return None
+        # Outside the lock: the check makes a model call.
+        if written:
+            self._flag_contradictions(written, text, entity, skip=prior_id)
+        return written
 
     def _recency_adjust(self, score: float, created_at_iso: Optional[str]) -> float:
         """Apply a saturating age penalty so recall ties break toward
@@ -421,6 +555,9 @@ class MemoriesMixin:
                     'final': round(adj, 4),
                     'rank': i, 'of': total,
                     'runner_up': runner_up,
+                    # A later memory may correct this one: shown with it,
+                    # so she decides with both in view.
+                    'flag': self._flag_for(nid),
                 }))
             return out
         except Exception as e:

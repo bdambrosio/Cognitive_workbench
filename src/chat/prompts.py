@@ -568,6 +568,18 @@ class PromptsMixin:
                     why = (f"  [emb {tel['emb']:.2f} ×{tel['age_factor']:.2f}"
                            f" = {tel['final']:.2f} · rank {tel['rank']}"
                            f"/{tel['of']}]")
+                # A later memory may correct this one (the contradiction
+                # check, agreed with Jill 2026-12-02): the old claim in one
+                # short line, the possible correction in full, so she
+                # decides with both in view.
+                flag = (tel or {}).get('flag')
+                if flag:
+                    short = text if len(text) <= 120 else text[:120].rstrip() + '…'
+                    fday = f" · {flag['day']}" if flag.get('day') else ''
+                    grouped[cat].append(
+                        f"{tag}{marker}[flagged] {short}{why}\n"
+                        f"  may be corrected by [{flag['by']}{fday}]: {flag['text']}")
+                    continue
                 grouped[cat].append(f"{tag}{marker}{text}{why}")
 
             body_lines: List[str] = []
@@ -595,7 +607,10 @@ class PromptsMixin:
                     "they were positive preferences. The `[Note_N · date]` "
                     "tag is each memory's id and write date — use the date "
                     "to judge staleness; never echo the raw Note_N id in "
-                    "conversation.\n\n"
+                    "conversation. A memory marked `[flagged]` may be "
+                    "corrected by a later one, shown under it: judge which "
+                    "holds before relying on it, and settle it with the "
+                    "`memory` tool.\n\n"
                     "Each line carries the arithmetic that selected it: the "
                     "embedding score, the age factor multiplied into it, the "
                     "product, and its rank among the candidates that cleared "

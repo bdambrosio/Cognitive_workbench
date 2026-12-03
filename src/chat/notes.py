@@ -1,18 +1,20 @@
 """The agent's own Notes and Collections, and changes to her own concerns
-(Bruce's request, agreed with Jill, 2026-12-02).
+and memories (Bruce's request, agreed with Jill, 2026-12-02).
 
-Three built-in tools:
+Four built-in tools:
 
 - `note`: create, read, update, delete, search and list her own Notes.
   `search` and `read` also reach her concerns and her memories, read-only.
 - `collection`: create, add, remove, read, delete and list her own
   Collections of those Notes.
 - `revise`: change one of her concerns through the concern rules.
+- `memory`: supersede, retire, keep or restore one of her memories
+  (`_run_memory`).
 
 HER OWN STORE. Her Notes and Collections live in a resource manager of
 their own, `scenarios/<world>/resources/<name>-notes/`, apart from the store
 that holds her concerns and memories. Names there cannot meet a system
-name, these tools cannot write a concern or a memory, and her notes are not
+name, `note` and `collection` cannot write a concern or a memory, and her notes are not
 in her automatic memory recall: she reaches them by name or by `search`
 (Jill's terms, 2026-12-02).
 
@@ -570,3 +572,77 @@ class NotesMixin:
         self._persist_to_disk()
         return (f"OK: revised {nid}: {', '.join(changed)}. Now: "
                 f"{str(props.get('content') or '')[:200]}")
+
+    # -- memory --------------------------------------------------------------
+
+    def _run_memory(self, op: Any, args: Dict[str, Any]) -> str:
+        """Correct her own memories (agreed with Jill, 2026-12-02).
+
+        - `supersede` (id, by, reason): `by`, a live memory, replaces `id`.
+        - `retire` (id, reason): `id` was wrong, with nothing to replace it.
+        - `keep` (id, reason): the contradiction check flagged `id`, and it
+          still holds; the flag is cleared.
+        - `restore` (id, reason): undo a supersede or retire.
+
+        A reason is required and says what was wrong or what replaced it.
+        Every change is logged to memories.jsonl with the state it
+        replaced. A superseded or retired memory is no longer recalled; the
+        note is kept, so `restore` can bring it back."""
+        op = str(op or '').strip().lower()
+        if op not in ('supersede', 'retire', 'keep', 'restore'):
+            return "ERROR: `op` is one of supersede, retire, keep, restore"
+        nid = str(args.get('id') or '').strip()
+        reason = ' '.join(str(args.get('reason') or '').split())[:600]
+
+        def memory(i):
+            note = self.resource_manager.get_resource(i) if re.fullmatch(r'Note_\d+', i or '') else None
+            props = (note or {}).get('properties') or {}
+            return props if props.get('kind') == 'memory' else None
+
+        props = memory(nid)
+        if props is None:
+            return f"ERROR: {nid or '(no id)'} is not one of your memories; find its id with note search, scope memories"
+        if not reason:
+            return "ERROR: give `reason`: what was wrong, or what replaced it"
+        gone = props.get('superseded_by') or props.get('retired')
+        before = {k: props.get(k) for k in ('superseded_by', 'retired', 'retired_reason', 'flagged_by')
+                  if props.get(k) not in (None, '', [])}
+        now = datetime.now(timezone.utc).isoformat()
+        event: Dict[str, Any] = {'note_id': nid, 'reason': reason, 'before': before,
+                                 'trigger': 'memory tool'}
+        with self._faiss_lock:
+            if op == 'supersede':
+                by = str(args.get('by') or '').strip()
+                bp = memory(by)
+                if bp is None or by == nid:
+                    return f"ERROR: `by` must be another of your memories; {by or '(none)'} is not"
+                if bp.get('superseded_by') or bp.get('retired'):
+                    return f"ERROR: {by} is itself superseded or retired; restore it first"
+                if gone:
+                    return f"ERROR: {nid} is already superseded or retired; restore it first"
+                props['superseded_by'], props['superseded_at'] = by, now
+                props.pop('flagged_by', None)
+                event.update(event='superseded', superseded_by=by)
+            elif op == 'retire':
+                if gone:
+                    return f"ERROR: {nid} is already superseded or retired; restore it first"
+                props.update(retired=True, retired_at=now, retired_reason=reason)
+                props.pop('flagged_by', None)
+                event['event'] = 'retired'
+            elif op == 'keep':
+                if not props.get('flagged_by'):
+                    return f"ERROR: {nid} is not flagged"
+                props.pop('flagged_by', None)
+                event['event'] = 'flag_kept'
+            else:
+                if not gone:
+                    return f"ERROR: {nid} is neither superseded nor retired"
+                for k in ('superseded_by', 'superseded_at', 'retired', 'retired_at', 'retired_reason'):
+                    props.pop(k, None)
+                event['event'] = 'restored'
+        self._write_memory_event(event)
+        self._persist_to_disk()
+        done = {'supersede': f"superseded by {event.get('superseded_by')}; no longer recalled",
+                'retire': "retired; no longer recalled", 'keep': "flag cleared; it stays as it is",
+                'restore': "restored; recalled again"}[op]
+        return f"OK: {nid} {done}. It read: {str(props.get('content') or '')[:200]}"

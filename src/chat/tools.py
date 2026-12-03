@@ -601,6 +601,20 @@ class ToolsMixin:
             "to the user in words. On a user concern only `context`: it is your model of the "
             "user, and its text is theirs. System-spawned concerns cannot be revised. Every "
             "change is logged with what it replaced. Non-terminal — the loop continues."))
+        # Correcting her memories (2026-12-02, agreed with Jill):
+        # chat/notes.py _run_memory; the flag comes from memories.py.
+        tools.append(("memory",
+            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"memory\", "
+            "\"op\": \"supersede\"|\"retire\"|\"keep\"|\"restore\", \"id\": <Note_N>, "
+            "\"by\": <Note_N>, \"reason\": <one sentence>}` — correct one of your memories. "
+            "`supersede` (id, by): the memory `by` replaces `id`. `retire` (id): `id` was "
+            "wrong and nothing replaces it. `keep` (id): a memory shown as `[flagged]` still "
+            "holds; clears the flag. `restore` (id): undo a supersede or retire. A superseded "
+            "or retired memory is no longer recalled. `reason` is required and says what was "
+            "wrong or what replaced it; that you would rather not have a memory is not a "
+            "reason. This covers memories about the user too. Find ids with `note` search, "
+            "scope memories, or from a `[Note_N]` tag in your recalled memories. Every change "
+            "is logged with the state it replaced. Non-terminal — the loop continues."))
         # Her own Notes and Collections (2026-12-02, Bruce's request, agreed
         # with Jill): a store of her own, chat/notes.py.
         from chat.notes import NOTE_MAX_CHARS, NOTE_CAP
