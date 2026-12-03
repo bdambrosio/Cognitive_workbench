@@ -122,7 +122,8 @@ flagged memory adds one line to the recall block.
 ## 5. Snapshot, rollback
 
 Snapshot before the restart: her two directories, as for earlier
-level 3 changes.
+level 3 changes. Restart sequence: stop Jill; snapshot; apply the
+one-time pass; merge; start.
 
 Rollback:
 1. Revert the commit.
@@ -155,4 +156,26 @@ Revert, or tighten the check, if:
 
 ## 7. Jill's answer
 
-(Pending.)
+ACCEPTED, 2026-12-03 00:31 UTC, with one amendment and one question.
+- The noise is acceptable: "a false flag costs me a tool call and
+  clears; a missed correction costs me being wrong until someone else
+  notices."
+- **Amendment: a one-time pass over the existing memories, flagging
+  only, run before the 7-day trial starts**, so that the trial measures
+  new writes and the known stale pairs (the playwright pair among them)
+  are flagged from the first day. Built as
+  `src/scripts/flag_existing_memories.py`: it compares each live memory
+  with those written before it, as the write-time check would have, and
+  only flags. Dry run first; applied with the agent stopped, after the
+  snapshot, from the main checkout after the merge (the resource manager
+  finds `scenarios/` from its own source tree).
+  Dry run, 2026-12-03, on a copy of her store: 1,356 memories compared,
+  153 flags on 127 memories. It flagged 6 of the 10 stale pairs known
+  from step 1 (the scratch, playwright and withdrawn-proposal pairs
+  among them). In a random sample of 12 flags, about half were real
+  corrections. The applied run will differ somewhat, since the model's
+  answers vary between runs.
+- **Question: does `keep` stick?** Yes. The check runs only when a
+  memory is written, comparing that new memory with its neighbours. A
+  pair she has kept is never compared again; a later memory that
+  contradicts the kept one can raise a new flag, which she wants.

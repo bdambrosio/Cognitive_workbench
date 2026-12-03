@@ -205,9 +205,13 @@ class MemoriesMixin:
         return entity
 
     def _contradiction_candidates(self, note_id: str, text: str, entity: str,
-                                  skip: Optional[str]) -> List[Tuple[str, str]]:
+                                  skip: Optional[str],
+                                  before: Optional[str] = None) -> List[Tuple[str, str]]:
         """The nearest live memories about the same subject, as
-        (note_id, text), nearest first, at most _CONTRADICTION_NEIGHBOURS."""
+        (note_id, text), nearest first, at most _CONTRADICTION_NEIGHBOURS.
+        `before` (a created_at value) keeps only memories written earlier;
+        the one-time pass over the existing store uses it, so each memory
+        is compared only with those it could correct."""
         with self._faiss_lock:
             ok, results, _ = self.resource_manager.search_collection(
                 self.character_name, self._memories_collection_id, text,
@@ -227,6 +231,8 @@ class MemoriesMixin:
                 continue
             if self._subject(props.get('entity')) != self._subject(entity):
                 continue
+            if before and str(props.get('created_at') or '') >= before:
+                continue
             held = str(props.get('content') or '').strip()
             if held:
                 out.append((nid, held))
@@ -235,7 +241,8 @@ class MemoriesMixin:
         return out
 
     def _flag_contradictions(self, note_id: str, text: str, entity: str,
-                             skip: Optional[str] = None) -> List[str]:
+                             skip: Optional[str] = None,
+                             before: Optional[str] = None) -> List[str]:
         """Flag the older memories that a newly written one may correct.
 
         A flag does not hide anything (Jill, 2026-12-02): a wrong verdict
@@ -244,7 +251,7 @@ class MemoriesMixin:
         may correct it, and she settles it with the `memory` tool. Returns
         the ids flagged. Fails open: no flag."""
         try:
-            held = self._contradiction_candidates(note_id, text, entity, skip)
+            held = self._contradiction_candidates(note_id, text, entity, skip, before)
         except Exception as e:
             logger.warning(f"[{self.character_name}] contradiction search failed: {e}")
             return []
