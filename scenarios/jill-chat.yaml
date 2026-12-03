@@ -943,6 +943,15 @@ characters:
       # not an allocation, so the headroom is free.
       react_max_tokens: 12288
       omitted_tools:
+        # Her own Notes and Collections, and changes to her concerns and
+        # memories (built for Jill 2026-12-02/03), are not Sentinel's:
+        # a patrol keeps no working papers, and these were never put to
+        # it (Bruce, 2026-12-03). Built-ins named here are refused at
+        # dispatch as well as left out of the catalog.
+        - note
+        - collection
+        - revise
+        - memory
         - fac-connect
         - fac-craft
         - fac-extract

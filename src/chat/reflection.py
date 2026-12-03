@@ -45,6 +45,11 @@ _CONCERN_INSTRUCTION_NARROWNESS_RULE = (
 # missing one we'll re-encounter.
 _REFLECT_FRAME_OK = 'none'
 
+# Memory text longer than this is cut at a word boundary and the cut is
+# logged. The prompt states the same limit, so a cut means the model
+# ignored it.
+_MEMORY_TEXT_LIMIT = 300
+
 # STAGE 6 — fire outcomes (docs/fire-outcome-capture.md). Kept OUT of
 # _REFLECT_SYS and appended to the formatted system message only when
 # the pending-fire registry is non-empty: on the (common) empty-registry
@@ -130,11 +135,23 @@ _REFLECT_STAGE8_RULE = (
 class ReflectionMixin:
     """Mixin for ChatLoop — moved verbatim from chat_loop.py."""
 
+    def _cut_logged(self, text: str, limit: int, what: str) -> str:
+        """Cut text longer than `limit` at the last word boundary, and log
+        the cut with what was lost."""
+        if len(text) <= limit:
+            return text
+        cut = text[:limit + 1].rsplit(' ', 1)[0].rstrip(' ,;:') or text[:limit]
+        logger.warning(f"[{self.character_name}] reflection {what} cut from "
+                       f"{len(text)} to {len(cut)} chars; lost: {text[len(cut):]!r}")
+        return cut
+
     # Reflection prompt: extract durable episodic specifics from the latest
     # exchange. Six stages (1-5 inline; 6 appended only when the pending-fire
     # registry is non-empty). The two that shape everything downstream:
     #   (a) Frame check. If the exchange is a hypothetical / role-play /
-    #       counterfactual / instructional frame, suppress all writes. The
+    #       counterfactual frame, suppress all writes. (An exchange that
+    #       teaches the character how to act is a real one, since 2026-12-03:
+    #       what it was told is what STAGE 2 should keep.) The
     #       cost of poisoning memory with frame-bound content is asymmetric
     #       — a bad memory taints every future recall hit on that topic;
     #       a missed real fact just gets re-asserted next time.
@@ -154,9 +171,10 @@ class ReflectionMixin:
         "- `hypothetical`: 'imagine that…', 'suppose…', 'what if…'\n"
         "- `roleplay`: user asked {character} to take on a persona, character, or voice\n"
         "- `counterfactual`: discussion of an alternate world / past / scenario\n"
-        "- `instructional`: user is teaching {character} how to behave, not stating facts\n"
         "- `none`: a real exchange where statements about {entity}, the world, or "
-        "agreements between you carry their literal weight\n"
+        "agreements between you carry their literal weight. An exchange in which "
+        "{entity} tells {character} how to act, or {character} says how "
+        "{character} will act, is a real exchange: classify it `none`.\n"
         "If the frame is anything other than `none`, return all lists "
         "empty (memories, user_concerns, user_concerns_closed, "
         "agent_concerns). When in doubt, prefer "
@@ -168,12 +186,19 @@ class ReflectionMixin:
         "- Long-running project/work context → category=`fact`\n"
         "- Stable preferences expressed plainly (modifiers, not actions) → category=`preference`\n"
         "- Specific commitments or follow-ups agreed → category=`commitment`\n"
+        "- How {character} will act from now on: something {character} agreed to, "
+        "was told, or decided after a correction. Write it as the situation and the "
+        "action, so it can be recognised when the situation recurs: \"When a reply "
+        "to {entity} runs long, {character} does not apologise for its length.\" "
+        "→ category=`commitment`\n"
         "- Things {entity} explicitly REJECTED, ruled out, or said they "
         "do NOT want → same categories as above, but set "
         "`polarity`=`negative`. Phrase the text negatively (e.g. "
         "\"User rejected ChromaDB as the vector store\" / \"Does NOT "
         "want emoji in replies\"). Default polarity is `positive`; only "
         "set `negative` for explicit dispreference.\n"
+        "Each memory's `text` is one self-contained statement of at most "
+        f"{_MEMORY_TEXT_LIMIT} characters.\n"
         "SKIP from memories:\n"
         "- Pleasantries, mood, conversational tone (companion handles these).\n"
         "- Anything already in the companion model verbatim.\n"
@@ -326,7 +351,7 @@ class ReflectionMixin:
         "turns have no gap — return null. Do not invent a gap to seem "
         "useful; only report one the exchange actually evidenced.\n\n"
         "Output ONLY this JSON shape — nothing else, no prose:\n"
-        "  {{\"frame\": \"<hypothetical|roleplay|counterfactual|instructional|none>\",\n"
+        "  {{\"frame\": \"<hypothetical|roleplay|counterfactual|none>\",\n"
         "   \"memories\": [{{\"text\": \"...\", \"category\": \"fact|preference|commitment\", \"polarity\": \"positive|negative\"}}, ...],\n"
         "   \"user_concerns\": [{{\"text\": \"...\", \"context\": \"<2-3 sentences>\"}}, ...],\n"
         "   \"user_concerns_updated\": [{{\"text\": \"<exact text of an existing user_concern>\", \"context\": \"<rewritten>\"}}, ...],\n"
@@ -707,16 +732,14 @@ class ReflectionMixin:
 
             mems_written: List[str] = []
             for text, category, polarity in raw_memories:
-                if len(text) > 240:
-                    text = text[:240].rstrip()
+                text = self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory')
                 if self._remember(text, entity=entity, category=category,
                                   polarity=polarity):
                     mems_written.append(text)
 
             user_cons_written: List[str] = []
             for text, context in raw_user_concerns:
-                if len(text) > 240:
-                    text = text[:240].rstrip()
+                text = self._cut_logged(text, 240, 'user concern')
                 if self._add_user_concern(text, entity=entity, context=context):
                     user_cons_written.append(text)
 
@@ -758,9 +781,7 @@ class ReflectionMixin:
 
             agent_cons_written: List[str] = []
             for c in raw_agent_concerns:
-                text = c.get('text', '')
-                if len(text) > 240:
-                    text = text[:240].rstrip()
+                text = self._cut_logged(c.get('text', ''), 240, 'agent concern')
                 # rhythm_source is no longer solicited by the prompt — its
                 # only runtime consumer is a legacy pre-category fallback
                 # in _is_one_shot_concern, so asking the model for it cost

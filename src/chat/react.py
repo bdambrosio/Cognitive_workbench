@@ -782,7 +782,14 @@ class ReactMixin:
             # New tools must follow the same convention. See src/chat/
             # CLAUDE.md for the author-facing rule.
             # ----------------------------------------------------------
-            if self._turn_refuses_tool(tool):
+            if tool in _REACT_TOOLS and tool != 'respond' and \
+                    tool in set(getattr(self, '_omitted_tools', None) or []):
+                # A built-in this character omits (scenario `omitted_tools`).
+                # The catalog already leaves it out; this stops it running
+                # when the model emits it anyway, as discovered tools are
+                # stopped by _resolve_discovered_tool_name.
+                obs = f"ERROR: {tool!r} is not one of your tools"
+            elif self._turn_refuses_tool(tool):
                 # A schedule item limited this turn's tools
                 # (chat/background.py). Checked before every branch below,
                 # so the limit holds for built-in and discovered tools alike.
@@ -859,7 +866,7 @@ class ReactMixin:
                     k: (self._resolve_react_value(v, log) if k == 'reason' else v)
                     for k, v in action.items() if k not in ('thought', 'tool', 'op')})
             elif tool in ('note', 'collection', 'revise'):
-                args = {k: (self._resolve_react_value(v, log) if k in ('text', 'wip', 'context', 'instruction')
+                args = {k: (self._resolve_react_value(v, log) if k in ('text', 'wip', 'context', 'instruction', 'reason')
                             else v)
                         for k, v in action.items() if k not in ('thought', 'tool', 'op')}
                 if tool == 'note':
@@ -961,7 +968,7 @@ class ReactMixin:
                 # would invite the retry it was dropped to prevent.
                 _omitted = set(getattr(self, '_omitted_tools', None) or [])
                 discovered = sorted(set(self._discovered_tools) - _omitted)
-                avail = ", ".join(builtin + discovered)
+                avail = ", ".join([b for b in builtin if b not in _omitted] + discovered)
                 obs = f"ERROR: unknown tool {tool!r}; available: {avail}"
 
             # Name the step's tool even when it carried no structured

@@ -24,6 +24,47 @@ _MEMORIES_COLLECTION_NAME = "memories"
 # the model are coerced to `fact` rather than dropped.
 _MEMORY_CATEGORIES = ('fact', 'preference', 'commitment')
 
+# The fields that hold a memory's state. Every change of state goes through
+# apply_memory_state, so each path leaves the same fields and logs the same
+# event names: the write-time revision check, the `memory` tool, and the
+# offline scripts.
+_STATE_FIELDS = ('superseded_by', 'superseded_at', 'superseded_by_pass',
+                 'retired', 'retired_at', 'retired_reason', 'flagged_by', 'flagged_at')
+_STATE_EVENTS = {'supersede': 'superseded', 'retire': 'retired',
+                 'keep': 'flag_kept', 'restore': 'restored'}
+
+
+def memory_is_live(props: Optional[Dict[str, Any]]) -> bool:
+    """A memory that is neither superseded nor retired, and so is recalled."""
+    return not (props and (props.get('superseded_by') or props.get('retired')))
+
+
+def apply_memory_state(props: Dict[str, Any], op: str, by: Optional[str] = None,
+                       reason: str = '') -> Dict[str, Any]:
+    """Change one memory's state in place, and return the event recording
+    the change and the state it replaced (without ts, character, trigger).
+
+    `op` is 'supersede' (by another memory), 'retire', 'keep' (the flag is
+    cleared and the memory stays as it is) or 'restore' (undo a supersede or
+    retire). Every op clears the flag: a superseded, retired or kept memory
+    has nothing left to flag, and a restored one starts clean. The caller
+    validates; this only applies."""
+    now = datetime.now(timezone.utc).isoformat()
+    before = {k: props[k] for k in _STATE_FIELDS if props.get(k) not in (None, '', [])}
+    props.pop('flagged_by', None)
+    props.pop('flagged_at', None)
+    if op == 'supersede':
+        props['superseded_by'], props['superseded_at'] = by, now
+    elif op == 'retire':
+        props.update(retired=True, retired_at=now, retired_reason=reason)
+    elif op == 'restore':
+        for k in _STATE_FIELDS:
+            props.pop(k, None)
+    event: Dict[str, Any] = {'event': _STATE_EVENTS[op], 'reason': reason, 'before': before}
+    if by:
+        event['superseded_by'] = by
+    return event
+
 
 class MemoriesMixin:
     """Mixin for ChatLoop — moved verbatim from chat_loop.py."""
@@ -118,7 +159,7 @@ class MemoriesMixin:
             if not note:
                 return None
             props = note.get('properties') or {}
-            if props.get('superseded_by') or props.get('retired'):
+            if not memory_is_live(props):
                 return None
             if (props.get('entity') or '') != (entity or ''):
                 return None
@@ -179,36 +220,35 @@ class MemoriesMixin:
             f"{verdict[:40]!r}, no verdict; keeping both")
         return 'distinct'
 
-    def _mark_superseded(self, note_id: str, by_note_id: str) -> None:
-        """Soft-delete: point a stale memory at the one that replaced it.
-        _recall skips these, so the effect is immediate; the chunks stay in
-        the collection store until an offline rebuild reclaims them."""
+    def _set_memory_state(self, note_id: str, op: str, by: Optional[str] = None,
+                          reason: str = '', trigger: str = '') -> Optional[Dict[str, Any]]:
+        """Apply one change of state to a memory note and log it to
+        memories.jsonl. Returns the logged event, or None when the note is
+        missing. _recall skips superseded and retired memories, so the
+        effect is immediate; the chunks stay in the collection store."""
         note = self.resource_manager.get_resource(note_id)
         if not note:
-            return
-        props = note.setdefault('properties', {})
-        props['superseded_by'] = by_note_id
-        props['superseded_at'] = datetime.now(timezone.utc).isoformat()
+            return None
+        event = apply_memory_state(note.setdefault('properties', {}), op, by, reason)
+        event.update(note_id=note_id, trigger=trigger)
+        self._write_memory_event(event)
+        return event
 
-    @staticmethod
-    def _subject(entity: str) -> str:
-        """The subject a memory's `entity` stands for, for the
-        contradiction check. `User`, `User@<channel>` and `Claude` name the
-        channel a memory came from (the user's conversation, or the review
-        channel with Claude), and both channels record facts about the same
-        things; the measured misses included corrections across them. Other
-        agents (Jack, Sentinel) are other subjects: the 2026-08-17 renaming
-        incident under `_find_similar_memory` was across those."""
-        entity = entity or ''
-        if entity in ('User', 'Claude') or entity.startswith('User@'):
-            return 'User'
-        return entity
+    def _mark_superseded(self, note_id: str, by_note_id: str) -> None:
+        """The write-time revision check found that a new memory states the
+        same fact with a changed value."""
+        self._set_memory_state(note_id, 'supersede', by=by_note_id,
+                               reason='the same fact with a changed value',
+                               trigger='write-time revision check')
 
-    def _contradiction_candidates(self, note_id: str, text: str, entity: str,
+    def _contradiction_candidates(self, note_id: str, text: str,
                                   skip: Optional[str],
-                                  before: Optional[str] = None) -> List[Tuple[str, str]]:
-        """The nearest live memories about the same subject, as
-        (note_id, text), nearest first, at most _CONTRADICTION_NEIGHBOURS.
+                                  before: Optional[str] = None) -> List[Tuple[str, str, str]]:
+        """The nearest live memories, as (note_id, text, entity), nearest first, at
+        most _CONTRADICTION_NEIGHBOURS. Any `entity`: it records the channel
+        a memory came from, not what it is about, so the judge decides
+        whether two memories concern the same thing. A wrong flag hides
+        nothing and is cleared with `keep`.
         `before` (a created_at value) keeps only memories written earlier;
         the one-time pass over the existing store uses it, so each memory
         is compared only with those it could correct."""
@@ -219,7 +259,7 @@ class MemoriesMixin:
                 threshold=self._CONTRADICTION_THRESHOLD)
         if not ok or not results:
             return []
-        out: List[Tuple[str, str]] = []
+        out: List[Tuple[str, str, str]] = []
         seen = {note_id, skip}
         for r in results:
             nid = ((r or {}).get('metadata') or {}).get('source_note_id')
@@ -227,20 +267,18 @@ class MemoriesMixin:
                 continue
             seen.add(nid)
             props = (self.resource_manager.get_resource(nid) or {}).get('properties') or {}
-            if props.get('superseded_by') or props.get('retired'):
-                continue
-            if self._subject(props.get('entity')) != self._subject(entity):
+            if not memory_is_live(props):
                 continue
             if before and str(props.get('created_at') or '') >= before:
                 continue
             held = str(props.get('content') or '').strip()
             if held:
-                out.append((nid, held))
+                out.append((nid, held, str(props.get('entity') or '')))
             if len(out) >= self._CONTRADICTION_NEIGHBOURS:
                 break
         return out
 
-    def _flag_contradictions(self, note_id: str, text: str, entity: str,
+    def _flag_contradictions(self, note_id: str, text: str, entity: str = '',
                              skip: Optional[str] = None,
                              before: Optional[str] = None) -> List[str]:
         """Flag the older memories that a newly written one may correct.
@@ -251,18 +289,24 @@ class MemoriesMixin:
         may correct it, and she settles it with the `memory` tool. Returns
         the ids flagged. Fails open: no flag."""
         try:
-            held = self._contradiction_candidates(note_id, text, entity, skip, before)
+            held = self._contradiction_candidates(note_id, text, skip, before)
         except Exception as e:
             logger.warning(f"[{self.character_name}] contradiction search failed: {e}")
             return []
         if not held:
             return []
-        listing = "\n".join(f"{i}. {h}" for i, (_, h) in enumerate(held, 1))
+        def said(e):
+            return f"(from a conversation with {e or 'an unknown party'})"
+        listing = "\n".join(f"{i}. {said(e)} {h}" for i, (_, h, e) in enumerate(held, 1))
         sys_msg = ("You compare statements an agent has recorded in its memory. "
                    "Answer only with numbers separated by commas, or with the word none.")
         user_msg = (
             "NEW is a memory just stored. HELD are older memories on a similar "
-            f"subject.\n\nNEW:\n{text}\n\nHELD:\n{listing}\n\n"
+            f"subject.\n\nNEW:\n{said(entity)} {text}\n\nHELD:\n{listing}\n\n"
+            "Each memory names the conversation it came from. Words such as \"the "
+            "user\" or \"you\" refer to the other party in that conversation, so two "
+            "memories from different conversations can be about different people, "
+            "and then both can be true.\n\n"
             "Which HELD memories does NEW make unreliable for what they would be "
             "recalled for? Count a HELD memory only if NEW and it cannot both be true "
             "as written, or NEW says that what it states was withdrawn, replaced or "
@@ -330,8 +374,14 @@ class MemoriesMixin:
                     break
                 if not bp.get('superseded_by'):
                     if by != note_id:
-                        return {'by': by, 'text': str(bp.get('content') or '').strip(),
+                        flag = {'by': by, 'text': str(bp.get('content') or '').strip(),
                                 'day': str(bp.get('created_at') or '')[:10]}
+                        # From a different conversation, "the user" in one
+                        # may be another person than in the other; say so.
+                        if (bp.get('entity') or '') != (props.get('entity') or ''):
+                            flag['with'] = (bp.get('entity') or 'an unknown party',
+                                            props.get('entity') or 'an unknown party')
+                        return flag
                     break
                 by = bp.get('superseded_by')
         return None
@@ -532,7 +582,7 @@ class MemoriesMixin:
                         # removes from it, see the supersession note above —
                         # so this dereference is the only place a retirement
                         # can take effect.
-                        if props.get('superseded_by') or props.get('retired'):
+                        if not memory_is_live(props):
                             continue
                         raw = props.get('category')
                         if isinstance(raw, str) and raw in _MEMORY_CATEGORIES:
@@ -627,7 +677,7 @@ class MemoriesMixin:
             if not note:
                 continue
             props = note.get('properties') or {}
-            if props.get('superseded_by') or props.get('retired'):
+            if not memory_is_live(props):
                 continue
             text = str(props.get('content') or '').strip()
             if not text:

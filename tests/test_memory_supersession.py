@@ -174,13 +174,19 @@ def test_a_memory_about_another_subject_is_never_a_revision(loop):
     bruce = seed_memory(loop, "The user's name is Bruce.", entity="Sentinel")
     loop.resource_manager.search_collection = lambda *a, **k: hit(bruce)
     loop.backend = StubBackend(["revision"])   # what the judge actually said
+    asked = []
+    chat = loop.backend.chat
+    loop.backend.chat = lambda messages, **kw: asked.append(messages[-1]['content']) or chat(messages, **kw)
 
     new_id = loop._remember("The user's name is Jack.", entity="Jack")
 
     assert new_id and new_id != bruce
     assert "superseded_by" not in props(loop, bruce), \
         "a fact about one person must not retire the same fact about another"
-    assert loop.backend.calls == 0, "the judge should never have been asked"
+    # The contradiction check may still compare them (it flags, never
+    # hides); the revision question that supersedes must not be put.
+    assert not any('restatement' in m for m in asked), \
+        "the revision judge should never have been asked"
 
 
 def test_same_entity_still_supersedes(loop):
