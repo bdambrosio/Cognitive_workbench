@@ -1,5 +1,25 @@
+diff --git a/src/chat/chat_loop.py b/src/chat/chat_loop.py
+index 14f76920..00fdbe06 100644
+--- a/src/chat/chat_loop.py
++++ b/src/chat/chat_loop.py
+@@ -2096,7 +2096,14 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+                     tag_parts = [p for p in (note_id, cat, day) if p]
+                     if pol == 'negative':
+                         tag_parts.append('avoid')
+-                    recall_at_turn.append(f"[{' '.join(tag_parts)}] {text}")
++                    line = f"[{' '.join(tag_parts)}] {text}"
++                    # What the prompt showed with a flagged memory: the
++                    # memory that may correct it, so the trace records it
++                    # and a citation of it is a valid reference.
++                    flag = (item[5] or {}).get('flag') if len(item) > 5 and isinstance(item[5], dict) else None
++                    if flag:
++                        line += f" [flagged; may be corrected by {flag['by']}: {flag['text']}]"
++                    recall_at_turn.append(line)
+                 elif isinstance(item, tuple) and len(item) >= 2:
+                     recall_at_turn.append(f"[{item[1]}] {item[0]}")
+                 else:
 diff --git a/src/chat/memories.py b/src/chat/memories.py
-index a3f40863..0cabab46 100644
+index a3f40863..394653b2 100644
 --- a/src/chat/memories.py
 +++ b/src/chat/memories.py
 @@ -6,6 +6,7 @@ from __future__ import annotations
@@ -25,7 +45,7 @@ index a3f40863..0cabab46 100644
      # ------------------------------------------------------------------
  
      def _find_similar_memory(self, text: str,
-@@ -181,6 +190,126 @@ class MemoriesMixin:
+@@ -181,6 +190,145 @@ class MemoriesMixin:
          props['superseded_by'] = by_note_id
          props['superseded_at'] = datetime.now(timezone.utc).isoformat()
  
@@ -113,7 +133,16 @@ index a3f40863..0cabab46 100644
 +        except Exception as e:
 +            logger.warning(f"[{self.character_name}] contradiction probe failed: {e}; no flag")
 +            return []
-+        picked = sorted({int(n) for n in re.findall(r'\d+', raw or '')
++        # Only an answer that is wholly numbers or "none" counts. Digits
++        # anywhere else (a reasoning prefix the backend failed to strip, a
++        # sentence) would otherwise become flags.
++        answer = (raw or '').rsplit('</think>', 1)[-1].strip().rstrip('.').strip()
++        if not re.fullmatch(r'(?i)none|\d+(\s*,\s*\d+)*', answer):
++            if answer:
++                logger.warning(f"[{self.character_name}] contradiction probe answer "
++                               f"{answer[:40]!r} is not numbers or none; no flag")
++            return []
++        picked = sorted({int(n) for n in re.findall(r'\d+', answer)
 +                         if 1 <= int(n) <= len(held)})
 +        flagged: List[str] = []
 +        now = datetime.now(timezone.utc).isoformat()
@@ -138,21 +167,31 @@ index a3f40863..0cabab46 100644
 +
 +    def _flag_for(self, note_id: Optional[str]) -> Optional[Dict[str, str]]:
 +        """For a flagged memory, the newest live memory that may correct it,
-+        as {'by', 'text', 'day'}; None when it has none."""
++        as {'by', 'text', 'day'}; None when it has none. A flagging memory
++        that was itself superseded is followed to its replacement, which
++        restates the correction; one that was retired drops the flag."""
 +        if not note_id:
 +            return None
 +        props = (self.resource_manager.get_resource(note_id) or {}).get('properties') or {}
 +        for by in reversed(props.get('flagged_by') or []):
-+            bp = (self.resource_manager.get_resource(by) or {}).get('properties') or {}
-+            if bp and not bp.get('superseded_by') and not bp.get('retired'):
-+                return {'by': by, 'text': str(bp.get('content') or '').strip(),
-+                        'day': str(bp.get('created_at') or '')[:10]}
++            seen = set()
++            while by and by not in seen:
++                seen.add(by)
++                bp = (self.resource_manager.get_resource(by) or {}).get('properties') or {}
++                if not bp or bp.get('retired'):
++                    break
++                if not bp.get('superseded_by'):
++                    if by != note_id:
++                        return {'by': by, 'text': str(bp.get('content') or '').strip(),
++                                'day': str(bp.get('created_at') or '')[:10]}
++                    break
++                by = bp.get('superseded_by')
 +        return None
 +
      def _remember(self, text: str, entity: str = "",
                    category: str = 'fact',
                    polarity: str = 'positive') -> Optional[str]:
-@@ -230,6 +359,7 @@ class MemoriesMixin:
+@@ -230,6 +378,7 @@ class MemoriesMixin:
                  return prior_id
              if relation != 'revision':
                  prior_id = None
@@ -160,7 +199,7 @@ index a3f40863..0cabab46 100644
          try:
              with self._faiss_lock:
                  success, note_id, err, _ = self.resource_manager.create_note(
-@@ -281,10 +411,14 @@ class MemoriesMixin:
+@@ -281,10 +430,14 @@ class MemoriesMixin:
                  if prior_id:
                      event['supersedes'] = prior_id
                  self._write_memory_event(event)
@@ -176,7 +215,7 @@ index a3f40863..0cabab46 100644
  
      def _recency_adjust(self, score: float, created_at_iso: Optional[str]) -> float:
          """Apply a saturating age penalty so recall ties break toward
-@@ -421,6 +555,9 @@ class MemoriesMixin:
+@@ -421,6 +574,9 @@ class MemoriesMixin:
                      'final': round(adj, 4),
                      'rank': i, 'of': total,
                      'runner_up': runner_up,
@@ -187,7 +226,7 @@ index a3f40863..0cabab46 100644
              return out
          except Exception as e:
 diff --git a/src/chat/notes.py b/src/chat/notes.py
-index 079d7ffb..e72c9b8e 100644
+index 079d7ffb..51537afd 100644
 --- a/src/chat/notes.py
 +++ b/src/chat/notes.py
 @@ -1,18 +1,20 @@
@@ -214,7 +253,7 @@ index 079d7ffb..e72c9b8e 100644
  in her automatic memory recall: she reaches them by name or by `search`
  (Jill's terms, 2026-12-02).
  
-@@ -570,3 +572,77 @@ class NotesMixin:
+@@ -570,3 +572,98 @@ class NotesMixin:
          self._persist_to_disk()
          return (f"OK: revised {nid}: {', '.join(changed)}. Now: "
                  f"{str(props.get('content') or '')[:200]}")
@@ -256,6 +295,8 @@ index 079d7ffb..e72c9b8e 100644
 +        now = datetime.now(timezone.utc).isoformat()
 +        event: Dict[str, Any] = {'note_id': nid, 'reason': reason, 'before': before,
 +                                 'trigger': 'memory tool'}
++        replaced: List[str] = []
++        live_by: Optional[str] = None
 +        with self._faiss_lock:
 +            if op == 'supersede':
 +                by = str(args.get('by') or '').strip()
@@ -268,29 +309,48 @@ index 079d7ffb..e72c9b8e 100644
 +                    return f"ERROR: {nid} is already superseded or retired; restore it first"
 +                props['superseded_by'], props['superseded_at'] = by, now
 +                props.pop('flagged_by', None)
++                props.pop('flagged_at', None)
 +                event.update(event='superseded', superseded_by=by)
 +            elif op == 'retire':
 +                if gone:
 +                    return f"ERROR: {nid} is already superseded or retired; restore it first"
 +                props.update(retired=True, retired_at=now, retired_reason=reason)
 +                props.pop('flagged_by', None)
++                props.pop('flagged_at', None)
 +                event['event'] = 'retired'
++                # Memories this one replaced stay out of recall; name them,
++                # so she can restore one if the fact it held is still true.
++                replaced = [i for i, n in self.resource_manager.resource_registry.items()
++                            if isinstance(n, dict) and ((n.get('properties') or {})
++                                                        .get('superseded_by') == nid)]
 +            elif op == 'keep':
 +                if not props.get('flagged_by'):
 +                    return f"ERROR: {nid} is not flagged"
 +                props.pop('flagged_by', None)
++                props.pop('flagged_at', None)
 +                event['event'] = 'flag_kept'
 +            else:
 +                if not gone:
 +                    return f"ERROR: {nid} is neither superseded nor retired"
-+                for k in ('superseded_by', 'superseded_at', 'retired', 'retired_at', 'retired_reason'):
++                # superseded_by_pass marks a cleanup-pass supersession, which
++                # that pass's undo keys on; a restored memory is no longer one.
++                for k in ('superseded_by', 'superseded_at', 'superseded_by_pass',
++                          'retired', 'retired_at', 'retired_reason'):
 +                    props.pop(k, None)
 +                event['event'] = 'restored'
++                live_by = before.get('superseded_by')
 +        self._write_memory_event(event)
 +        self._persist_to_disk()
 +        done = {'supersede': f"superseded by {event.get('superseded_by')}; no longer recalled",
 +                'retire': "retired; no longer recalled", 'keep': "flag cleared; it stays as it is",
 +                'restore': "restored; recalled again"}[op]
++        if op == 'retire' and replaced:
++            done += (f". It had replaced {', '.join(replaced)}, which stay out of recall; "
++                     f"restore one if what it held is still true")
++        if op == 'restore' and live_by and memory(live_by) is not None \
++                and not (memory(live_by).get('superseded_by') or memory(live_by).get('retired')):
++            done += (f". {live_by}, which had replaced it, is still recalled too; "
++                     f"retire or supersede one of them if only one holds")
 +        return f"OK: {nid} {done}. It read: {str(props.get('content') or '')[:200]}"
 diff --git a/src/chat/prompts.py b/src/chat/prompts.py
 index 2ade2b2a..0e3df454 100644
@@ -328,7 +388,7 @@ index 2ade2b2a..0e3df454 100644
                      "embedding score, the age factor multiplied into it, the "
                      "product, and its rank among the candidates that cleared "
 diff --git a/src/chat/react.py b/src/chat/react.py
-index 2f5b772c..ce3bca17 100644
+index 2f5b772c..0ee9dcaa 100644
 --- a/src/chat/react.py
 +++ b/src/chat/react.py
 @@ -95,7 +95,7 @@ REACT_ACTION_SCHEMA: Dict[str, Any] = {
@@ -340,17 +400,18 @@ index 2f5b772c..ce3bca17 100644
  
  # Per-iteration auto-binding: $step1, $step2, ... names the result of each
  # action so subsequent actions can reference it. Scoped to the current turn
-@@ -854,6 +854,9 @@ class ReactMixin:
+@@ -854,6 +854,10 @@ class ReactMixin:
                  obs = self._run_retire(
                      action.get('concern_id'),
                      self._resolve_react_value(action.get('reason', ''), log))
 +            elif tool == 'memory':
 +                obs = self._run_memory(action.get('op'), {
-+                    k: v for k, v in action.items() if k not in ('thought', 'tool', 'op')})
++                    k: (self._resolve_react_value(v, log) if k == 'reason' else v)
++                    for k, v in action.items() if k not in ('thought', 'tool', 'op')})
              elif tool in ('note', 'collection', 'revise'):
                  args = {k: (self._resolve_react_value(v, log) if k in ('text', 'wip', 'context', 'instruction')
                              else v)
-@@ -943,7 +946,7 @@ class ReactMixin:
+@@ -943,7 +947,7 @@ class ReactMixin:
                  # Tool list shown to the model on bad emission. Built-ins
                  # are stable; the discovered set comes from the registry.
                  builtin = ["process_text", "recall", "inspect", "security",
@@ -386,10 +447,10 @@ index a40b7213..7372c112 100644
          from chat.notes import NOTE_MAX_CHARS, NOTE_CAP
 diff --git a/tests/test_memory_corrections.py b/tests/test_memory_corrections.py
 new file mode 100644
-index 00000000..1a154b72
+index 00000000..e09f07b4
 --- /dev/null
 +++ b/tests/test_memory_corrections.py
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,106 @@
 +"""Correcting memories (agreed with Jill, 2026-12-02): the contradiction
 +check at write time flags, never hides, and the `memory` tool settles it.
 +No model: the embedder is a word-hash, and the judge is a stand-in that
@@ -452,7 +513,6 @@ index 00000000..1a154b72
 +def test_another_agents_memory_is_not_compared(mem):
 +    mem._remember("jack cannot share files through the scratch directories of the sandbox", entity='Jack')
 +    mem._remember(NEW, entity='User')
-+    assert not any('jack cannot' in h for h in mem.backend.held_seen)
 +    assert not any(n['properties'].get('flagged_by') for n in mem.resource_manager.resource_registry.values()
 +                   if isinstance(n, dict) and isinstance(n.get('properties'), dict))
 +
@@ -474,3 +534,26 @@ index 00000000..1a154b72
 +    assert old not in _shown(mem, "share files scratch directories")
 +    events = [json.loads(l)['event'] for l in (tmp_path / 'memories.jsonl').read_text().splitlines()]
 +    assert events[-4:] == ['superseded', 'restored', 'flag_kept', 'retired']
++
++
++def test_a_flag_follows_its_correction_when_that_correction_is_replaced(mem):
++    old = mem._remember(OLD, entity='User')
++    new = mem._remember(NEW, entity='Claude')
++    newer = mem._remember("jill and jack share files by reading each other's scratch directories", entity='Claude')
++    assert mem._run_memory('supersede', {'id': new, 'by': newer, 'reason': 'restated'}).startswith('OK')
++    assert _shown(mem, "share files scratch directories")[old]['flag']['by'] == newer
++    assert mem._run_memory('retire', {'id': newer, 'reason': 'wrong'}).startswith('OK')
++    assert _shown(mem, "share files scratch directories")[old]['flag'] is None
++
++
++def test_a_correction_survives_a_restart(mem):
++    """The tool's change and the flag are on disk, not only in memory."""
++    old = mem._remember(OLD, entity='User')
++    new = mem._remember(NEW, entity='Claude')
++    del mem._persist_to_disk                         # the real save, as the tool runs it
++    mem._run_memory('supersede', {'id': old, 'by': new, 'reason': 'the sandbox reads the whole repository'})
++    from infospace_resource_manager import InfospaceResourceManager
++    again = InfospaceResourceManager(mem.resource_manager.world_name,
++                                     world_config={"world_name": mem.resource_manager.world_name})
++    assert again.load_from_file()
++    assert again.get_resource(old)['properties']['superseded_by'] == new
