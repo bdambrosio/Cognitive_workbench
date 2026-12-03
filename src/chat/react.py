@@ -856,7 +856,8 @@ class ReactMixin:
                     self._resolve_react_value(action.get('reason', ''), log))
             elif tool == 'memory':
                 obs = self._run_memory(action.get('op'), {
-                    k: v for k, v in action.items() if k not in ('thought', 'tool', 'op')})
+                    k: (self._resolve_react_value(v, log) if k == 'reason' else v)
+                    for k, v in action.items() if k not in ('thought', 'tool', 'op')})
             elif tool in ('note', 'collection', 'revise'):
                 args = {k: (self._resolve_react_value(v, log) if k in ('text', 'wip', 'context', 'instruction')
                             else v)

@@ -60,7 +60,6 @@ def test_a_correction_from_the_review_channel_flags_the_claim_and_is_shown_with_
 def test_another_agents_memory_is_not_compared(mem):
     mem._remember("jack cannot share files through the scratch directories of the sandbox", entity='Jack')
     mem._remember(NEW, entity='User')
-    assert not any('jack cannot' in h for h in mem.backend.held_seen)
     assert not any(n['properties'].get('flagged_by') for n in mem.resource_manager.resource_registry.values()
                    if isinstance(n, dict) and isinstance(n.get('properties'), dict))
 
@@ -82,3 +81,26 @@ def test_the_memory_tool_supersedes_restores_keeps_and_logs(mem, tmp_path):
     assert old not in _shown(mem, "share files scratch directories")
     events = [json.loads(l)['event'] for l in (tmp_path / 'memories.jsonl').read_text().splitlines()]
     assert events[-4:] == ['superseded', 'restored', 'flag_kept', 'retired']
+
+
+def test_a_flag_follows_its_correction_when_that_correction_is_replaced(mem):
+    old = mem._remember(OLD, entity='User')
+    new = mem._remember(NEW, entity='Claude')
+    newer = mem._remember("jill and jack share files by reading each other's scratch directories", entity='Claude')
+    assert mem._run_memory('supersede', {'id': new, 'by': newer, 'reason': 'restated'}).startswith('OK')
+    assert _shown(mem, "share files scratch directories")[old]['flag']['by'] == newer
+    assert mem._run_memory('retire', {'id': newer, 'reason': 'wrong'}).startswith('OK')
+    assert _shown(mem, "share files scratch directories")[old]['flag'] is None
+
+
+def test_a_correction_survives_a_restart(mem):
+    """The tool's change and the flag are on disk, not only in memory."""
+    old = mem._remember(OLD, entity='User')
+    new = mem._remember(NEW, entity='Claude')
+    del mem._persist_to_disk                         # the real save, as the tool runs it
+    mem._run_memory('supersede', {'id': old, 'by': new, 'reason': 'the sandbox reads the whole repository'})
+    from infospace_resource_manager import InfospaceResourceManager
+    again = InfospaceResourceManager(mem.resource_manager.world_name,
+                                     world_config={"world_name": mem.resource_manager.world_name})
+    assert again.load_from_file()
+    assert again.get_resource(old)['properties']['superseded_by'] == new

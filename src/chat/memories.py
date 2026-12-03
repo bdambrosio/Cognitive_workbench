@@ -274,7 +274,16 @@ class MemoriesMixin:
         except Exception as e:
             logger.warning(f"[{self.character_name}] contradiction probe failed: {e}; no flag")
             return []
-        picked = sorted({int(n) for n in re.findall(r'\d+', raw or '')
+        # Only an answer that is wholly numbers or "none" counts. Digits
+        # anywhere else (a reasoning prefix the backend failed to strip, a
+        # sentence) would otherwise become flags.
+        answer = (raw or '').rsplit('</think>', 1)[-1].strip().rstrip('.').strip()
+        if not re.fullmatch(r'(?i)none|\d+(\s*,\s*\d+)*', answer):
+            if answer:
+                logger.warning(f"[{self.character_name}] contradiction probe answer "
+                               f"{answer[:40]!r} is not numbers or none; no flag")
+            return []
+        picked = sorted({int(n) for n in re.findall(r'\d+', answer)
                          if 1 <= int(n) <= len(held)})
         flagged: List[str] = []
         now = datetime.now(timezone.utc).isoformat()
@@ -299,15 +308,25 @@ class MemoriesMixin:
 
     def _flag_for(self, note_id: Optional[str]) -> Optional[Dict[str, str]]:
         """For a flagged memory, the newest live memory that may correct it,
-        as {'by', 'text', 'day'}; None when it has none."""
+        as {'by', 'text', 'day'}; None when it has none. A flagging memory
+        that was itself superseded is followed to its replacement, which
+        restates the correction; one that was retired drops the flag."""
         if not note_id:
             return None
         props = (self.resource_manager.get_resource(note_id) or {}).get('properties') or {}
         for by in reversed(props.get('flagged_by') or []):
-            bp = (self.resource_manager.get_resource(by) or {}).get('properties') or {}
-            if bp and not bp.get('superseded_by') and not bp.get('retired'):
-                return {'by': by, 'text': str(bp.get('content') or '').strip(),
-                        'day': str(bp.get('created_at') or '')[:10]}
+            seen = set()
+            while by and by not in seen:
+                seen.add(by)
+                bp = (self.resource_manager.get_resource(by) or {}).get('properties') or {}
+                if not bp or bp.get('retired'):
+                    break
+                if not bp.get('superseded_by'):
+                    if by != note_id:
+                        return {'by': by, 'text': str(bp.get('content') or '').strip(),
+                                'day': str(bp.get('created_at') or '')[:10]}
+                    break
+                by = bp.get('superseded_by')
         return None
 
     def _remember(self, text: str, entity: str = "",

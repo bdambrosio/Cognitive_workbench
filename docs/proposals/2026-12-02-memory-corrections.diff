@@ -1,0 +1,476 @@
+diff --git a/src/chat/memories.py b/src/chat/memories.py
+index a3f40863..0cabab46 100644
+--- a/src/chat/memories.py
++++ b/src/chat/memories.py
+@@ -6,6 +6,7 @@ from __future__ import annotations
+ import json
+ import logging
+ import math
++import re
+ from datetime import datetime, timezone
+ from pathlib import Path
+ from typing import Any, Dict, List, Optional, Tuple
+@@ -75,6 +76,14 @@ class MemoriesMixin:
+     # property there is honoured immediately with no index surgery.
+     # Reclaiming the chunks needs an offline rebuild.
+     _MEMORY_SIMILAR_THRESHOLD = 0.80    # matches _CONCERN_RECURRENCE_THRESHOLD
++    # The contradiction check (agreed with Jill, 2026-12-02). A correction
++    # is usually worded differently from the claim it corrects, so it is
++    # compared with several neighbours at a lower score than the revision
++    # gate above. Measured on her store: 5 of 6 uncaught corrections in a
++    # sample of 120 memories lay within the 5 nearest at 0.70 or more
++    # (docs/proposals/2026-12-02-behavior-acquisition-step1-corrections.md).
++    _CONTRADICTION_THRESHOLD = 0.70
++    _CONTRADICTION_NEIGHBOURS = 5
+     # ------------------------------------------------------------------
+ 
+     def _find_similar_memory(self, text: str,
+@@ -181,6 +190,126 @@ class MemoriesMixin:
+         props['superseded_by'] = by_note_id
+         props['superseded_at'] = datetime.now(timezone.utc).isoformat()
+ 
++    @staticmethod
++    def _subject(entity: str) -> str:
++        """The subject a memory's `entity` stands for, for the
++        contradiction check. `User`, `User@<channel>` and `Claude` name the
++        channel a memory came from (the user's conversation, or the review
++        channel with Claude), and both channels record facts about the same
++        things; the measured misses included corrections across them. Other
++        agents (Jack, Sentinel) are other subjects: the 2026-08-17 renaming
++        incident under `_find_similar_memory` was across those."""
++        entity = entity or ''
++        if entity in ('User', 'Claude') or entity.startswith('User@'):
++            return 'User'
++        return entity
++
++    def _contradiction_candidates(self, note_id: str, text: str, entity: str,
++                                  skip: Optional[str]) -> List[Tuple[str, str]]:
++        """The nearest live memories about the same subject, as
++        (note_id, text), nearest first, at most _CONTRADICTION_NEIGHBOURS."""
++        with self._faiss_lock:
++            ok, results, _ = self.resource_manager.search_collection(
++                self.character_name, self._memories_collection_id, text,
++                mode='semantic', limit=self._CONTRADICTION_NEIGHBOURS * 3,
++                threshold=self._CONTRADICTION_THRESHOLD)
++        if not ok or not results:
++            return []
++        out: List[Tuple[str, str]] = []
++        seen = {note_id, skip}
++        for r in results:
++            nid = ((r or {}).get('metadata') or {}).get('source_note_id')
++            if not nid or nid in seen:
++                continue
++            seen.add(nid)
++            props = (self.resource_manager.get_resource(nid) or {}).get('properties') or {}
++            if props.get('superseded_by') or props.get('retired'):
++                continue
++            if self._subject(props.get('entity')) != self._subject(entity):
++                continue
++            held = str(props.get('content') or '').strip()
++            if held:
++                out.append((nid, held))
++            if len(out) >= self._CONTRADICTION_NEIGHBOURS:
++                break
++        return out
++
++    def _flag_contradictions(self, note_id: str, text: str, entity: str,
++                             skip: Optional[str] = None) -> List[str]:
++        """Flag the older memories that a newly written one may correct.
++
++        A flag does not hide anything (Jill, 2026-12-02): a wrong verdict
++        that hid a true memory would be the silent absence this exists to
++        remove. A flagged memory is shown at recall with the memory that
++        may correct it, and she settles it with the `memory` tool. Returns
++        the ids flagged. Fails open: no flag."""
++        try:
++            held = self._contradiction_candidates(note_id, text, entity, skip)
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] contradiction search failed: {e}")
++            return []
++        if not held:
++            return []
++        listing = "\n".join(f"{i}. {h}" for i, (_, h) in enumerate(held, 1))
++        sys_msg = ("You compare statements an agent has recorded in its memory. "
++                   "Answer only with numbers separated by commas, or with the word none.")
++        user_msg = (
++            "NEW is a memory just stored. HELD are older memories on a similar "
++            f"subject.\n\nNEW:\n{text}\n\nHELD:\n{listing}\n\n"
++            "Which HELD memories does NEW make unreliable for what they would be "
++            "recalled for? Count a HELD memory only if NEW and it cannot both be true "
++            "as written, or NEW says that what it states was withdrawn, replaced or "
++            "wrong. Two statements about different events, items, steps or dates "
++            "can both be true, and so can a statement and a later development of it; "
++            "do not count those. Most NEW memories make no HELD memory unreliable. "
++            "Answer with their numbers, or none.")
++        try:
++            raw = self.backend.chat(
++                [{'role': 'system', 'content': sys_msg},
++                 {'role': 'user', 'content': user_msg}],
++                max_tokens=16, cot_profile='none',
++                # As for _memory_relation: a short answer leaves no room for a
++                # thinking channel, and failing open only leaves no flag.
++                reasoning_effort='none')
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] contradiction probe failed: {e}; no flag")
++            return []
++        picked = sorted({int(n) for n in re.findall(r'\d+', raw or '')
++                         if 1 <= int(n) <= len(held)})
++        flagged: List[str] = []
++        now = datetime.now(timezone.utc).isoformat()
++        with self._faiss_lock:
++            for n in picked:
++                old_id = held[n - 1][0]
++                note = self.resource_manager.get_resource(old_id)
++                if not note:
++                    continue
++                props = note.setdefault('properties', {})
++                by = list(props.get('flagged_by') or [])
++                if note_id not in by:
++                    by.append(note_id)
++                props['flagged_by'] = by
++                props['flagged_at'] = now
++                flagged.append(old_id)
++        for old_id in flagged:
++            logger.info(f"[{self.character_name}] memory {note_id} may correct {old_id}; flagged")
++            self._write_memory_event({'event': 'flagged', 'note_id': old_id,
++                                      'flagged_by': note_id, 'trigger': 'contradiction check'})
++        return flagged
++
++    def _flag_for(self, note_id: Optional[str]) -> Optional[Dict[str, str]]:
++        """For a flagged memory, the newest live memory that may correct it,
++        as {'by', 'text', 'day'}; None when it has none."""
++        if not note_id:
++            return None
++        props = (self.resource_manager.get_resource(note_id) or {}).get('properties') or {}
++        for by in reversed(props.get('flagged_by') or []):
++            bp = (self.resource_manager.get_resource(by) or {}).get('properties') or {}
++            if bp and not bp.get('superseded_by') and not bp.get('retired'):
++                return {'by': by, 'text': str(bp.get('content') or '').strip(),
++                        'day': str(bp.get('created_at') or '')[:10]}
++        return None
++
+     def _remember(self, text: str, entity: str = "",
+                   category: str = 'fact',
+                   polarity: str = 'positive') -> Optional[str]:
+@@ -230,6 +359,7 @@ class MemoriesMixin:
+                 return prior_id
+             if relation != 'revision':
+                 prior_id = None
++        written: Optional[str] = None
+         try:
+             with self._faiss_lock:
+                 success, note_id, err, _ = self.resource_manager.create_note(
+@@ -281,10 +411,14 @@ class MemoriesMixin:
+                 if prior_id:
+                     event['supersedes'] = prior_id
+                 self._write_memory_event(event)
+-                return note_id
++                written = note_id
+         except Exception as e:
+             logger.warning(f"[{self.character_name}] _remember failed: {e}")
+             return None
++        # Outside the lock: the check makes a model call.
++        if written:
++            self._flag_contradictions(written, text, entity, skip=prior_id)
++        return written
+ 
+     def _recency_adjust(self, score: float, created_at_iso: Optional[str]) -> float:
+         """Apply a saturating age penalty so recall ties break toward
+@@ -421,6 +555,9 @@ class MemoriesMixin:
+                     'final': round(adj, 4),
+                     'rank': i, 'of': total,
+                     'runner_up': runner_up,
++                    # A later memory may correct this one: shown with it,
++                    # so she decides with both in view.
++                    'flag': self._flag_for(nid),
+                 }))
+             return out
+         except Exception as e:
+diff --git a/src/chat/notes.py b/src/chat/notes.py
+index 079d7ffb..e72c9b8e 100644
+--- a/src/chat/notes.py
++++ b/src/chat/notes.py
+@@ -1,18 +1,20 @@
+ """The agent's own Notes and Collections, and changes to her own concerns
+-(Bruce's request, agreed with Jill, 2026-12-02).
++and memories (Bruce's request, agreed with Jill, 2026-12-02).
+ 
+-Three built-in tools:
++Four built-in tools:
+ 
+ - `note`: create, read, update, delete, search and list her own Notes.
+   `search` and `read` also reach her concerns and her memories, read-only.
+ - `collection`: create, add, remove, read, delete and list her own
+   Collections of those Notes.
+ - `revise`: change one of her concerns through the concern rules.
++- `memory`: supersede, retire, keep or restore one of her memories
++  (`_run_memory`).
+ 
+ HER OWN STORE. Her Notes and Collections live in a resource manager of
+ their own, `scenarios/<world>/resources/<name>-notes/`, apart from the store
+ that holds her concerns and memories. Names there cannot meet a system
+-name, these tools cannot write a concern or a memory, and her notes are not
++name, `note` and `collection` cannot write a concern or a memory, and her notes are not
+ in her automatic memory recall: she reaches them by name or by `search`
+ (Jill's terms, 2026-12-02).
+ 
+@@ -570,3 +572,77 @@ class NotesMixin:
+         self._persist_to_disk()
+         return (f"OK: revised {nid}: {', '.join(changed)}. Now: "
+                 f"{str(props.get('content') or '')[:200]}")
++
++    # -- memory --------------------------------------------------------------
++
++    def _run_memory(self, op: Any, args: Dict[str, Any]) -> str:
++        """Correct her own memories (agreed with Jill, 2026-12-02).
++
++        - `supersede` (id, by, reason): `by`, a live memory, replaces `id`.
++        - `retire` (id, reason): `id` was wrong, with nothing to replace it.
++        - `keep` (id, reason): the contradiction check flagged `id`, and it
++          still holds; the flag is cleared.
++        - `restore` (id, reason): undo a supersede or retire.
++
++        A reason is required and says what was wrong or what replaced it.
++        Every change is logged to memories.jsonl with the state it
++        replaced. A superseded or retired memory is no longer recalled; the
++        note is kept, so `restore` can bring it back."""
++        op = str(op or '').strip().lower()
++        if op not in ('supersede', 'retire', 'keep', 'restore'):
++            return "ERROR: `op` is one of supersede, retire, keep, restore"
++        nid = str(args.get('id') or '').strip()
++        reason = ' '.join(str(args.get('reason') or '').split())[:600]
++
++        def memory(i):
++            note = self.resource_manager.get_resource(i) if re.fullmatch(r'Note_\d+', i or '') else None
++            props = (note or {}).get('properties') or {}
++            return props if props.get('kind') == 'memory' else None
++
++        props = memory(nid)
++        if props is None:
++            return f"ERROR: {nid or '(no id)'} is not one of your memories; find its id with note search, scope memories"
++        if not reason:
++            return "ERROR: give `reason`: what was wrong, or what replaced it"
++        gone = props.get('superseded_by') or props.get('retired')
++        before = {k: props.get(k) for k in ('superseded_by', 'retired', 'retired_reason', 'flagged_by')
++                  if props.get(k) not in (None, '', [])}
++        now = datetime.now(timezone.utc).isoformat()
++        event: Dict[str, Any] = {'note_id': nid, 'reason': reason, 'before': before,
++                                 'trigger': 'memory tool'}
++        with self._faiss_lock:
++            if op == 'supersede':
++                by = str(args.get('by') or '').strip()
++                bp = memory(by)
++                if bp is None or by == nid:
++                    return f"ERROR: `by` must be another of your memories; {by or '(none)'} is not"
++                if bp.get('superseded_by') or bp.get('retired'):
++                    return f"ERROR: {by} is itself superseded or retired; restore it first"
++                if gone:
++                    return f"ERROR: {nid} is already superseded or retired; restore it first"
++                props['superseded_by'], props['superseded_at'] = by, now
++                props.pop('flagged_by', None)
++                event.update(event='superseded', superseded_by=by)
++            elif op == 'retire':
++                if gone:
++                    return f"ERROR: {nid} is already superseded or retired; restore it first"
++                props.update(retired=True, retired_at=now, retired_reason=reason)
++                props.pop('flagged_by', None)
++                event['event'] = 'retired'
++            elif op == 'keep':
++                if not props.get('flagged_by'):
++                    return f"ERROR: {nid} is not flagged"
++                props.pop('flagged_by', None)
++                event['event'] = 'flag_kept'
++            else:
++                if not gone:
++                    return f"ERROR: {nid} is neither superseded nor retired"
++                for k in ('superseded_by', 'superseded_at', 'retired', 'retired_at', 'retired_reason'):
++                    props.pop(k, None)
++                event['event'] = 'restored'
++        self._write_memory_event(event)
++        self._persist_to_disk()
++        done = {'supersede': f"superseded by {event.get('superseded_by')}; no longer recalled",
++                'retire': "retired; no longer recalled", 'keep': "flag cleared; it stays as it is",
++                'restore': "restored; recalled again"}[op]
++        return f"OK: {nid} {done}. It read: {str(props.get('content') or '')[:200]}"
+diff --git a/src/chat/prompts.py b/src/chat/prompts.py
+index 2ade2b2a..0e3df454 100644
+--- a/src/chat/prompts.py
++++ b/src/chat/prompts.py
+@@ -568,6 +568,18 @@ class PromptsMixin:
+                     why = (f"  [emb {tel['emb']:.2f} ×{tel['age_factor']:.2f}"
+                            f" = {tel['final']:.2f} · rank {tel['rank']}"
+                            f"/{tel['of']}]")
++                # A later memory may correct this one (the contradiction
++                # check, agreed with Jill 2026-12-02): the old claim in one
++                # short line, the possible correction in full, so she
++                # decides with both in view.
++                flag = (tel or {}).get('flag')
++                if flag:
++                    short = text if len(text) <= 120 else text[:120].rstrip() + '…'
++                    fday = f" · {flag['day']}" if flag.get('day') else ''
++                    grouped[cat].append(
++                        f"{tag}{marker}[flagged] {short}{why}\n"
++                        f"  may be corrected by [{flag['by']}{fday}]: {flag['text']}")
++                    continue
+                 grouped[cat].append(f"{tag}{marker}{text}{why}")
+ 
+             body_lines: List[str] = []
+@@ -595,7 +607,10 @@ class PromptsMixin:
+                     "they were positive preferences. The `[Note_N · date]` "
+                     "tag is each memory's id and write date — use the date "
+                     "to judge staleness; never echo the raw Note_N id in "
+-                    "conversation.\n\n"
++                    "conversation. A memory marked `[flagged]` may be "
++                    "corrected by a later one, shown under it: judge which "
++                    "holds before relying on it, and settle it with the "
++                    "`memory` tool.\n\n"
+                     "Each line carries the arithmetic that selected it: the "
+                     "embedding score, the age factor multiplied into it, the "
+                     "product, and its rank among the candidates that cleared "
+diff --git a/src/chat/react.py b/src/chat/react.py
+index 2f5b772c..ce3bca17 100644
+--- a/src/chat/react.py
++++ b/src/chat/react.py
+@@ -95,7 +95,7 @@ REACT_ACTION_SCHEMA: Dict[str, Any] = {
+ 
+ # Tools the model can emit. Validated structurally in _parse_react_action;
+ # the dispatcher in _run_react_loop knows how to run each.
+-_REACT_TOOLS = ('process_text', 'recall', 'inspect', 'inspect_external', 'security', 'justify', 'agent-say', 'mint', 'concern-state', 'retire', 'revise', 'note', 'collection', 'dispatch', 'research', 'task', 'actions', 'display', 'respond', 'yield')
++_REACT_TOOLS = ('process_text', 'recall', 'inspect', 'inspect_external', 'security', 'justify', 'agent-say', 'mint', 'concern-state', 'retire', 'revise', 'note', 'collection', 'memory', 'dispatch', 'research', 'task', 'actions', 'display', 'respond', 'yield')
+ 
+ # Per-iteration auto-binding: $step1, $step2, ... names the result of each
+ # action so subsequent actions can reference it. Scoped to the current turn
+@@ -854,6 +854,9 @@ class ReactMixin:
+                 obs = self._run_retire(
+                     action.get('concern_id'),
+                     self._resolve_react_value(action.get('reason', ''), log))
++            elif tool == 'memory':
++                obs = self._run_memory(action.get('op'), {
++                    k: v for k, v in action.items() if k not in ('thought', 'tool', 'op')})
+             elif tool in ('note', 'collection', 'revise'):
+                 args = {k: (self._resolve_react_value(v, log) if k in ('text', 'wip', 'context', 'instruction')
+                             else v)
+@@ -943,7 +946,7 @@ class ReactMixin:
+                 # Tool list shown to the model on bad emission. Built-ins
+                 # are stable; the discovered set comes from the registry.
+                 builtin = ["process_text", "recall", "inspect", "security",
+-                           "justify", "concern-state", "retire", "revise", "note", "collection",
++                           "justify", "concern-state", "retire", "revise", "note", "collection", "memory",
+                            "dispatch", "research", "task",
+                            "actions", "display", "respond"]
+                 if self._get_external_repo() is not None:
+diff --git a/src/chat/tools.py b/src/chat/tools.py
+index a40b7213..7372c112 100644
+--- a/src/chat/tools.py
++++ b/src/chat/tools.py
+@@ -601,6 +601,20 @@ class ToolsMixin:
+             "to the user in words. On a user concern only `context`: it is your model of the "
+             "user, and its text is theirs. System-spawned concerns cannot be revised. Every "
+             "change is logged with what it replaced. Non-terminal — the loop continues."))
++        # Correcting her memories (2026-12-02, agreed with Jill):
++        # chat/notes.py _run_memory; the flag comes from memories.py.
++        tools.append(("memory",
++            "`{\"thought\": \"<one terse sentence>\", \"tool\": \"memory\", "
++            "\"op\": \"supersede\"|\"retire\"|\"keep\"|\"restore\", \"id\": <Note_N>, "
++            "\"by\": <Note_N>, \"reason\": <one sentence>}` — correct one of your memories. "
++            "`supersede` (id, by): the memory `by` replaces `id`. `retire` (id): `id` was "
++            "wrong and nothing replaces it. `keep` (id): a memory shown as `[flagged]` still "
++            "holds; clears the flag. `restore` (id): undo a supersede or retire. A superseded "
++            "or retired memory is no longer recalled. `reason` is required and says what was "
++            "wrong or what replaced it; that you would rather not have a memory is not a "
++            "reason. This covers memories about the user too. Find ids with `note` search, "
++            "scope memories, or from a `[Note_N]` tag in your recalled memories. Every change "
++            "is logged with the state it replaced. Non-terminal — the loop continues."))
+         # Her own Notes and Collections (2026-12-02, Bruce's request, agreed
+         # with Jill): a store of her own, chat/notes.py.
+         from chat.notes import NOTE_MAX_CHARS, NOTE_CAP
+diff --git a/tests/test_memory_corrections.py b/tests/test_memory_corrections.py
+new file mode 100644
+index 00000000..1a154b72
+--- /dev/null
++++ b/tests/test_memory_corrections.py
+@@ -0,0 +1,84 @@
++"""Correcting memories (agreed with Jill, 2026-12-02): the contradiction
++check at write time flags, never hides, and the `memory` tool settles it.
++No model: the embedder is a word-hash, and the judge is a stand-in that
++names the HELD lines saying "cannot"."""
++import json
++import re
++import sys
++from pathlib import Path
++
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from test_own_notes import loop  # noqa: E402,F401  (fixture)
++
++
++class _Judge:
++    """Answers the revision probe with `distinct`, and the contradiction
++    probe with the numbers of the HELD lines containing 'cannot'."""
++    def __init__(self):
++        self.held_seen = []
++
++    def chat(self, messages, **kw):
++        user = messages[-1]['content']
++        if 'HELD:\n1.' not in user:
++            return 'distinct'
++        held = user.split('HELD:\n', 1)[1].split('\n\nWhich', 1)[0]
++        lines = re.findall(r'^(\d+)\. (.*)$', held, re.M)
++        self.held_seen += [t for _, t in lines]
++        hits = [n for n, t in lines if 'cannot' in t]
++        return ', '.join(hits) or 'none'
++
++
++@pytest.fixture
++def mem(loop):  # noqa: F811
++    loop.backend = _Judge()
++    loop._persist_to_disk = lambda: None
++    loop.resource_manager.index_collection("Tester", "Collection_mem")
++    return loop
++
++
++OLD = "jill and jack cannot share files through the scratch directories of the sandbox"
++NEW = "jill and jack can share files through the scratch directories because the sandbox reads the whole repository"
++
++
++def _shown(loop, query):
++    return {r[3]: r[5] for r in loop._recall(query, k=3, threshold=0.1)}
++
++
++def test_a_correction_from_the_review_channel_flags_the_claim_and_is_shown_with_it(mem):
++    old = mem._remember(OLD, entity='User')
++    new = mem._remember(NEW, entity='Claude')
++    props = mem.resource_manager.get_resource(old)['properties']
++    assert props['flagged_by'] == [new]
++    assert not props.get('superseded_by')            # flagged, not hidden
++    shown = _shown(mem, "share files scratch directories")
++    assert shown[old]['flag']['by'] == new
++    assert 'can share files' in shown[old]['flag']['text']
++
++
++def test_another_agents_memory_is_not_compared(mem):
++    mem._remember("jack cannot share files through the scratch directories of the sandbox", entity='Jack')
++    mem._remember(NEW, entity='User')
++    assert not any('jack cannot' in h for h in mem.backend.held_seen)
++    assert not any(n['properties'].get('flagged_by') for n in mem.resource_manager.resource_registry.values()
++                   if isinstance(n, dict) and isinstance(n.get('properties'), dict))
++
++
++def test_the_memory_tool_supersedes_restores_keeps_and_logs(mem, tmp_path):
++    old = mem._remember(OLD, entity='User')
++    new = mem._remember(NEW, entity='Claude')
++    assert mem._run_memory('supersede', {'id': old, 'by': new}).startswith('ERROR')       # no reason
++    assert mem._run_memory('supersede', {'id': 'Collection_mem', 'by': new, 'reason': 'x'}).startswith('ERROR')
++    assert mem._run_memory('supersede', {'id': old, 'by': new,
++                                         'reason': 'the sandbox reads the whole repository'}).startswith('OK')
++    assert old not in _shown(mem, "share files scratch directories")
++    assert mem._run_memory('restore', {'id': old, 'reason': 'superseded by mistake'}).startswith('OK')
++    assert old in _shown(mem, "share files scratch directories")
++    mem.resource_manager.get_resource(old)['properties']['flagged_by'] = [new]
++    assert mem._run_memory('keep', {'id': old, 'reason': 'both hold'}).startswith('OK')
++    assert _shown(mem, "share files scratch directories")[old]['flag'] is None
++    assert mem._run_memory('retire', {'id': old, 'reason': 'wrong as stated'}).startswith('OK')
++    assert old not in _shown(mem, "share files scratch directories")
++    events = [json.loads(l)['event'] for l in (tmp_path / 'memories.jsonl').read_text().splitlines()]
++    assert events[-4:] == ['superseded', 'restored', 'flag_kept', 'retired']

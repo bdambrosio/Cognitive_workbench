@@ -2096,7 +2096,14 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                     tag_parts = [p for p in (note_id, cat, day) if p]
                     if pol == 'negative':
                         tag_parts.append('avoid')
-                    recall_at_turn.append(f"[{' '.join(tag_parts)}] {text}")
+                    line = f"[{' '.join(tag_parts)}] {text}"
+                    # What the prompt showed with a flagged memory: the
+                    # memory that may correct it, so the trace records it
+                    # and a citation of it is a valid reference.
+                    flag = (item[5] or {}).get('flag') if len(item) > 5 and isinstance(item[5], dict) else None
+                    if flag:
+                        line += f" [flagged; may be corrected by {flag['by']}: {flag['text']}]"
+                    recall_at_turn.append(line)
                 elif isinstance(item, tuple) and len(item) >= 2:
                     recall_at_turn.append(f"[{item[1]}] {item[0]}")
                 else:
