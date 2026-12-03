@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import yaml  # noqa: E402
 
 from chat.chat_loop import ChatLoop  # noqa: E402
+from chat.memories import memory_is_live  # noqa: E402
 from infospace_resource_manager import InfospaceResourceManager  # noqa: E402
 
 
@@ -81,7 +82,7 @@ def main() -> int:
     live = []
     for nid in (mgr.resource_registry.get(mem_cid, {}).get('properties') or {}).get('content') or []:
         p = (mgr.get_resource(nid) or {}).get('properties') or {}
-        if p.get('kind') == 'memory' and not p.get('superseded_by') and not p.get('retired'):
+        if p.get('kind') == 'memory' and memory_is_live(p):
             live.append((str(p.get('created_at') or ''), nid, str(p.get('content') or ''),
                          str(p.get('entity') or '')))
     live.sort()

@@ -472,3 +472,16 @@ def test_a_schedule_items_tools_limit_its_turn_and_not_the_next_turn(tmp_path, f
     host.backend = _Backend(script)
     run(host, source='user')
     assert host.ran == ['check-email', 'check-email', 'fetch-text']   # the turn after it
+
+
+def test_a_built_in_tool_the_character_omits_is_refused_and_does_not_run():
+    """`omitted_tools` in a scenario removes a built-in from the catalog;
+    a model that emits it anyway must not reach its runner."""
+    host = Host([act(thought='t', tool='note', op='list'),
+                 act(thought='t', tool='respond', text='done')])
+    host._omitted_tools = ['note']
+    ran = []
+    host._run_note = lambda *a, **k: ran.append(a) or 'OK: listed'
+    reply, log, iters, exit_reason = run(host)
+    assert ran == [] and reply == 'done'
+    assert "'note' is not one of your tools" in json.dumps(log)

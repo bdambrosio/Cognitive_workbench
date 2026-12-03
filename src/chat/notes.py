@@ -37,6 +37,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from chat.memories import memory_is_live
+
 logger = logging.getLogger(__name__)
 
 NOTE_MAX_CHARS = 8000
@@ -247,6 +249,8 @@ class NotesMixin:
         nid = self._own_note_id(mgr, name)
         if not nid:
             return f"ERROR: no Note named {name!r}"
+        if not str(a.get('reason') or '').strip():
+            return "ERROR: give `reason`: why the Note is deleted"
         err = self._to_graveyard({'type': 'note', 'name': name, 'note_id': nid,
                                   'reason': str(a.get('reason') or '')[:300],
                                   'note': mgr.resource_registry[nid]})
@@ -282,7 +286,7 @@ class NotesMixin:
 
             def label(nid):
                 p = mgr.resource_registry[nid]['properties']
-                return nid + (' [retired]' if p.get('retired') or p.get('superseded_by') else '')
+                return nid + ('' if memory_is_live(p) else ' [retired]')
         else:
             return "ERROR: `scope` is mine, concerns or memories"
         hits: List[Tuple[float, str, str]] = []
@@ -430,6 +434,8 @@ class NotesMixin:
         cid, err, name = self._own_collection(mgr, a)
         if err:
             return err
+        if not str(a.get('reason') or '').strip():
+            return "ERROR: give `reason`: why the Collection is deleted"
         err = self._to_graveyard({'type': 'collection', 'name': name, 'collection_id': cid,
                                   'reason': str(a.get('reason') or '')[:300],
                                   'collection': mgr.resource_registry[cid]})
@@ -490,6 +496,8 @@ class NotesMixin:
             del given['reopen']
         if not given:
             return "ERROR: give at least one of text, instruction, rhythm_hours, wip, context, reopen"
+        if not str(args.get('reason') or '').strip():
+            return "ERROR: give `reason`: why the concern is revised"
         text_now = str(props.get('content') or '')[:140]
         if kind == 'user_concern':
             allowed = {'context'}
@@ -604,66 +612,37 @@ class NotesMixin:
             return f"ERROR: {nid or '(no id)'} is not one of your memories; find its id with note search, scope memories"
         if not reason:
             return "ERROR: give `reason`: what was wrong, or what replaced it"
-        gone = props.get('superseded_by') or props.get('retired')
-        before = {k: props.get(k) for k in ('superseded_by', 'retired', 'retired_reason', 'flagged_by')
-                  if props.get(k) not in (None, '', [])}
-        now = datetime.now(timezone.utc).isoformat()
-        event: Dict[str, Any] = {'note_id': nid, 'reason': reason, 'before': before,
-                                 'trigger': 'memory tool'}
-        replaced: List[str] = []
-        live_by: Optional[str] = None
+        live = memory_is_live(props)
+        by = str(args.get('by') or '').strip() or None
+        live_by = None if live else props.get('superseded_by')
+        if op == 'supersede':
+            if memory(by) is None or by == nid:
+                return f"ERROR: `by` must be another of your memories; {by or '(none)'} is not"
+            if not memory_is_live(memory(by)):
+                return f"ERROR: {by} is itself superseded or retired; restore it first"
+        if op in ('supersede', 'retire') and not live:
+            return f"ERROR: {nid} is already superseded or retired; restore it first"
+        if op == 'keep' and not props.get('flagged_by'):
+            return f"ERROR: {nid} is not flagged"
+        if op == 'restore' and live:
+            return f"ERROR: {nid} is neither superseded nor retired"
+        # Memories this one replaced stay out of recall when it is retired;
+        # they are named, so she can restore one if what it held is true.
+        replaced = ([i for i, n in self.resource_manager.resource_registry.items()
+                     if isinstance(n, dict) and (n.get('properties') or {}).get('superseded_by') == nid]
+                    if op == 'retire' else [])
         with self._faiss_lock:
-            if op == 'supersede':
-                by = str(args.get('by') or '').strip()
-                bp = memory(by)
-                if bp is None or by == nid:
-                    return f"ERROR: `by` must be another of your memories; {by or '(none)'} is not"
-                if bp.get('superseded_by') or bp.get('retired'):
-                    return f"ERROR: {by} is itself superseded or retired; restore it first"
-                if gone:
-                    return f"ERROR: {nid} is already superseded or retired; restore it first"
-                props['superseded_by'], props['superseded_at'] = by, now
-                props.pop('flagged_by', None)
-                props.pop('flagged_at', None)
-                event.update(event='superseded', superseded_by=by)
-            elif op == 'retire':
-                if gone:
-                    return f"ERROR: {nid} is already superseded or retired; restore it first"
-                props.update(retired=True, retired_at=now, retired_reason=reason)
-                props.pop('flagged_by', None)
-                props.pop('flagged_at', None)
-                event['event'] = 'retired'
-                # Memories this one replaced stay out of recall; name them,
-                # so she can restore one if the fact it held is still true.
-                replaced = [i for i, n in self.resource_manager.resource_registry.items()
-                            if isinstance(n, dict) and ((n.get('properties') or {})
-                                                        .get('superseded_by') == nid)]
-            elif op == 'keep':
-                if not props.get('flagged_by'):
-                    return f"ERROR: {nid} is not flagged"
-                props.pop('flagged_by', None)
-                props.pop('flagged_at', None)
-                event['event'] = 'flag_kept'
-            else:
-                if not gone:
-                    return f"ERROR: {nid} is neither superseded nor retired"
-                # superseded_by_pass marks a cleanup-pass supersession, which
-                # that pass's undo keys on; a restored memory is no longer one.
-                for k in ('superseded_by', 'superseded_at', 'superseded_by_pass',
-                          'retired', 'retired_at', 'retired_reason'):
-                    props.pop(k, None)
-                event['event'] = 'restored'
-                live_by = before.get('superseded_by')
-        self._write_memory_event(event)
+            self._set_memory_state(nid, op, by=by if op == 'supersede' else None,
+                                   reason=reason, trigger='memory tool')
         self._persist_to_disk()
-        done = {'supersede': f"superseded by {event.get('superseded_by')}; no longer recalled",
+        done = {'supersede': f"superseded by {by}; no longer recalled",
                 'retire': "retired; no longer recalled", 'keep': "flag cleared; it stays as it is",
                 'restore': "restored; recalled again"}[op]
         if op == 'retire' and replaced:
             done += (f". It had replaced {', '.join(replaced)}, which stay out of recall; "
                      f"restore one if what it held is still true")
         if op == 'restore' and live_by and memory(live_by) is not None \
-                and not (memory(live_by).get('superseded_by') or memory(live_by).get('retired')):
+                and memory_is_live(memory(live_by)):
             done += (f". {live_by}, which had replaced it, is still recalled too; "
                      f"retire or supersede one of them if only one holds")
         return f"OK: {nid} {done}. It read: {str(props.get('content') or '')[:200]}"

@@ -420,9 +420,9 @@ class ToolsMixin:
              "user asks about prior turns ('what did we discuss?', 'you mentioned X earlier'), your "
              "earlier reasoning, or persistent state that may not be in your current prompt. The query "
              "is opaque to you — a subagent reads the files and returns a synthesized answer in `$stepN`. "
-             "Cannot write: if the user says 'remember X' / 'note Y' / 'save Z', acknowledge in `respond` "
-             "without claiming persistence — memory writes happen via background reflection, not from "
-             "inside this loop."),
+             "Read-only. Memories are written by reflection after the turn; the log it reads also holds "
+             "memories since superseded or retired. To keep something on purpose, write a Note with "
+             "`note`; to correct a memory, use `memory`."),
             ("inspect",
              "`{\"thought\": \"<one terse sentence>\", \"tool\": \"inspect\", \"query\": <string>, "
              "\"continue\": <id, optional>}` — "

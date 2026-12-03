@@ -104,3 +104,19 @@ def test_a_correction_survives_a_restart(mem):
                                      world_config={"world_name": mem.resource_manager.world_name})
     assert again.load_from_file()
     assert again.get_resource(old)['properties']['superseded_by'] == new
+
+
+def test_a_write_time_revision_settles_a_flag_and_is_logged_like_a_tool_supersede(mem, tmp_path):
+    """Every path that supersedes a memory leaves the same fields and the
+    same event: here the write-time revision check, after a flag."""
+    old = mem._remember(OLD, entity='User')
+    mem._remember(NEW, entity='Claude')                         # flags `old`
+    mem.backend.chat = lambda messages, **kw: (
+        'revision' if 'HELD:\n1.' not in messages[-1]['content'] else 'none')
+    newer = mem._remember(OLD.replace('cannot', 'still cannot'), entity='User')
+    props = mem.resource_manager.get_resource(old)['properties']
+    assert props['superseded_by'] == newer and 'flagged_by' not in props
+    last = [json.loads(l) for l in (tmp_path / 'memories.jsonl').read_text().splitlines()
+            if json.loads(l).get('note_id') == old][-1]
+    assert last['event'] == 'superseded' and last['superseded_by'] == newer
+    assert last['before']['flagged_by']

@@ -31,12 +31,12 @@ import difflib
 import json
 import os
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
-from utils.file_utils import atomic_write_json  # noqa: E402
+from utils.file_utils import append_jsonl, atomic_write_json  # noqa: E402
+from chat.memories import apply_memory_state, memory_is_live  # noqa: E402
 
 RESOURCES = Path('scenarios/jill_chat/resources/Jill/resources.json')
 MEM_LOG = Path('scenarios/jill_chat/Jill/memory/memories.jsonl')
@@ -61,7 +61,7 @@ def load_memories(resources):
         props = note.get('properties') or {}
         if props.get('kind') != 'memory':
             continue
-        if props.get('superseded_by') or props.get('retired'):
+        if not memory_is_live(props):
             continue
         text = str(props.get('content', '') or '').strip()
         if text:
@@ -159,25 +159,17 @@ def build_plan(clusters):
 
 
 def apply_plan(resources, plan):
-    stamp = datetime.now(timezone.utc).isoformat()
+    events = []
     for item in plan:
         props = resources['note_instances'][item['note_id']]['properties']
-        props['superseded_by'] = item['superseded_by']
-        props['superseded_at'] = stamp
+        event = apply_memory_state(props, 'supersede', item['superseded_by'],
+                                   reason=f"cleanup judged it a {item['verdict']}")
         props['superseded_by_pass'] = 'memory_cleanup'
+        events.append({**event, 'note_id': item['note_id'], 'text': item['text'],
+                       'trigger': 'memory_cleanup'})
     atomic_write_json(RESOURCES, resources)
-    with MEM_LOG.open('a') as f:
-        for item in plan:
-            f.write(json.dumps({
-                'event': 'retired',
-                'note_id': item['note_id'],
-                'text': item['text'],
-                'superseded_by': item['superseded_by'],
-                'verdict': item['verdict'],
-                'ts': stamp,
-                'character': 'Jill',
-                'trigger': 'memory_cleanup',
-            }) + '\n')
+    for event in events:
+        append_jsonl(MEM_LOG, event, character='Jill')
 
 
 def undo(resources):

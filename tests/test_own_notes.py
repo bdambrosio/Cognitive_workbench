@@ -99,7 +99,7 @@ def test_a_deleted_note_is_in_the_graveyard_and_no_longer_found(loop, tmp_path):
 def test_nothing_is_deleted_when_the_graveyard_cannot_be_written(loop, tmp_path):
     loop._run_note('create', {'name': 'keep', 'text': 'still here'})
     (tmp_path / N._GRAVEYARD).mkdir()                         # a directory cannot be appended to
-    assert loop._run_note('delete', {'name': 'keep'}).startswith('ERROR')
+    assert loop._run_note('delete', {'name': 'keep', 'reason': 'done'}).startswith('ERROR')
     assert loop._run_note('read', {'name': 'keep'}).endswith('still here')
 
 
@@ -113,9 +113,9 @@ def test_collections_group_notes_and_search_one_of_them(loop):
     assert "'pv'" in out and "'cadem'" not in out
     loop._run_collection('remove', {'name': 'house', 'note': 'pv'})
     assert loop._run_note('search', {'query': 'battery', 'collection': 'house'}).startswith('EMPTY')
-    assert loop._run_collection('delete', {'name': 'house'}).startswith('OK')
+    assert loop._run_collection('delete', {'name': 'house', 'reason': 'done'}).startswith('OK')
     assert loop._run_note('read', {'name': 'pv'}).endswith('fifty volts')
-    assert loop._run_collection('delete', {'name': N.ALL}).startswith('ERROR')
+    assert loop._run_collection('delete', {'name': N.ALL, 'reason': 'done'}).startswith('ERROR')
 
 
 def test_her_notes_are_not_in_her_memories_and_concerns_are_searched_read_only(loop):
@@ -136,14 +136,23 @@ def test_revise_follows_the_concern_rules(loop):
     user = _concern(loop, "Collection_uc", "Space management", kind='user_concern', status='active')
     events = []
     loop._write_autonomy_event = events.append
-    assert loop._run_revise(own, {'text': 'Watch the Nasdaq close', 'rhythm_hours': 2}).startswith('OK')
+    assert loop._run_revise(own, {'reason': 'test', 'text': 'Watch the Nasdaq close', 'rhythm_hours': 2}).startswith('OK')
     props = loop.resource_manager.get_resource(own)['properties']
     assert props['content'] == 'Watch the Nasdaq close' and props['rhythm_hours'] >= C._MINT_RHYTHM_MIN_HOURS
     assert events[-1]['changes']['text']['from'] == 'Watch the S&P close'
-    assert 'scenario file' in loop._run_revise(seed, {'instruction': 'other'})
-    assert loop._run_revise(seed, {'wip': 'asked on monday'}).startswith('OK')
-    assert 'context' in loop._run_revise(user, {'text': 'Storage'})
-    assert loop._run_revise(user, {'context': 'asked about disks'}).startswith('OK')
+    assert 'scenario file' in loop._run_revise(seed, {'reason': 'test', 'instruction': 'other'})
+    assert loop._run_revise(seed, {'reason': 'test', 'wip': 'asked on monday'}).startswith('OK')
+    assert 'context' in loop._run_revise(user, {'reason': 'test', 'text': 'Storage'})
+    assert loop._run_revise(user, {'reason': 'test', 'context': 'asked about disks'}).startswith('OK')
+
+
+def test_revise_and_deletes_need_a_reason(loop):
+    own = _concern(loop, "Collection_ac", "Watch the market", kind="agent_concern",
+                   status="active", instruction="check it")
+    assert 'reason' in loop._run_revise(own, {'text': 'Watch the close'})
+    loop._run_note('create', {'name': 'x', 'text': 'y'})
+    assert 'reason' in loop._run_note('delete', {'name': 'x'})
+    assert loop._run_note('read', {'name': 'x'}).endswith('y')
 
 
 def test_a_retired_concern_reopens_only_under_the_cap(loop, monkeypatch):
@@ -151,9 +160,9 @@ def test_a_retired_concern_reopens_only_under_the_cap(loop, monkeypatch):
                    instruction='go on', seed=False)
     loop._write_autonomy_event = lambda e: None
     monkeypatch.setattr(C, '_AGENT_CONCERN_POPULATION_CAP', 0)
-    assert 'cap' in loop._run_revise(nid, {'reopen': True})
+    assert 'cap' in loop._run_revise(nid, {'reason': 'test', 'reopen': True})
     monkeypatch.setattr(C, '_AGENT_CONCERN_POPULATION_CAP', 12)
-    assert loop._run_revise(nid, {'reopen': True}).startswith('OK')
+    assert loop._run_revise(nid, {'reason': 'test', 'reopen': True}).startswith('OK')
     assert loop.resource_manager.get_resource(nid)['properties']['status'] == 'active'
 
 
@@ -171,8 +180,8 @@ def test_a_concern_reopens_only_with_an_instruction_and_not_after_deletion(loop,
     loop._write_autonomy_event = lambda e: None
     bare = _concern(loop, "Collection_ac", "A watch with nothing to do", kind='agent_concern',
                     status='abandoned', seed=False)
-    assert 'no instruction' in loop._run_revise(bare, {'reopen': True})
-    assert loop._run_revise(bare, {'reopen': True, 'instruction': 'check X'}).startswith('OK')
-    assert loop._run_revise(bare, {'instruction': ''}).startswith('ERROR')
+    assert 'no instruction' in loop._run_revise(bare, {'reason': 'test', 'reopen': True})
+    assert loop._run_revise(bare, {'reason': 'test', 'reopen': True, 'instruction': 'check X'}).startswith('OK')
+    assert loop._run_revise(bare, {'reason': 'test', 'instruction': ''}).startswith('ERROR')
     (tmp_path / 'concerns_graveyard.jsonl').write_text(json.dumps({'note_id': 'Note_999999', 'note': {}}) + '\n')
     assert 'mint' in loop._run_revise('Note_999999', {'reopen': True})
