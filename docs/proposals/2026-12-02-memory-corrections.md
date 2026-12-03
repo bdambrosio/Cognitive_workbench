@@ -134,8 +134,11 @@ Rollback:
 
 ## 6. Trial
 
-7 days of machine uptime, after the notes-tools trial ends (about
-2026-12-09), because that trial measures recall per turn.
+7 days of machine uptime. Planned for after the notes-tools trial
+(about 2026-12-09), because that trial measures recall per turn. Bruce
+decided on 2026-12-03 to ship now rather than wait, so the two trials
+overlap: a change in recall per turn during the overlap cannot be
+attributed to one change or the other.
 
 Measures:
 - flags per day, and for each flag whether the pair was a real
