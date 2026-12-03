@@ -421,8 +421,7 @@ class ToolsMixin:
              "earlier reasoning, or persistent state that may not be in your current prompt. The query "
              "is opaque to you — a subagent reads the files and returns a synthesized answer in `$stepN`. "
              "Read-only. Memories are written by reflection after the turn; the log it reads also holds "
-             "memories since superseded or retired. To keep something on purpose, write a Note with "
-             "`note`; to correct a memory, use `memory`."),
+             "memories since superseded or retired."),
             ("inspect",
              "`{\"thought\": \"<one terse sentence>\", \"tool\": \"inspect\", \"query\": <string>, "
              "\"continue\": <id, optional>}` — "

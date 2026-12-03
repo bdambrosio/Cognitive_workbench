@@ -173,12 +173,25 @@ def apply_plan(resources, plan):
 
 
 def undo(resources):
+    # A supersede clears the memory's contradiction flag; the flag it had
+    # is in the `before` of the event this pass logged, and is put back.
+    flags = {}
+    if MEM_LOG.exists():
+        for line in MEM_LOG.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get('trigger') == 'memory_cleanup' and isinstance(e.get('before'), dict):
+                flags[e.get('note_id')] = {k: e['before'][k] for k in ('flagged_by', 'flagged_at')
+                                           if k in e['before']}
     n = 0
-    for note in resources['note_instances'].values():
+    for nid, note in resources['note_instances'].items():
         props = note.get('properties') or {}
         if props.pop('superseded_by_pass', None) == 'memory_cleanup':
             props.pop('superseded_by', None)
             props.pop('superseded_at', None)
+            props.update(flags.get(nid) or {})
             n += 1
     atomic_write_json(RESOURCES, resources)
     print(f"cleared {n} stamps written by this pass")

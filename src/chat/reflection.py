@@ -140,7 +140,7 @@ class ReflectionMixin:
         the cut with what was lost."""
         if len(text) <= limit:
             return text
-        cut = text[:limit].rsplit(' ', 1)[0].rstrip(' ,;:')
+        cut = text[:limit + 1].rsplit(' ', 1)[0].rstrip(' ,;:') or text[:limit]
         logger.warning(f"[{self.character_name}] reflection {what} cut from "
                        f"{len(text)} to {len(cut)} chars; lost: {text[len(cut):]!r}")
         return cut
@@ -173,8 +173,8 @@ class ReflectionMixin:
         "- `counterfactual`: discussion of an alternate world / past / scenario\n"
         "- `none`: a real exchange where statements about {entity}, the world, or "
         "agreements between you carry their literal weight. An exchange in which "
-        "{entity} tells {character} how to act, or {character} says how she will "
-        "act, is a real exchange: classify it `none`.\n"
+        "{entity} tells {character} how to act, or {character} says how "
+        "{character} will act, is a real exchange: classify it `none`.\n"
         "If the frame is anything other than `none`, return all lists "
         "empty (memories, user_concerns, user_concerns_closed, "
         "agent_concerns). When in doubt, prefer "

@@ -612,26 +612,28 @@ class NotesMixin:
             return f"ERROR: {nid or '(no id)'} is not one of your memories; find its id with note search, scope memories"
         if not reason:
             return "ERROR: give `reason`: what was wrong, or what replaced it"
-        live = memory_is_live(props)
         by = str(args.get('by') or '').strip() or None
-        live_by = None if live else props.get('superseded_by')
-        if op == 'supersede':
-            if memory(by) is None or by == nid:
-                return f"ERROR: `by` must be another of your memories; {by or '(none)'} is not"
-            if not memory_is_live(memory(by)):
-                return f"ERROR: {by} is itself superseded or retired; restore it first"
-        if op in ('supersede', 'retire') and not live:
-            return f"ERROR: {nid} is already superseded or retired; restore it first"
-        if op == 'keep' and not props.get('flagged_by'):
-            return f"ERROR: {nid} is not flagged"
-        if op == 'restore' and live:
-            return f"ERROR: {nid} is neither superseded nor retired"
-        # Memories this one replaced stay out of recall when it is retired;
-        # they are named, so she can restore one if what it held is true.
-        replaced = ([i for i, n in self.resource_manager.resource_registry.items()
-                     if isinstance(n, dict) and (n.get('properties') or {}).get('superseded_by') == nid]
-                    if op == 'retire' else [])
+        # Checked under the lock, so a write-time revision on another thread
+        # cannot change the state between the check and the change.
         with self._faiss_lock:
+            live = memory_is_live(props)
+            live_by = None if live else props.get('superseded_by')
+            if op == 'supersede':
+                if memory(by) is None or by == nid:
+                    return f"ERROR: `by` must be another of your memories; {by or '(none)'} is not"
+                if not memory_is_live(memory(by)):
+                    return f"ERROR: {by} is itself superseded or retired; restore it first"
+            if op in ('supersede', 'retire') and not live:
+                return f"ERROR: {nid} is already superseded or retired; restore it first"
+            if op == 'keep' and not props.get('flagged_by'):
+                return f"ERROR: {nid} is not flagged"
+            if op == 'restore' and live:
+                return f"ERROR: {nid} is neither superseded nor retired"
+            # Memories this one replaced stay out of recall when it is
+            # retired; they are named, so one can be restored if still true.
+            replaced = ([i for i, n in self.resource_manager.resource_registry.items()
+                         if isinstance(n, dict) and (n.get('properties') or {}).get('superseded_by') == nid]
+                        if op == 'retire' else [])
             self._set_memory_state(nid, op, by=by if op == 'supersede' else None,
                                    reason=reason, trigger='memory tool')
         self._persist_to_disk()

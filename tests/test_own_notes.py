@@ -153,6 +153,8 @@ def test_revise_and_deletes_need_a_reason(loop):
     loop._run_note('create', {'name': 'x', 'text': 'y'})
     assert 'reason' in loop._run_note('delete', {'name': 'x'})
     assert loop._run_note('read', {'name': 'x'}).endswith('y')
+    loop._run_collection('create', {'name': 'c'})
+    assert 'reason' in loop._run_collection('delete', {'name': 'c'})
 
 
 def test_a_retired_concern_reopens_only_under_the_cap(loop, monkeypatch):
