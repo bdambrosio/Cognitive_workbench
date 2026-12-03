@@ -57,11 +57,12 @@ def test_a_correction_from_the_review_channel_flags_the_claim_and_is_shown_with_
     assert 'can share files' in shown[old]['flag']['text']
 
 
-def test_another_agents_memory_is_not_compared(mem):
-    mem._remember("jack cannot share files through the scratch directories of the sandbox", entity='Jack')
-    mem._remember(NEW, entity='User')
-    assert not any(n['properties'].get('flagged_by') for n in mem.resource_manager.resource_registry.values()
-                   if isinstance(n, dict) and isinstance(n.get('properties'), dict))
+def test_memories_from_any_channel_are_compared(mem):
+    """`entity` is the channel a memory came from, not its subject; a
+    correction made with one counterpart reaches a claim made with another."""
+    old = mem._remember("jack cannot share files through the scratch directories of the sandbox", entity='Jack')
+    new = mem._remember(NEW, entity='Sentinel')
+    assert mem.resource_manager.get_resource(old)['properties']['flagged_by'] == [new]
 
 
 def test_the_memory_tool_supersedes_restores_keeps_and_logs(mem, tmp_path):

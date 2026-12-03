@@ -241,25 +241,14 @@ class MemoriesMixin:
                                reason='the same fact with a changed value',
                                trigger='write-time revision check')
 
-    @staticmethod
-    def _subject(entity: str) -> str:
-        """The subject a memory's `entity` stands for, for the
-        contradiction check. `User`, `User@<channel>` and `Claude` name the
-        channel a memory came from (the user's conversation, or the review
-        channel with Claude), and both channels record facts about the same
-        things; the measured misses included corrections across them. Other
-        agents (Jack, Sentinel) are other subjects: the 2026-08-17 renaming
-        incident under `_find_similar_memory` was across those."""
-        entity = entity or ''
-        if entity in ('User', 'Claude') or entity.startswith('User@'):
-            return 'User'
-        return entity
-
-    def _contradiction_candidates(self, note_id: str, text: str, entity: str,
+    def _contradiction_candidates(self, note_id: str, text: str,
                                   skip: Optional[str],
                                   before: Optional[str] = None) -> List[Tuple[str, str]]:
-        """The nearest live memories about the same subject, as
-        (note_id, text), nearest first, at most _CONTRADICTION_NEIGHBOURS.
+        """The nearest live memories, as (note_id, text), nearest first, at
+        most _CONTRADICTION_NEIGHBOURS. Any `entity`: it records the channel
+        a memory came from, not what it is about, so the judge decides
+        whether two memories concern the same thing. A wrong flag hides
+        nothing and is cleared with `keep`.
         `before` (a created_at value) keeps only memories written earlier;
         the one-time pass over the existing store uses it, so each memory
         is compared only with those it could correct."""
@@ -280,8 +269,6 @@ class MemoriesMixin:
             props = (self.resource_manager.get_resource(nid) or {}).get('properties') or {}
             if not memory_is_live(props):
                 continue
-            if self._subject(props.get('entity')) != self._subject(entity):
-                continue
             if before and str(props.get('created_at') or '') >= before:
                 continue
             held = str(props.get('content') or '').strip()
@@ -291,7 +278,7 @@ class MemoriesMixin:
                 break
         return out
 
-    def _flag_contradictions(self, note_id: str, text: str, entity: str,
+    def _flag_contradictions(self, note_id: str, text: str,
                              skip: Optional[str] = None,
                              before: Optional[str] = None) -> List[str]:
         """Flag the older memories that a newly written one may correct.
@@ -302,7 +289,7 @@ class MemoriesMixin:
         may correct it, and she settles it with the `memory` tool. Returns
         the ids flagged. Fails open: no flag."""
         try:
-            held = self._contradiction_candidates(note_id, text, entity, skip, before)
+            held = self._contradiction_candidates(note_id, text, skip, before)
         except Exception as e:
             logger.warning(f"[{self.character_name}] contradiction search failed: {e}")
             return []
@@ -494,7 +481,7 @@ class MemoriesMixin:
             return None
         # Outside the lock: the check makes a model call.
         if written:
-            self._flag_contradictions(written, text, entity, skip=prior_id)
+            self._flag_contradictions(written, text, skip=prior_id)
         return written
 
     def _recency_adjust(self, score: float, created_at_iso: Optional[str]) -> float:
