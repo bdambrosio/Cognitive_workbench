@@ -19,7 +19,7 @@ index 14f76920..00fdbe06 100644
                      recall_at_turn.append(f"[{item[1]}] {item[0]}")
                  else:
 diff --git a/src/chat/memories.py b/src/chat/memories.py
-index a3f40863..394653b2 100644
+index a3f40863..754ab133 100644
 --- a/src/chat/memories.py
 +++ b/src/chat/memories.py
 @@ -6,6 +6,7 @@ from __future__ import annotations
@@ -45,7 +45,7 @@ index a3f40863..394653b2 100644
      # ------------------------------------------------------------------
  
      def _find_similar_memory(self, text: str,
-@@ -181,6 +190,145 @@ class MemoriesMixin:
+@@ -181,6 +190,152 @@ class MemoriesMixin:
          props['superseded_by'] = by_note_id
          props['superseded_at'] = datetime.now(timezone.utc).isoformat()
  
@@ -64,9 +64,13 @@ index a3f40863..394653b2 100644
 +        return entity
 +
 +    def _contradiction_candidates(self, note_id: str, text: str, entity: str,
-+                                  skip: Optional[str]) -> List[Tuple[str, str]]:
++                                  skip: Optional[str],
++                                  before: Optional[str] = None) -> List[Tuple[str, str]]:
 +        """The nearest live memories about the same subject, as
-+        (note_id, text), nearest first, at most _CONTRADICTION_NEIGHBOURS."""
++        (note_id, text), nearest first, at most _CONTRADICTION_NEIGHBOURS.
++        `before` (a created_at value) keeps only memories written earlier;
++        the one-time pass over the existing store uses it, so each memory
++        is compared only with those it could correct."""
 +        with self._faiss_lock:
 +            ok, results, _ = self.resource_manager.search_collection(
 +                self.character_name, self._memories_collection_id, text,
@@ -86,6 +90,8 @@ index a3f40863..394653b2 100644
 +                continue
 +            if self._subject(props.get('entity')) != self._subject(entity):
 +                continue
++            if before and str(props.get('created_at') or '') >= before:
++                continue
 +            held = str(props.get('content') or '').strip()
 +            if held:
 +                out.append((nid, held))
@@ -94,7 +100,8 @@ index a3f40863..394653b2 100644
 +        return out
 +
 +    def _flag_contradictions(self, note_id: str, text: str, entity: str,
-+                             skip: Optional[str] = None) -> List[str]:
++                             skip: Optional[str] = None,
++                             before: Optional[str] = None) -> List[str]:
 +        """Flag the older memories that a newly written one may correct.
 +
 +        A flag does not hide anything (Jill, 2026-12-02): a wrong verdict
@@ -103,7 +110,7 @@ index a3f40863..394653b2 100644
 +        may correct it, and she settles it with the `memory` tool. Returns
 +        the ids flagged. Fails open: no flag."""
 +        try:
-+            held = self._contradiction_candidates(note_id, text, entity, skip)
++            held = self._contradiction_candidates(note_id, text, entity, skip, before)
 +        except Exception as e:
 +            logger.warning(f"[{self.character_name}] contradiction search failed: {e}")
 +            return []
@@ -191,7 +198,7 @@ index a3f40863..394653b2 100644
      def _remember(self, text: str, entity: str = "",
                    category: str = 'fact',
                    polarity: str = 'positive') -> Optional[str]:
-@@ -230,6 +378,7 @@ class MemoriesMixin:
+@@ -230,6 +385,7 @@ class MemoriesMixin:
                  return prior_id
              if relation != 'revision':
                  prior_id = None
@@ -199,7 +206,7 @@ index a3f40863..394653b2 100644
          try:
              with self._faiss_lock:
                  success, note_id, err, _ = self.resource_manager.create_note(
-@@ -281,10 +430,14 @@ class MemoriesMixin:
+@@ -281,10 +437,14 @@ class MemoriesMixin:
                  if prior_id:
                      event['supersedes'] = prior_id
                  self._write_memory_event(event)
@@ -215,7 +222,7 @@ index a3f40863..394653b2 100644
  
      def _recency_adjust(self, score: float, created_at_iso: Optional[str]) -> float:
          """Apply a saturating age penalty so recall ties break toward
-@@ -421,6 +574,9 @@ class MemoriesMixin:
+@@ -421,6 +581,9 @@ class MemoriesMixin:
                      'final': round(adj, 4),
                      'rank': i, 'of': total,
                      'runner_up': runner_up,
@@ -445,6 +452,120 @@ index a40b7213..7372c112 100644
          # Her own Notes and Collections (2026-12-02, Bruce's request, agreed
          # with Jill): a store of her own, chat/notes.py.
          from chat.notes import NOTE_MAX_CHARS, NOTE_CAP
+diff --git a/src/scripts/flag_existing_memories.py b/src/scripts/flag_existing_memories.py
+new file mode 100644
+index 00000000..11d987ac
+--- /dev/null
++++ b/src/scripts/flag_existing_memories.py
+@@ -0,0 +1,108 @@
++#!/usr/bin/env python3
++"""One-time pass: run the contradiction check over memories already stored.
++
++The check in chat/memories.py (`_flag_contradictions`) runs when a memory
++is written, so memories stored before it shipped were never compared.
++This pass compares each live memory, oldest first, with the live memories
++written before it, exactly as the write-time check would have, and flags
++the ones it may correct. It only flags: nothing is superseded, retired or
++hidden. Agreed with Jill 2026-12-03, to run before the trial starts.
++
++Run with the agent DOWN when applying: it saves the whole store, so a
++concurrent write by the running agent would be lost.
++
++Usage (from the repository root, with zenoh_venv/bin/python3):
++    src/scripts/flag_existing_memories.py --out flags.jsonl            # dry run
++    src/scripts/flag_existing_memories.py --out flags.jsonl --apply    # writes
++
++The dry run makes the same model calls and writes only the --out report.
++The model's answers vary between runs, so an applied run can differ from
++the dry run it follows. Undo: each applied flag is logged to memories.jsonl
++as a `flagged` event with trigger 'one-time pass'; clearing `flagged_by`
++and `flagged_at` on those notes undoes it.
++"""
++
++import argparse
++import json
++import os
++import sys
++import threading
++from pathlib import Path
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
++
++import yaml  # noqa: E402
++
++from chat.chat_loop import ChatLoop  # noqa: E402
++from infospace_resource_manager import InfospaceResourceManager  # noqa: E402
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
++    ap.add_argument('--scenario', default='scenarios/jill-chat.yaml')
++    ap.add_argument('--world', default='jill_chat')
++    ap.add_argument('--character', default='Jill')
++    ap.add_argument('--out', required=True, help='report of flagged pairs (jsonl)')
++    ap.add_argument('--apply', action='store_true', help='save the flags to the store')
++    a = ap.parse_args()
++
++    cfg = yaml.safe_load(open(a.scenario))
++    char_cfg = (cfg.get('characters') or {}).get(a.character) or {}
++    mgr = InfospaceResourceManager(a.world, world_config={'world_name': a.world},
++                                   agent_name=a.character)
++    if not mgr.load_from_file():
++        print('ERROR: the store did not load; nothing done', file=sys.stderr)
++        return 1
++    mem_cid = next((cid for cid, r in mgr.resource_registry.items()
++                    if cid.startswith('Collection_')
++                    and (r.get('properties') or {}).get('collection_name') == 'memories'), None)
++    if not mem_cid:
++        print('ERROR: no memories collection', file=sys.stderr)
++        return 1
++    mgr.index_collection(a.character, mem_cid, index_type='semantic')
++
++    loop = object.__new__(ChatLoop)
++    loop.character_name = a.character
++    loop.config = {'llm_config': char_cfg.get('llm_config') or cfg.get('llm_config') or {},
++                   'world_config': {'world_name': a.world}}
++    loop.backend = loop._make_backend()
++    loop.resource_manager = mgr
++    loop._memories_collection_id = mem_cid
++    loop._faiss_lock = threading.Lock()
++    memory_dir = Path('scenarios') / a.world / a.character / 'memory'
++    loop._memory_dir = lambda: memory_dir
++    events = []
++    if not a.apply:
++        loop._write_memory_event = events.append
++    else:
++        real = loop._write_memory_event
++        loop._write_memory_event = lambda e: real({**e, 'trigger': 'one-time pass'})
++
++    live = []
++    for nid in (mgr.resource_registry.get(mem_cid, {}).get('properties') or {}).get('content') or []:
++        p = (mgr.get_resource(nid) or {}).get('properties') or {}
++        if p.get('kind') == 'memory' and not p.get('superseded_by') and not p.get('retired'):
++            live.append((str(p.get('created_at') or ''), nid, str(p.get('content') or ''),
++                         str(p.get('entity') or '')))
++    live.sort()
++    n_flags = 0
++    with open(a.out, 'w') as out:
++        for i, (created, nid, text, entity) in enumerate(live, 1):
++            for old in loop._flag_contradictions(nid, text, entity, before=created):
++                op = (mgr.get_resource(old) or {}).get('properties') or {}
++                out.write(json.dumps({'old_id': old, 'old_text': op.get('content'),
++                                      'old_entity': op.get('entity'), 'new_id': nid,
++                                      'new_text': text, 'new_entity': entity}) + '\n')
++                n_flags += 1
++            if i % 100 == 0:
++                print(f'{i}/{len(live)} memories, {n_flags} flags', file=sys.stderr)
++    print(f'{len(live)} memories compared, {n_flags} flags -> {a.out}'
++          + ('' if a.apply else ' (dry run: store not saved)'))
++    if a.apply and not mgr.save_to_file():
++        print('ERROR: save failed', file=sys.stderr)
++        return 1
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())
 diff --git a/tests/test_memory_corrections.py b/tests/test_memory_corrections.py
 new file mode 100644
 index 00000000..e09f07b4
