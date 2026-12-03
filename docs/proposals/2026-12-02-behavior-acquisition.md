@@ -260,3 +260,154 @@ turn that will not be continued in the same context, write a standing
 agreement into a yield instruction or one of her Notes. Claude's note:
 this works only when she foresees the break, and a Note is read only
 when she chooses to read it, so it shares the limit of section 4.
+
+### Jill's second reply (2026-12-02, to Bruce)
+
+Bruce asked her whether the note is important, and whether it lets her
+generate and reinforce behaviors herself. Her answers:
+- **Important**, because it documents three failures with evidence: the
+  correction that ranked below the claim it corrected, the agreement not
+  recalled on a dispatch-finish turn, and the fact that such a miss is
+  not visible to her.
+- **Not generation by herself.** Directions 1 and 2 are retrieval with a
+  better index. In direction 2 the eleventh time is more likely because
+  there are more records to find, not because her disposition changed.
+  Direction 3 gives her ownership of the text, but not of the pass that
+  produces it.
+- **Review before recall, not after.** Each new precedent (direction 2)
+  and each consolidated statement (direction 3) is read by her before it
+  can be recalled. "Ownership with a lag is monitoring, not authorship."
+- **Similarity is not relevance.** The embedding cannot tell a relevant
+  resemblance from an accidental one. Five successes in a narrow context
+  make a precedent that applies wherever things look similar, including
+  features that were never part of the agreement. This is a further
+  reason for the review step.
+- **Direction 5** is a request about how she is engaged: name the
+  situation and the action when telling her a behavior.
+
+## 8. First steps (decided by Bruce, 2026-12-02)
+
+0. **How Bruce and Claude tell her a behavior.** No code. Name the
+   situation and the action. Do not ask her to confirm she has stored it
+   where it will come back: for an event-tied behavior no such place
+   exists yet. Claude keeps a list of told behaviors still outstanding
+   and checks whether each happened.
+1. **Measure uncaught corrections.** Offline, on a copy of her store.
+   Finding that set this step: the automatic supersession at memory
+   write time (`src/chat/memories.py`) compares a new memory only with
+   its single most similar memory, at a score of 0.80 or more, about the
+   same subject, and asks whether it is "the same fact with a changed
+   value". It has superseded 65 of about 1,416 memories.
+
+   Result (2026-12-02; full report in
+   `2026-12-02-behavior-acquisition-step1-corrections.md`). A sample of 120 active memories,
+   675 neighbouring pairs read by one reader:
+   - 6 memories have a correction or revision that was not caught; the
+     gate caught none of the 6. Estimated about 4% of active memories
+     (95% interval 2% to 10%), about 29 stale pairs; a lower bound.
+   - Causes: score below 0.80, 4; different subject label, 1; passed
+     the gate but the question ("same fact, changed value") did not
+     cover a withdrawn proposal, 1.
+   - **Correction to sections 4 and to what Jill was told:** the
+     21:14 scratch memory was not missed because of its wording. The
+     pair scores 0.826 and each is the other's nearest memory. It was
+     missed because one is labelled with subject "User" and the other
+     "Claude". These labels record the channel the memory came from
+     (Bruce's conversation, or the review channel with Claude), not
+     different subjects. Two other active pairs fail the same way, for
+     example "the sandbox lacks the playwright module" (User) and "the
+     sandbox includes a headless browser" (Claude).
+   - Recommended for the check: top 5 at 0.70 or more; User and Claude
+     treated as one subject (Jack, Sentinel and Voice kept separate);
+     the wider question Jill proposed. A correction of one clause inside
+     a longer memory is not found by any of these; Jill's flag at recall
+     time covers it better.
+   - Side finding: reflection cuts each memory to 240 characters
+     (`src/chat/reflection.py`); 376 of 1,424 memories are exactly that
+     long, many ending mid-word.
+2. **Direction 4, corrections that replace.** A tool for her to retire
+   or supersede a memory, an automatic contradiction check at write
+   time, and superseded memories shown as such. Level 3; put to Jill as
+   a design question first, then as a formal proposal with the step 1
+   numbers. Ships after the notes-tools trial ends (about 2026-12-09),
+   since that trial measures recall per turn.
+
+   Jill's answers to the design questions (2026-12-02 23:45 UTC):
+   - **Flag, do not supersede automatically, and show the flag where
+     the memory is used.** A wrong automatic supersession hides a true
+     memory without her knowing, which is the failure this work is
+     meant to remove. A queue of flags would be one more behavior that
+     may not stick. Instead, when a flagged memory is about to be
+     recalled, it is shown with the possible correction and a note that
+     the check flagged them as conflicting, and she decides there.
+     Automatic supersession stays only for the existing case: the same
+     fact with a changed value.
+   - **The contradiction check asks a wider question.** Not "same fact,
+     changed value" but whether the new memory makes the old one
+     unreliable for what it would be recalled for. This catches a claim
+     that was wrong in kind, not only in a value.
+   - **Display:** the correction in full, the old claim in one line.
+   - **Memories about Bruce:** she may retire or supersede them, with a
+     reason that says what was wrong or what replaced it, logged and
+     reversible. "I'd rather not have this" is not a reason.
+   - She asked that step 1 separate the misses caused by the similarity
+     gate (score, top-1, subject) from those caused by the question
+     asked, since they need different fixes.
+   - Nothing refused.
+3. **Groundwork for directions 1 and 2.** Offline: a baseline of how
+   often past agreed behaviors were followed; a replay of past turns
+   comparing recall keyed on the input with recall keyed on her first
+   thought; and a list of what reasoning-trace records lack as
+   precedents.
+   Result (2026-12-02; one reader, small samples, counts given as
+   such; full report in `2026-12-02-behavior-acquisition-step3-baseline.md`). 16 commitments Jill made about her future conduct, 2026-10-07
+   to 12-02, and up to 5 later occurrences of each:
+   - Overall 20 of 37 occurrences followed.
+   - **The deciding factor was whether text that reaches her in the
+     situation states the behavior.** Tied to an event, with no such
+     text: 0 of 15 followed. Tied to an event, where a concern
+     instruction or a schedule item's text states it: 10 of 10. The
+     clearest case is one rule (name the sender of an email and
+     attribute its content to the sender): followed 4 of 4 times in the
+     morning mail summary, whose schedule text states it, and 0 of 5
+     times on mail-watcher sensor turns, whose text does not. Tied to
+     the input: 3 of 3.
+   - **7 of the 16 commitments were never recorded as memories.**
+     Reflection records what Bruce or Claude said, not what Jill said
+     she would do.
+   - In one case recall showed her a stale memory ("Outreach is paused
+     until Monday", never superseded) and she reasoned from it.
+   - In two commitments the per-turn orientation ("relay once, don't
+     investigate") worked against what she had agreed.
+   - Replay of direction 1, on the 16 occurrences where a memory of
+     the commitment existed: recall keyed on the input returned it 3
+     times at k=3; keyed on her first thought, 3 times; either key, 5;
+     actually shown at the time, 0. Her first thoughts on routine turns
+     are generic ("Simple sensor alert to relay to Bruce"), so a key
+     built from them names no situation. The replay matched what was
+     actually recalled on only 35% of slots, so these counts are
+     indicative.
+   - Gap list for direction 2: a reasoning-trace record holds the
+     action and a rough situation. It lacks a short description of the
+     situation, any outcome, who judged it, a link to a later turn that
+     corrected it, and a status. Outcomes exist only for concern fires,
+     and 75% of those since 10-07 are "unobservable".
+
+   What this implies (Claude's reading):
+   - A behavior held when text arriving with the situation carried it.
+     So far that text has been written by Bruce or Claude (concern
+     instructions, schedule items). The open design question is how
+     text drawn from her own record can arrive with the situation, as a
+     precedent or a statement she has reviewed, without someone writing
+     a rule.
+   - Direction 1 as stated (a second recall keyed on her first thought)
+     gives little, because her first thought rarely names the
+     situation. Keying on the situation itself (what kind of turn this
+     is) is untested.
+   - Before directions 1 to 3 can work, reflection must record her own
+     commitments, and corrections must replace (direction 4).
+
+4. **The Jack measurement** of section 6: first window to about
+   2026-12-09, second in early January. No research dispatch has
+   finished since the agreement.
+
