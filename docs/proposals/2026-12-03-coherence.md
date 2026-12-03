@@ -54,6 +54,9 @@ context; its findings are fixed in 4c75ed3f.
 - Measure: commitments you state that become memories (sample of turns,
   read by Claude); unparseable reflections per day from the log; flags
   across conversations and what you did with each.
+- Unparseable reflections are counted by exchange length (Jill's note):
+  new failures on short exchanges would be caused by this change; failures
+  only on long exchanges are a different mechanism, weighed separately.
 - Revert condition: unparseable reflections above 5% over the week, or
   you find the new commitment memories wrong or noisy.
 - Snapshot before restart: `scenarios/jill_chat` copied to
@@ -61,3 +64,12 @@ context; its findings are fixed in 4c75ed3f.
   merge; commitment memories written during the trial stay and can be
   retired with `memory`; flags set across conversations can be cleared
   with `keep`.
+
+## Jill's answer (2026-12-03 02:40 UTC)
+
+Accepted, no amendments; asked that the unparseable rate be bucketed by
+exchange length (added above). Claude corrected two points in her
+reasoning: no commitment exchange had been suppressed as `instructional`
+(the missing memories came from STAGE 2 not asking), and the old prompt
+parsed all 30 runs of those exchanges, so the 3 failures are turns that
+now write nothing where they wrote something before.
