@@ -40,3 +40,8 @@ from the 14 days before and the 14 days after:
 
 **Revert** if (a) and (b) do not fall, or Bruce reports drift as often as
 before, or he finds task replies losing content he needed.
+
+**Judge smoke test.** Jill accepted the end-of-trial judge at 18:26:19 UTC,
+asking that it be run on about five before-period traces within the first
+one or two days of the trial, so a broken judge is found then and not on
+day 14.
