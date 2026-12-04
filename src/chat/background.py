@@ -184,17 +184,20 @@ def _quote_flag(results, source: str) -> str:
     if not results:
         return ''
     if not source.strip():
-        return (f"QUOTE CHECK UNAVAILABLE: the worker's tools returned no text, so "
-                f"none of its {len(results)} quotation(s) could be compared.\n")
+        return (f"QUOTE CHECK UNAVAILABLE: the worker's tools returned no usable "
+                f"text (every result was empty or an error), so none of its "
+                f"{len(results)} quotation(s) could be compared. Treat them as "
+                f"unchecked.\n")
     found = sum(1 for _, f, _ in results if f)
     if found / len(results) >= QUOTE_FLAG_BELOW:
         return ''
     missed = [q for q, f, _ in results if not f]
     digits = sum(1 for q in missed if any(c.isdigit() for c in q))
-    return (f"QUOTES BELOW THRESHOLD: {found} of {len(results)} quotations were "
-            f"found in the text the worker's tools returned (threshold "
+    return (f"FEW QUOTATIONS FOUND: {found} of {len(results)} quotations were "
+            f"found in the text the worker's tools returned (warning below "
             f"{QUOTE_FLAG_BELOW:.0%}). Of the {len(missed)} not found, {digits} "
-            f"contain a digit and {len(missed) - digits} do not.\n")
+            f"contain a digit and {len(missed) - digits} do not. Treat the "
+            f"quotations not found as unverified.\n")
 
 
 # A research worker's task (agreed with Jill, 2026-11-27). A task is one or
