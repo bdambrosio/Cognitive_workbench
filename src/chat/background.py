@@ -170,6 +170,33 @@ MAX_RUNNING = 3
 #: stops holding back the other results (Jill's amendment, 2026-11-27). Its
 #: thread cannot be stopped; whatever it returns later is discarded.
 MAX_JOB_SECONDS = 900
+#: A delivered research report starts with a warning when fewer than this
+#: share of its quotations were found in the text the worker's tools returned
+#: (Jack and Jill's a6, 2026-12-02; 0.70 flags about half of the nine reports
+#: Jack checked).
+QUOTE_FLAG_BELOW = 0.70
+
+
+def _quote_flag(results, source: str) -> str:
+    """The warning put first in a delivered report, or '' when none is due.
+    `results` is check_quotes' list for the report; `source` is the text the
+    worker's tools returned."""
+    if not results:
+        return ''
+    if not source.strip():
+        return (f"QUOTE CHECK UNAVAILABLE: the worker's tools returned no text, so "
+                f"none of its {len(results)} quotation(s) could be compared.\n")
+    found = sum(1 for _, f, _ in results if f)
+    if found / len(results) >= QUOTE_FLAG_BELOW:
+        return ''
+    missed = [q for q, f, _ in results if not f]
+    digits = sum(1 for q in missed if any(c.isdigit() for c in q))
+    return (f"QUOTES BELOW THRESHOLD: {found} of {len(results)} quotations were "
+            f"found in the text the worker's tools returned (threshold "
+            f"{QUOTE_FLAG_BELOW:.0%}). Of the {len(missed)} not found, {digits} "
+            f"contain a digit and {len(missed) - digits} do not.\n")
+
+
 # A research worker's task (agreed with Jill, 2026-11-27). A task is one or
 # more legs. A leg is one run of the worker, at most 12 steps and
 # MAX_JOB_SECONDS long; when a leg runs out of steps the next leg starts from
@@ -984,7 +1011,7 @@ class BackgroundMixin:
         """End a task: check the report's quotations against the workspace,
         record the report, delete the workspace. `why` says why it ended
         without a finished answer, when it did."""
-        from chat.subagents.workspace import quote_check_block
+        from chat.subagents.workspace import check_quotes, quote_check_block
         label = st['label']
         stopped = label in self._task_stop
         abandoned = label in self._task_abandoned
@@ -1009,10 +1036,13 @@ class BackgroundMixin:
                                  "report, not a finished answer", "; the worker had "
                                  "reported nothing"))
         try:
-            block = quote_check_block(answer, ws.source_text())
+            source = ws.source_text()
+            block = quote_check_block(answer, source)
+            flag = _quote_flag(check_quotes(answer, source), source)
         except Exception as e:
             logger.warning(f"[{self.character_name}] task {label}: quote check failed: {e}")
             block = "QUOTE CHECK could not be run; the quotations above are unchecked."
+            flag = ''
         bench, measured = '', None
         if st.get('measure') and answer and (abandoned or not check):
             bench = ("MEASURE CHECK not run: the task was "
@@ -1041,7 +1071,7 @@ class BackgroundMixin:
         if not report:
             return 'EMPTY: research worker produced no answer'
         # Nothing reported: her own stop is not a failure of the tool.
-        return ('OK: ' if answer else 'EMPTY: ' if stopped else 'ERROR: ') + report
+        return ('OK: ' if answer else 'EMPTY: ' if stopped else 'ERROR: ') + flag + report
 
     def _task_continue(self, label: str, answer: Optional[str]) -> str:
         """Start the next leg of a task that is waiting or was interrupted."""
