@@ -143,6 +143,35 @@ def test_the_report_carries_a_check_of_each_quotation_against_what_was_read(tmp_
     assert '1. found' in result and '2. NOT FOUND' in result and '1 of 2 found' in result
 
 
+def test_a_report_with_few_quotations_found_is_delivered_under_a_warning(tmp_path):
+    report = ('FINDINGS\n1. CLAIM: gain\n   QUOTE: "The measured gain was 80.8 percent on the finance benchmark."\n'
+              '2. CLAIM: invented\n   QUOTE: "The measured gain was 91.3 percent on every benchmark tested."\n'
+              '3. CLAIM: invented\n   QUOTE: "Nobody measured anything at all."\n')
+    host = _Host(tmp_path, [act('page', query='q'), act('respond', text=report)])
+    host._run_dispatch('a', 'research', 'a question')
+    first = _result(host).splitlines()[0]
+    assert first.startswith('OK: FEW QUOTATIONS FOUND: 1 of 3')
+    assert '1 contain a digit and 1 do not' in first
+
+
+def test_a_report_with_most_quotations_found_gets_no_warning(tmp_path):
+    report = ('FINDINGS\n1. CLAIM: gain\n   QUOTE: "The measured gain was 80.8 percent on the finance benchmark."\n'
+              '2. CLAIM: loss\n   QUOTE: "the loss was 70.0 percent on planning."\n'
+              '3. CLAIM: finance\n   QUOTE: "gain was 80.8 percent on the finance benchmark"\n'
+              '4. CLAIM: invented\n   QUOTE: "Nobody measured anything at all."\n')
+    host = _Host(tmp_path, [act('page', query='q'), act('respond', text=report)])
+    host._run_dispatch('a', 'research', 'a question')
+    assert _result(host).startswith('OK: FINDINGS')
+
+
+def test_a_report_whose_worker_read_nothing_is_flagged_as_unchecked_not_as_misquoted(tmp_path):
+    report = 'FINDINGS\n1. CLAIM: gain\n   QUOTE: "The measured gain was 80.8 percent."\n'
+    host = _Host(tmp_path, [act('respond', text=report)])
+    host._run_dispatch('a', 'research', 'a question')
+    first = _result(host).splitlines()[0]
+    assert first.startswith('OK: QUOTE CHECK UNAVAILABLE')
+
+
 def test_a_finished_task_leaves_no_workspace(tmp_path):
     host = _Host(tmp_path, [act('page', query='q'), act('respond', text='done')])
     host._run_dispatch('a', 'research', 'a question')
