@@ -45,3 +45,11 @@ before, or he finds task replies losing content he needed.
 asking that it be run on about five before-period traces within the first
 one or two days of the trial, so a broken judge is found then and not on
 day 14.
+
+**Judge built and smoke-tested 2026-12-04:** `measure/literal_points/judge.py`,
+local model on port 5000 (her traces stay on the machine). Five before-period
+turns (10182-10188), run twice: every turn judged; it marks the shadow points
+in 10184 figurative and the cortical and vertebrate claims in 10185 as in no
+point. The two runs agreed on 21/25 point verdicts and 46/49 claim verdicts,
+so a per-period difference of a few points is noise. Run both periods with the
+same version of the script.
