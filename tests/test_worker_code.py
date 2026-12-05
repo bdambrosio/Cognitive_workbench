@@ -502,19 +502,19 @@ def test_a_deleted_file_is_listed_even_when_many_files_changed(tmp_path):
     assert 'test_keep.py: deleted from the copy' in _change_list(folder, scratch)
 
 
-def test_a_bench_goal_is_shown_beside_what_the_harness_measured(tmp_path):
-    # The worker claims a figure its files do not give; the line that carries
-    # its GOAL shows the harness's own figure next to it.
+def test_a_bench_condition_is_shown_beside_what_the_harness_measured(tmp_path):
+    # The worker claims a figure its files do not give; the condition is
+    # repeated with the harness's own figure next to it, not the worker's.
     report = _BENCH_REPORT + '\n\nGOAL\nmet: SPEED 999'
     host = _bench_host(tmp_path, [script('cp -r . "$SCRATCH"/ && sed -i "s/return 1/return 5/" $SCRATCH/prog.py && echo ok'),
                                   {'thought': 't', 'tool': 'respond', 'text': report}])
     host._run_dispatch('a', 'research', 'q', None, None, str(host.root / 'data'), 'SPEED above 3', _MEASURE)
-    goal = _result(host).split('GOAL as the worker reported it:', 1)[1]
-    assert goal.startswith(' met: SPEED 999\n')
-    assert '| SPEED 5' in goal and 'quote check' not in goal
+    goal = _result(host).split('DONE WHEN (', 1)[1]
+    assert '| SPEED above 3\n' in goal and 'SPEED 999' not in goal
+    assert '| SPEED 5' in goal and 'Quote check' not in goal
 
 
-def test_a_bench_goal_says_unchecked_when_the_measure_was_not_run(tmp_path):
+def test_a_bench_condition_says_unchecked_when_the_measure_was_not_run(tmp_path):
     host = _bench_host(tmp_path, [script('cp -r . "$SCRATCH"/ && echo copied'),
                                   {'thought': 't', 'tool': 'ask', 'question': 'which?'},
                                   # The leg's report after `ask`, which leaves the task waiting.
@@ -522,12 +522,12 @@ def test_a_bench_goal_says_unchecked_when_the_measure_was_not_run(tmp_path):
     host._run_dispatch('a', 'research', 'q', None, 2, str(host.root / 'data'), 'SPEED above 3', _MEASURE)
     _result(host)
     obs = host._run_task('stop', 'a')
-    assert 'the harness did not run the measure, so the result is unchecked' in obs
+    assert 'The harness did not run the measure, so the result is unchecked' in obs
 
 
-def test_a_bench_goal_shows_the_last_lines_where_a_summary_is_and_cuts_long_ones():
+def test_a_bench_condition_shows_the_last_lines_where_a_summary_is_and_cuts_long_ones():
     from chat.background import BackgroundMixin
     out = "banner\nplatform\n" + "\n".join(f"test {n} ok" for n in range(20)) + "\n" + "x" * 5000 + "\n20 passed"
-    line = BackgroundMixin._goal_line('GOAL\nmet: all pass', '', True, out)
+    line = BackgroundMixin._goal_line('all tests pass', '', '', True, out)
     assert '| banner' in line and '| 20 passed' in line and '| [...]' in line
     assert len(line) < 1500

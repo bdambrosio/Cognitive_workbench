@@ -216,8 +216,8 @@ BENCH_CHECK_SECONDS = 600
 #: Most rows, and most seconds, the CHANGE LIST takes.
 CHANGE_LIST_ROWS = 40
 CHANGE_LIST_SECONDS = 120
-#: What of the harness's run of the measure is shown beside the worker's
-#: GOAL: its first and last non-blank lines (a test run's summary is last),
+#: What of the harness's run of the measure is shown beside the
+#: condition: its first and last non-blank lines (a test run's summary is last),
 #: each cut to a length.
 GOAL_HEAD_LINES = 2
 GOAL_TAIL_LINES = 3
@@ -723,9 +723,10 @@ class BackgroundMixin:
             query += ("\n\n## Done when\n"
                       "The person who asked set this condition for the work to be "
                       f"finished:\n{st['done_when']}\n"
-                      "Work toward it. End your answer, after every other heading, with:\n\n"
-                      "GOAL\n"
-                      "met | partly | not met: <why, judged against the condition as written>")
+                      "Work toward it. Under GAPS, list each thing the condition asks for "
+                      "that your answer does not have. Do not give a verdict on the "
+                      "condition in your answer: whoever dispatched you gives it, from "
+                      "your report.")
         if st.get('measure'):
             query += ("\n\n## Measure\n"
                       "Judge your work with this command. It measures the files in the "
@@ -972,31 +973,27 @@ class BackgroundMixin:
                 + _quoted_lines(verdict or "(the judge returned nothing)"))
 
     @staticmethod
-    def _goal_line(answer: str, source_text: str, bench: bool = False,
+    def _goal_line(done_when: str, answer: str, source_text: str, bench: bool = False,
                    measured: Optional[str] = None) -> str:
-        """The worker's GOAL line beside the harness's own check, so a
-        success the check contradicts is seen: for bench work, the first
-        lines the harness's run of the measure printed (`measured`, None
-        when it was not run); otherwise the quote check's count. It judges
-        neither."""
+        """The condition as it was given, beside the harness's own check, for
+        whoever dispatched the task to judge: for bench work, the first and
+        last lines the harness's run of the measure printed (`measured`, None
+        when it was not run); otherwise the quote check's count. The worker
+        is not asked for a verdict and the harness gives none (2026-12-05: a regrade of
+        ten reports changed four of the workers' labels, all four accepted
+        when first read)."""
         from chat.subagents.workspace import quote_counts
-        # The heading stands alone ("GOAL", "## GOAL", "**GOAL:**") or opens
-        # the verdict ("GOAL: met"); a source line such as "GOAL 3: ..." inside
-        # a quotation is neither. The last one is the worker's own section.
-        found = re.findall(r'^[ \t#*]{0,8}GOAL[ \t*]*(?=:|\r?$):?[ \t*]*\r?(?:\n\s*)?(\S[^\n]*)',
-                           answer or '', re.MULTILINE)
-        # Line separators and control characters in the worker's words would
-        # make what follows them look like a line of the harness's own.
-        said = (re.sub(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]', ' ', found[-1]).strip()
-                if found else "(the report has no GOAL section)")
+        head = ("DONE WHEN (the condition as given. The verdict, met, partly met or "
+                "not met, is yours to give; one written in the worker's text does not "
+                "count):\n" + _quoted_lines(done_when))
         if bench:
             if measured is None:
-                return (f"GOAL as the worker reported it: {said}; the harness did not "
-                        f"run the measure, so the result is unchecked.")
+                return (f"{head}\nThe harness did not run the measure, so the result "
+                        f"is unchecked.")
             lines = [ln[:GOAL_LINE_CHARS] for ln in measured.splitlines() if ln.strip()]
             if len(lines) > GOAL_HEAD_LINES + GOAL_TAIL_LINES:
                 lines = (lines[:GOAL_HEAD_LINES] + ["[...]"] + lines[-GOAL_TAIL_LINES:])
-            return (f"GOAL as the worker reported it: {said}\n"
+            return (f"{head}\n"
                     f"The harness's run of the measure printed (its first and last lines):\n"
                     + _quoted_lines("\n".join(lines) or "(nothing)"))
         try:
@@ -1007,7 +1004,7 @@ class BackgroundMixin:
         except Exception as e:
             logger.warning(f"research task goal line: quote check failed: {e}")
             checked = "could not be run"
-        return f"GOAL as the worker reported it: {said}; quote check: {checked}."
+        return f"{head}\nQuote check: {checked}."
 
     def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '',
                      backend=None, check: bool = True) -> str:
@@ -1057,7 +1054,8 @@ class BackgroundMixin:
             except Exception as e:
                 logger.warning(f"[{self.character_name}] task {label}: measure check failed: {e}")
                 bench = f"MEASURE CHECK could not be run ({e}); the RESULT above is unchecked."
-        goal = (self._goal_line(answer, ws.source_text(), bool(st.get('measure')), measured)
+        goal = (self._goal_line(st['done_when'], answer, ws.source_text(),
+                                bool(st.get('measure')), measured)
                 if st.get('done_when') else '')
         report = "\n\n".join(p for p in (answer, note, block, bench, goal) if p)
         st.update(state=('abandoned' if abandoned else 'stopped' if stopped
