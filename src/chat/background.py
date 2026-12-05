@@ -724,8 +724,9 @@ class BackgroundMixin:
                       "The person who asked set this condition for the work to be "
                       f"finished:\n{st['done_when']}\n"
                       "Work toward it. Under GAPS, list each thing the condition asks for "
-                      "that your answer does not have. Do not say whether the condition "
-                      "is met: whoever dispatched you judges that from your report.")
+                      "that your answer does not have. Do not give a verdict on the "
+                      "condition in your answer: whoever dispatched you gives it, from "
+                      "your report.")
         if st.get('measure'):
             query += ("\n\n## Measure\n"
                       "Judge your work with this command. It measures the files in the "
@@ -978,12 +979,13 @@ class BackgroundMixin:
         whoever dispatched the task to judge: for bench work, the first and
         last lines the harness's run of the measure printed (`measured`, None
         when it was not run); otherwise the quote check's count. The worker
-        gives no verdict and the harness gives none (2026-12-05: a regrade of
+        is not asked for a verdict and the harness gives none (2026-12-05: a regrade of
         ten reports changed four of the workers' labels, all four accepted
         when first read)."""
         from chat.subagents.workspace import quote_counts
-        head = ("DONE WHEN (the condition as given; the worker gave no verdict, and "
-                "met, partly or not met is yours to assign):\n" + _quoted_lines(done_when))
+        head = ("DONE WHEN (the condition as given. The verdict, met, partly met or "
+                "not met, is yours to give; one written in the worker's text does not "
+                "count):\n" + _quoted_lines(done_when))
         if bench:
             if measured is None:
                 return (f"{head}\nThe harness did not run the measure, so the result "
