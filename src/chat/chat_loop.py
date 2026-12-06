@@ -2170,7 +2170,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
 
     def _post_turn_work_tracked(self, source: str, close: bool,
                                 turn_seq: Optional[int] = None,
-                                from_sensor: bool = False) -> None:
+                                from_sensor: bool = False,
+                                silent: bool = False) -> None:
         """Wrapper around _post_turn_work that toggles _post_turn_busy
         for /status visibility. Always clears the flag on exit, success
         or failure. _post_turn_busy is set EITHER here at entry OR by
@@ -2179,13 +2180,15 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         can't get stuck if _post_turn_work raises."""
         self._post_turn_busy = True
         try:
-            self._post_turn_work(source, close, turn_seq, from_sensor)
+            self._post_turn_work(source, close, turn_seq, from_sensor,
+                                 silent)
         finally:
             self._post_turn_busy = False
 
     def _post_turn_work(self, source: str, close: bool,
                         turn_seq: Optional[int] = None,
-                        from_sensor: bool = False) -> None:
+                        from_sensor: bool = False,
+                        silent: bool = False) -> None:
         """Background side-effect job for one turn: claim attribution,
         discourse update, reflection (memory writes), thread centroids,
         optional dialog close, autosave.
@@ -2243,9 +2246,16 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # stage here is wrapped in a try/except that logs and moves on,
             # so an arity change on the common path would turn any stale
             # caller into a silently skipped reflection.
+            #
+            # A sensor turn on which she said nothing writes no memories;
+            # the other reflection stages still run. Of 147 memories
+            # written on sensor turns from 2026-11-06 to 2026-12-06, 111
+            # came from such turns, and nearly all recorded only that a feed
+            # item or an email had arrived. `silent` is passed in because
+            # this job runs after the turn, when a later turn may have begun.
             if from_sensor:
                 _stage('reflection', self._reflect_and_remember, source,
-                       HUMAN_COUNTERPART)
+                       HUMAN_COUNTERPART, not silent)
             else:
                 _stage('reflection', self._reflect_and_remember, source)
             # Stage 5: drift active thread centroids toward the
@@ -2706,18 +2716,18 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # state immediately after the call returns and see fully-resolved
             # memory/concern writes from this turn.
             self._post_turn_work_tracked(source, close, claims_turn_seq,
-                                         from_sensor)
+                                         from_sensor, intentionally_silent)
         else:
             try:
                 self._post_turn_busy = True
                 self._post_turn_executor.submit(
                     self._post_turn_work_tracked, source, close,
-                    claims_turn_seq, from_sensor)
+                    claims_turn_seq, from_sensor, intentionally_silent)
             except RuntimeError:
                 # Executor already shut down (process tearing down).
                 # Fall back to synchronous so nothing is silently dropped.
                 self._post_turn_work_tracked(source, close, claims_turn_seq,
-                                             from_sensor)
+                                             from_sensor, intentionally_silent)
 
     # ------------------------------------------------------------------
     # Tick handler — Phase C autonomy entry point.

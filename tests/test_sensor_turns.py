@@ -107,3 +107,72 @@ def test_entity_defaults_to_source_for_human_channels():
             return []
 
     assert _Loop()._reflect_and_remember('User') == ([], [], [])
+
+
+def _reflecting_loop(written):
+    """A loop whose reflection model returns one memory and one user
+    concern; `written` collects what reaches the store."""
+    from types import SimpleNamespace
+    from chat.reflection import ReflectionMixin
+
+    class _Loop(ReflectionMixin):
+        _memories_collection_id = 'Collection_1'
+        _companion_state = {}
+        character_name = 'Jill'
+
+        def _build_dialog(self, source, limit=4):
+            return [{'source': source, 'text': '1 new message arrived'}]
+
+        def _top_active_agent_concerns(self, n=10):
+            return []
+
+        def _top_active_user_concerns(self, n=10):
+            return []
+
+        def _recall(self, q, k=3, threshold=0.5):
+            return []
+
+        def _load_pending_fire_outcomes(self):
+            return []
+
+        def _turn_thoughts(self, source):
+            return ''
+
+        def _near_miss_recurrent(self):
+            return []
+
+        def _llm_generate(self, *a, **k):
+            return SimpleNamespace(success=True, text={
+                'frame': 'none',
+                'memories': [{'text': 'An email from a shop arrived.',
+                              'category': 'fact', 'polarity': 'positive'}],
+                'user_concerns': [{'text': 'the shop order',
+                                   'context': 'Bruce is waiting on it.'}],
+                'user_concerns_updated': [], 'user_concerns_closed': [],
+                'agent_concerns': []})
+
+        def _remember(self, text, **kw):
+            written.append(('memory', text))
+            return True
+
+        def _add_user_concern(self, text, **kw):
+            written.append(('user_concern', text))
+            return True
+
+    return _Loop()
+
+
+def test_silent_sensor_turn_writes_no_memory_but_keeps_its_concerns():
+    """Said nothing about a sensor report: the report's arrival is not
+    stored as a memory. The concern stages are not part of this rule."""
+    written = []
+    _reflecting_loop(written)._reflect_and_remember(
+        'sensor:mail-watcher', HUMAN_COUNTERPART, False)
+    assert written == [('user_concern', 'the shop order')]
+
+
+def test_sensor_turn_she_spoke_on_still_writes_its_memory():
+    written = []
+    _reflecting_loop(written)._reflect_and_remember(
+        'sensor:mail-watcher', HUMAN_COUNTERPART, True)
+    assert ('memory', 'An email from a shop arrived.') in written

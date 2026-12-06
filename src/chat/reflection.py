@@ -484,7 +484,8 @@ class ReflectionMixin:
             text = "[earlier thoughts omitted]\n" + text[-self._THOUGHTS_CAP:]
         return text
 
-    def _reflect_and_remember(self, source: str, entity: Optional[str] = None
+    def _reflect_and_remember(self, source: str, entity: Optional[str] = None,
+                              memories: bool = True
                               ) -> Tuple[List[str], List[str], List[str]]:
         """Run a single reflection LLM call over the latest exchange; persist
         memories, user_concerns, agent_concerns. Returns the three written-text
@@ -498,6 +499,10 @@ class ReflectionMixin:
         pushed the text (live: 21 memories and 2 user_concerns filed under
         `sensor:factorio-telemetry`, among them standing instructions the
         user had given).
+
+        `memories=False` writes none of the memories the call returns; the
+        concern stages are unaffected. The caller sets it for a sensor turn
+        on which the character said nothing.
         """
         # Off in workflow mode (src/chat/workflow.py). An engagement runs in
         # a world that is retired unread when it ends, so nothing this call
@@ -731,6 +736,12 @@ class ReflectionMixin:
                             logger.warning(f"[{self.character_name}] expectation log failed: {e}")
 
             mems_written: List[str] = []
+            if not memories and raw_memories:
+                # The texts are logged so the trial can grade what was lost.
+                logger.info(f"[{self.character_name}] reflection: not written "
+                            f"(silent sensor turn): "
+                            f"{json.dumps([m[0] for m in raw_memories])}")
+                raw_memories = []
             for text, category, polarity in raw_memories:
                 text = self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory')
                 if self._remember(text, entity=entity, category=category,
