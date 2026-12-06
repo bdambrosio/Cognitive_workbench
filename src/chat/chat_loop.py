@@ -2459,11 +2459,21 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # Auto-RAG: pull top-k durable memories that match this turn's input.
         # Injected next to the Companion block in the system prompt; no ReAct
         # tool call required. Cheap miss (one embedding query).
-        # Near misses are recorded on human turns only. An autonomous fire
-        # recalls against the same instruction every rhythm, so the same
-        # losers would recur by clockwork and trip the three-in-a-week rule
-        # for nothing (seen in the first hour of rows, 2026-09-07).
-        recall = self._recall(text, k=3, record_near_misses=not autonomous)
+        # Only on a turn someone sent (a person or a peer agent) and on the
+        # turn that wakes her when a dispatch finishes, where she may report
+        # a result to a person. A fired concern, a scheduled item, a
+        # reminder and a sensor report get none. Graded 2026-12-06: of 150
+        # memories shown on 50 fired and scheduled turns, 1 was needed and
+        # 95 were on the turn's topic without being needed, most of them
+        # restating its instruction; of 60 shown on 20 sensor turns, 2 were
+        # needed (docs/proposals/2026-12-06-recall-person-turns.md). The
+        # `recall` tool is unaffected.
+        # `counterpart` is set only on a dispatch wake. Near misses are
+        # recorded on turns someone sent, as before.
+        self_started = autonomous and not counterpart
+        recall = ([] if self_started or from_sensor
+                  else self._recall(text, k=3,
+                                    record_near_misses=not autonomous))
         # Concerns surface: user_concerns (top by strength) + agent_concerns
         # (top by activation). Two separate lists — the prompt builder
         # renders each in its own section. No firing on user turns;
