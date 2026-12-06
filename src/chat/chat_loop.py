@@ -2479,9 +2479,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # restating its instruction; of 60 shown on 20 sensor turns, 2 were
         # needed (docs/proposals/2026-12-06-recall-person-turns.md). The
         # `recall` tool is unaffected.
-        # `counterpart` is set only on a dispatch wake. Near misses are
-        # recorded on turns someone sent, as before.
-        self_started = autonomous and not counterpart
+        # The turn record's `counterpart` is set only on a dispatch wake.
+        # Near misses are recorded on turns someone sent, as before.
+        self_started = autonomous and not (
+            self._current_turn or {}).get('counterpart')
         recall = ([] if self_started or from_sensor
                   else self._recall(text, k=3,
                                     record_near_misses=not autonomous))
