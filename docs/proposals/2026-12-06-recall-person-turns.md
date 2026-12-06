@@ -70,12 +70,13 @@ Measures:
 1. `recall_hits` in `reasoning_trace.jsonl` is empty on every fired,
    scheduled and sensor turn, and has three entries on turns from Bruce.
 2. Her use of the `recall` tool on fired, scheduled and sensor turns.
-   Baseline: 11 turns in 30 days. Reported, no threshold.
+   Baseline: at most 11 turns in 30 days (the count includes peer turns).
+   Reported, no threshold.
 3. At the end, 30 fired, scheduled and sensor turns from the trial are drawn
    at random. For each, the old lookup is run offline on the turn's input
    and a grader, using the 2026-12-06 rubric, marks any memory that was
    needed and that the turn's own text did not already state. Baseline from
-   the sample above: 3 of 80 such turns.
+   the sample above: 2 of 70 such turns (50 fired or scheduled, 20 sensor).
 4. Contamination check: no row in `near_misses.jsonl` after the restart has
    a sensor report as its `query_head`.
 
