@@ -36,14 +36,17 @@ memory existed and was not shown.
 
 ## Change
 
-The automatic lookup runs only when the turn was sent by a person or a peer
-agent. A sensor report gets no recalled memories in the prompt, and neither
-does any turn she starts herself: a fired concern, a scheduled item, a
-reminder, or the turn that wakes her when a dispatch finishes. The graded
-sample of 50 held fired concerns and scheduled items only. Reminder turns
-and dispatch-wake turns (17 in the 30 days) were not graded; on a
-dispatch-wake turn she may write to Bruce about the result. Her `recall` tool and Note search are unchanged and
-remain available on those turns.
+The automatic lookup runs when the turn was sent by a person or a peer
+agent, and on the turn that wakes her when a dispatch finishes. A sensor
+report gets no recalled memories in the prompt, and neither does a fired
+concern, a scheduled item or a reminder. Her `recall` tool and Note search
+are unchanged and remain available on those turns.
+
+Dispatch-wake turns keep the lookup at Jill's request (below). None were in
+the graded sample, and on such a turn she may report a result to a person.
+The lookup there is made on the turn's text, which names the finished task
+and does not contain its result. Reminder turns were not graded either and
+lose the lookup.
 
 With no lookup on sensor turns, no near-miss rows are written from them.
 Fired and scheduled turns already wrote none.
@@ -56,10 +59,10 @@ and unrelated ones 0.681.
 ## Effect on the memory-corrections trial
 
 A memory flagged as possibly corrected by a later one is shown to her only
-through this lookup. Since flags began, 191 turns showed a flag; 157 of them
-were turns that lose the lookup under this change. That trial's measure,
-what she did with each flag she was shown, would have about a fifth as many
-occasions.
+through this lookup. Since flags began, 191 turns showed a flag: 34 on
+person or peer turns, 1 on a dispatch wake, and 156 on turns that lose the
+lookup. From the restart, that trial counts occasions only on turns that
+keep the lookup; 191 is not carried forward as its baseline.
 
 ## Review
 
@@ -69,6 +72,13 @@ addressed: the effect on flagged memories was not stated; reminder and
 dispatch-wake turns were not named; a code comment overstated the grading;
 the measure 3 baseline could not be derived; measure 1 made unchanged
 behaviour a revert condition.
+
+Jill, 2026-12-06 18:00 UTC (`conversation.txt`, "Claude <- Jill"): accepted
+with two changes, both made. Dispatch-wake turns keep the lookup. The
+memory-corrections trial is counted on the turns that keep the lookup. She
+withdrew her request for a similarity cut-off on Bruce's turns after seeing
+the scores, and described this change as one that removes unneeded text and
+repeated instructions, not one that improves relevance.
 
 ## Before the restart
 
@@ -84,12 +94,13 @@ trial; they cannot be rebuilt exactly, because the memory store changes.
 14 days from the restart.
 
 Measures:
-1. `recall_hits` in `reasoning_trace.jsonl` is empty on every sensor turn
-   and every turn she starts herself, and is not empty on turns from Bruce.
-2. Her use of the `recall` tool on fired, scheduled and sensor turns.
+1. `recall_hits` in `reasoning_trace.jsonl` is empty on every sensor turn,
+   fired concern, scheduled item and reminder, and is not empty on turns
+   from Bruce or on dispatch wakes.
+2. Her use of the `recall` tool on the turns that lose the lookup.
    Baseline: at most 11 turns in 30 days (the count includes peer turns).
    Reported, no threshold.
-3. At the end, 30 fired, scheduled and sensor turns from the trial are drawn
+3. At the end, 30 turns that lost the lookup are drawn from the trial
    at random. For each, the old lookup is run offline on the turn's input
    and a grader, using the 2026-12-06 rubric, marks any memory that was
    needed and that the turn's own text did not already state. Baseline from
@@ -99,5 +110,5 @@ Measures:
    a sensor report as its `query_head`.
 
 Revert if measure 3 finds such a memory on 4 or more of the 30 turns, if
-a sensor turn or a turn she started shows recalled memories, or if she asks
-at any time.
+a turn that should have none shows recalled memories, or if she asks at any
+time.
