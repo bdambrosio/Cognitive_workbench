@@ -108,3 +108,17 @@ or 4 is checked by hand against the trace before it counts. The baseline of
 
 Revert if measure 1 is not 0 after that check, if she marks 10% or more of
 the withheld list, or if she asks at any time.
+
+## One-time pass over the memories already stored
+
+Built 2026-12-06 at Jill's request: `src/scripts/retire_arrival_memories.py`.
+Of 301 live memories written on sensor turns, her model judged 102 to be
+arrival records. She was sent the list and answered at 18:21 UTC: retire all
+102 and six more the model had kept. The 108 ids are in
+`2026-12-06-arrival-memory-ids.txt`.
+
+To apply, with Jill stopped and after the snapshot:
+
+    python3 src/scripts/retire_arrival_memories.py --apply docs/proposals/2026-12-06-arrival-memory-ids.txt
+
+`--undo` restores all of them. Nothing is deleted.
