@@ -737,10 +737,18 @@ class ReflectionMixin:
 
             mems_written: List[str] = []
             if not memories and raw_memories:
-                # The texts are logged so the trial can grade what was lost.
-                logger.info(f"[{self.character_name}] reflection: not written "
-                            f"(silent sensor turn): "
-                            f"{json.dumps([m[0] for m in raw_memories])}")
+                # One row per withheld memory in memories.jsonl, so the
+                # trial can grade what was lost and a wanted one can be
+                # stored later with its category and polarity.
+                for text, category, polarity in raw_memories:
+                    self._write_memory_event({
+                        'event': 'withheld_silent_sensor_turn',
+                        'text': text, 'category': category,
+                        'polarity': polarity, 'entity': entity,
+                        'source': source, 'trigger': 'reflection'})
+                logger.info(f"[{self.character_name}] reflection: "
+                            f"{len(raw_memories)} memories not written "
+                            f"(silent sensor turn)")
                 raw_memories = []
             for text, category, polarity in raw_memories:
                 text = self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory')

@@ -2250,9 +2250,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # A sensor turn on which she said nothing writes no memories;
             # the other reflection stages still run. Of 147 memories
             # written on sensor turns from 2026-11-06 to 2026-12-06, 111
-            # came from such turns, and nearly all recorded only that a feed
-            # item or an email had arrived. `silent` is passed in because
-            # this job runs after the turn, when a later turn may have begun.
+            # came from such turns: 35 were lists of feed items, and in a
+            # sample of 16 of the other 76, 12 recorded only that an email
+            # had arrived. `silent` is passed in because this job runs
+            # after the turn, when a later turn may have begun.
             if from_sensor:
                 _stage('reflection', self._reflect_and_remember, source,
                        HUMAN_COUNTERPART, not silent)
