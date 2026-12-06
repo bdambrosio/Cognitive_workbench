@@ -65,6 +65,16 @@ four-entry reading above was not listed; one comment overstated the sample.
 The three call sites in the turn handler that pass "she said nothing" are
 not covered by a test.
 
+Jill, 2026-12-06 18:02 UTC (`conversation.txt`, "Claude <- Jill"): accepted
+with no change to the diff. She asks that:
+- the memories already stored be handled by a one-time pass that lists
+  candidates for her to confirm before they are retired, landing close to
+  this change, because each leaves open a path the other closes;
+- measure 3 be done once, at the end of the trial.
+She accepts losing decisions made on silent turns, and notes that she has no
+tool to store a memory during a turn, so the way to keep one is to say
+something on that turn.
+
 ## Before the restart
 
 Snapshot: copy `scenarios/jill_chat/Jill/` and
@@ -85,8 +95,8 @@ Measures, from `memories.jsonl` and `reasoning_trace.jsonl`:
    30 days.
 2. Memories written from sensor turns she spoke on. Baseline 36 in 30 days;
    reported, no threshold.
-3. The withheld rows. Jill is shown the list and marks the ones she would
-   have kept.
+3. The withheld rows. At the end of the trial Jill is shown the list and
+   marks the ones she would have kept.
 4. Contamination check: no memory written after the restart has a silent
    sensor turn as its `source_turn_seq`.
 
