@@ -2459,12 +2459,13 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # Auto-RAG: pull top-k durable memories that match this turn's input.
         # Injected next to the Companion block in the system prompt; no ReAct
         # tool call required. Cheap miss (one embedding query).
-        # Only on a turn someone sent, a person or a peer agent. A fired
-        # concern, a scheduled item and a sensor report get none. Graded
-        # 2026-12-06: of 150 memories shown on 50 such autonomous turns, 1
-        # was needed and 95 restated the turn's own instruction, which can
-        # read as a second source agreeing with it; on 30 sensor and peer
-        # turns, 4 of 90 were needed (docs/proposals/2026-12-06-recall-
+        # Only on a turn someone sent, a person or a peer agent. A turn she
+        # starts herself (a fired concern, a scheduled item, a reminder, a
+        # finished dispatch) and a sensor report get none. Graded
+        # 2026-12-06: of 150 memories shown on 50 fired and scheduled
+        # turns, 1 was needed and 95 were on the turn's topic without being
+        # needed, most of them restating its instruction; of 60 shown on 20
+        # sensor turns, 2 were needed (docs/proposals/2026-12-06-recall-
         # person-turns.md). The `recall` tool is unaffected.
         # With no lookup there are no near misses to record on those turns.
         recall = ([] if autonomous or from_sensor
