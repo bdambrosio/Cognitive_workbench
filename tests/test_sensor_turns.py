@@ -107,3 +107,99 @@ def test_entity_defaults_to_source_for_human_channels():
             return []
 
     assert _Loop()._reflect_and_remember('User') == ([], [], [])
+
+
+def _reflecting_loop(written):
+    """A loop that runs the real post-turn job and the real reflection, with
+    a reflection model that returns one memory and one user concern.
+    `written` collects what reaches the store or the memory event log."""
+    from types import SimpleNamespace
+    from chat.chat_loop import ChatLoop
+    from chat.reflection import ReflectionMixin
+
+    class _Loop(ReflectionMixin):
+        _memories_collection_id = 'Collection_1'
+        _companion_state = {}
+        character_name = 'Jill'
+        attribution_enabled = False
+        _post_turn_work = ChatLoop._post_turn_work
+
+        def _update_discourse_async(self, source):
+            pass
+
+        def _update_thread_centroids(self):
+            pass
+
+        def _persist_to_disk(self):
+            pass
+
+        def _build_dialog(self, source, limit=4):
+            return [{'source': source, 'text': '1 new message arrived'}]
+
+        def _top_active_agent_concerns(self, n=10):
+            return []
+
+        def _top_active_user_concerns(self, n=10):
+            return []
+
+        def _recall(self, q, k=3, threshold=0.5):
+            return []
+
+        def _load_pending_fire_outcomes(self):
+            return []
+
+        def _turn_thoughts(self, source):
+            return ''
+
+        def _near_miss_recurrent(self):
+            return []
+
+        def _llm_generate(self, *a, **k):
+            return SimpleNamespace(success=True, text={
+                'frame': 'none',
+                'memories': [{'text': 'An email from a shop arrived.',
+                              'category': 'fact', 'polarity': 'positive'}],
+                'user_concerns': [{'text': 'the shop order',
+                                   'context': 'Bruce is waiting on it.'}],
+                'user_concerns_updated': [], 'user_concerns_closed': [],
+                'agent_concerns': []})
+
+        def _remember(self, text, **kw):
+            written.append(('memory', text))
+            return True
+
+        def _add_user_concern(self, text, **kw):
+            written.append(('user_concern', text))
+            return True
+
+        def _write_memory_event(self, event):
+            written.append((event['event'], event['text']))
+
+    return _Loop()
+
+
+def test_silent_sensor_turn_writes_no_memory_but_keeps_its_concerns():
+    """Said nothing about a sensor report: what reflection extracted is
+    recorded as withheld, not stored as a memory. The concern stages are
+    not part of this rule."""
+    written = []
+    _reflecting_loop(written)._post_turn_work(
+        'sensor:mail-watcher', False, None, True, True)
+    assert written == [
+        ('withheld_silent_sensor_turn', 'An email from a shop arrived.'),
+        ('user_concern', 'the shop order')]
+
+
+def test_sensor_turn_she_spoke_on_still_writes_its_memory():
+    written = []
+    _reflecting_loop(written)._post_turn_work(
+        'sensor:mail-watcher', False, None, True, False)
+    assert ('memory', 'An email from a shop arrived.') in written
+
+
+def test_silent_turn_from_a_peer_still_writes_its_memory():
+    """The rule is for sensor reports. A peer's turn she does not answer
+    is an exchange with someone, and is reflected on as before."""
+    written = []
+    _reflecting_loop(written)._post_turn_work('Jack', False, None, False, True)
+    assert ('memory', 'An email from a shop arrived.') in written
