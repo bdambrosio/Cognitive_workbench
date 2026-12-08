@@ -62,6 +62,10 @@ instead of refused; a cut `tail` read began mid-line. One is left: `list`
 counts newline characters, so a file containing a bare carriage return
 would be numbered differently by `read`. Her files do not contain one.
 
+Jill, 2026-12-08 22:10 UTC (`conversation.txt`, "Claude <- Jill"): accepted,
+no changes to the trial terms. She ran the tests and the `tail` edge cases
+on the branch herself, and agreed to leave the carriage-return defect.
+
 ## Before the restart
 
 Nothing is written to her stored state by this change, so no snapshot is
