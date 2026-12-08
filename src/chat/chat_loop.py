@@ -1704,6 +1704,30 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             self._discourse_trackers[other_name] = tracker
         return tracker
 
+    def _previous_exchange(self, entity: str, message: str) -> str:
+        """What `entity` and this character said just before `message`, the
+        message now being handled, for the pass that chooses which memories
+        to show. The message is normally the last turn in the store and is
+        left out. Cut to the lengths that pass was measured with."""
+        try:
+            turns = self.store.get_recent_turns(entity, limit=3, scope='all')
+            if (turns and turns[-1].get('direction') == 'in'
+                    and str(turns[-1].get('text', '')) == message):
+                turns = turns[:-1]
+            turns = turns[-2:]
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] previous-exchange lookup "
+                           f"failed for {entity}: {e}")
+            return ''
+        lines = []
+        for t in turns:
+            said = str(t.get('text', ''))
+            if t.get('direction') == 'in':
+                lines.append(f"{entity}: {said[:600]}")
+            else:
+                lines.append(f"{self.character_name}: {said[:800]}")
+        return "\n".join(lines)
+
     def _build_dialog(self, entity: str, limit: int) -> List[Dict[str, str]]:
         """Build a list of {source, text} from the store, oldest-first."""
         turns = self.store.get_recent_turns(entity, limit=limit, scope='all')
@@ -2481,11 +2505,19 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # `recall` tool is unaffected.
         # The turn record's `counterpart` is set only on a dispatch wake.
         # Near misses are recorded on turns someone sent, as before.
+        # On a turn someone sent, one model call reads the ten nearest and
+        # keeps those the message needs, at most three (measured 2026-12-08,
+        # docs/proposals/2026-12-08-recall-judge.md). A dispatch wake was not
+        # measured and keeps the three nearest.
         self_started = autonomous and not (
             self._current_turn or {}).get('counterpart')
-        recall = ([] if self_started or from_sensor
-                  else self._recall(text, k=3,
-                                    record_near_misses=not autonomous))
+        if self_started or from_sensor:
+            recall = []
+        elif autonomous:
+            recall = self._recall(text, k=3)
+        else:
+            recall = self._recall_for_message(
+                text, source, self._previous_exchange(source, text))
         # Concerns surface: user_concerns (top by strength) + agent_concerns
         # (top by activation). Two separate lists — the prompt builder
         # renders each in its own section. No firing on user turns;

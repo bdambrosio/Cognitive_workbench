@@ -1,0 +1,313 @@
+diff --git a/src/chat/chat_loop.py b/src/chat/chat_loop.py
+index 51d97c29..fccbef29 100644
+--- a/src/chat/chat_loop.py
++++ b/src/chat/chat_loop.py
+@@ -1704,6 +1704,30 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+             self._discourse_trackers[other_name] = tracker
+         return tracker
+ 
++    def _previous_exchange(self, entity: str, message: str) -> str:
++        """What `entity` and this character said just before `message`, the
++        message now being handled, for the pass that chooses which memories
++        to show. The message is normally the last turn in the store and is
++        left out. Cut to the lengths that pass was measured with."""
++        try:
++            turns = self.store.get_recent_turns(entity, limit=3, scope='all')
++            if (turns and turns[-1].get('direction') == 'in'
++                    and str(turns[-1].get('text', '')) == message):
++                turns = turns[:-1]
++            turns = turns[-2:]
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] previous-exchange lookup "
++                           f"failed for {entity}: {e}")
++            return ''
++        lines = []
++        for t in turns:
++            said = str(t.get('text', ''))
++            if t.get('direction') == 'in':
++                lines.append(f"{entity}: {said[:600]}")
++            else:
++                lines.append(f"{self.character_name}: {said[:800]}")
++        return "\n".join(lines)
++
+     def _build_dialog(self, entity: str, limit: int) -> List[Dict[str, str]]:
+         """Build a list of {source, text} from the store, oldest-first."""
+         turns = self.store.get_recent_turns(entity, limit=limit, scope='all')
+@@ -2481,11 +2505,19 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+         # `recall` tool is unaffected.
+         # The turn record's `counterpart` is set only on a dispatch wake.
+         # Near misses are recorded on turns someone sent, as before.
++        # On a turn someone sent, one model call reads the ten nearest and
++        # keeps those the message needs, at most three (measured 2026-12-08,
++        # docs/proposals/2026-12-08-recall-judge.md). A dispatch wake was not
++        # measured and keeps the three nearest.
+         self_started = autonomous and not (
+             self._current_turn or {}).get('counterpart')
+-        recall = ([] if self_started or from_sensor
+-                  else self._recall(text, k=3,
+-                                    record_near_misses=not autonomous))
++        if self_started or from_sensor:
++            recall = []
++        elif autonomous:
++            recall = self._recall(text, k=3)
++        else:
++            recall = self._recall_for_message(
++                text, source, self._previous_exchange(source, text))
+         # Concerns surface: user_concerns (top by strength) + agent_concerns
+         # (top by activation). Two separate lists — the prompt builder
+         # renders each in its own section. No firing on user turns;
+diff --git a/src/chat/memories.py b/src/chat/memories.py
+index d07bcf51..76d6bbc2 100644
+--- a/src/chat/memories.py
++++ b/src/chat/memories.py
+@@ -66,6 +66,37 @@ def apply_memory_state(props: Dict[str, Any], op: str, by: Optional[str] = None,
+     return event
+ 
+ 
++def needed_memories_messages(agent: str, sender: str, previous_exchange: str,
++                             message: str, texts: List[str]) -> List[Dict[str, str]]:
++    """The request that asks which of the nearest memories a turn needs.
++    `texts` are shown as m1, m2, ... in the order given. The wording is the
++    one measured on 2026-12-08 (docs/proposals/2026-12-08-recall-judge.md),
++    with the agent's and the sender's names filled in."""
++    n = len(texts)
++    sys_msg = (
++        f"You choose which stored memories a chat agent named {agent} should be "
++        f"shown before answering a message from {sender}.\n\n"
++        f"You are given what {sender} and {agent} said just before, {sender}'s new "
++        f"message, and {n} stored memories with ids m1 to m{n}. The memories were "
++        "found by similarity to the message, and most of them are expected to be "
++        "of no use.\n\n"
++        f"A memory is needed when it states something {agent} would use to answer "
++        "this message correctly: a fact the answer depends on, a preference or "
++        f"rule from {sender} that applies to this specific message, or an earlier "
++        "decision that the answer would otherwise contradict or repeat.\n\n"
++        "A memory is not needed when it is about the same subject but the message "
++        "could be answered equally well without it, or when it only repeats what "
++        "the previous exchange already says.\n\n"
++        "Return the ids of the needed memories, at most three, most needed first. "
++        "Return an empty list when none is needed; that is the usual case. Answer "
++        'with JSON only: {"needed": ["m4"]}')
++    listing = "\n".join(f"m{i}: {t}" for i, t in enumerate(texts, 1))
++    user_msg = (f"PREVIOUS EXCHANGE\n{previous_exchange or '(none)'}\n"
++                f"NEW MESSAGE FROM {sender}\n{message}\n\nMEMORIES\n{listing}")
++    return [{'role': 'system', 'content': sys_msg},
++            {'role': 'user', 'content': user_msg}]
++
++
+ class MemoriesMixin:
+     """Mixin for ChatLoop — moved verbatim from chat_loop.py."""
+ 
+@@ -640,6 +671,91 @@ class MemoriesMixin:
+             logger.warning(f"[{self.character_name}] _recall failed: {e}")
+             return []
+ 
++    # How many of the nearest memories the second pass reads, and the most
++    # it may keep. Ten is where the needed memory was found on 2026-12-06
++    # (28 of 29); three is what the prompt showed before.
++    _RECALL_JUDGE_CANDIDATES = 10
++    _RECALL_JUDGE_KEEP = 3
++
++    def _recall_for_message(self, query: str, sender: str, previous_exchange: str
++                            ) -> List[Tuple[str, str, str, Optional[str], Optional[str]]]:
++        """The memories to show on a turn someone sent: the ten nearest are
++        read by one model call, which keeps those this message needs, at most
++        three and possibly none. Same tuples as _recall.
++
++        Similarity finds the needed memory but does not rank it first: graded
++        2026-12-06, 28 of 29 needed memories were among the ten nearest and
++        11 among the three shown. When the call fails or its answer cannot be
++        read, this returns what _recall(k=3) returns, which is what was shown
++        before this pass existed.
++
++        Near misses are recorded for ranks 4 to 6 of the candidates read,
++        leaving out any the pass kept, since a memory that was shown did not
++        come close to being shown. The candidates are ranked over a wider
++        fetch than _recall(k=3) uses, so these are not always the rows it
++        would have written."""
++        import random
++        import time
++        from utils.json_utils import repair_json_string
++        cands = self._recall(query, k=self._RECALL_JUDGE_CANDIDATES)
++        if not cands:
++            return []
++        order = list(range(len(cands)))
++        random.shuffle(order)   # as measured: the order shown says nothing about rank
++        picked: Optional[List[int]] = None
++        started = time.time()
++        try:
++            raw = self.backend.chat(
++                needed_memories_messages(self.character_name, sender,
++                                         previous_exchange, query,
++                                         [cands[j][0] for j in order]),
++                max_tokens=4096, cot_profile='none') or ''
++            answer = raw.rsplit('</think>', 1)[-1]
++            body = answer[answer.find('{'):answer.rfind('}') + 1]
++            parsed = repair_json_string(body) if body else None
++            ids = parsed.get('needed') if isinstance(parsed, dict) else None
++            # Every entry must be one of the ids shown. An answer with an
++            # entry that is not is unreadable as a whole: dropping the entry
++            # would show her nothing and record that the pass kept none.
++            nums = [re.fullmatch(r'm(\d+)', str(i).strip()) for i in ids] \
++                if isinstance(ids, list) else [None]
++            if all(m and 1 <= int(m.group(1)) <= len(order) for m in nums):
++                picked = []
++                for m in nums:
++                    j = order[int(m.group(1)) - 1]
++                    if j not in picked:
++                        picked.append(j)
++                picked = picked[:self._RECALL_JUDGE_KEEP]
++            else:
++                logger.warning(f"[{self.character_name}] recall pass answer "
++                               f"{answer.strip()[:60]!r} is not a list of the ids shown; "
++                               f"showing the three nearest")
++        except Exception as e:
++            logger.warning(f"[{self.character_name}] recall pass failed: {e}; "
++                           f"showing the three nearest")
++        if picked is None:
++            return self._recall(query, k=3, record_near_misses=True)
++        from utils.file_utils import append_jsonl
++        for j, (_t, _c, _p, nid, _ca, tel) in enumerate(cands):
++            if 3 <= j < 6 and j not in picked and nid:
++                append_jsonl(self._near_misses_path(),
++                             {'note_id': nid, 'final': tel['final'], 'emb': tel['emb'],
++                              'rank': tel['rank'], 'of': tel['of'],
++                              'query_head': (query or '')[:80]},
++                             character=self.character_name)
++        out = []
++        for j in picked:
++            text, cat, pol, nid, ca, tel = cands[j]
++            # The prompt's "closest not shown" line describes a cut by score.
++            # Here the cut was made by the pass, so there is no such line.
++            out.append((text, cat, pol, nid, ca,
++                        dict(tel, runner_up=None,
++                             kept={'n': len(picked), 'read': len(cands)})))
++        logger.info(f"[{self.character_name}] recall pass kept {len(out)} of "
++                    f"{len(cands)}: ranks {[cands[j][5]['rank'] for j in picked]}, "
++                    f"{time.time() - started:.1f}s")
++        return out
++
+     # ---- near misses ----------------------------------------------------
+     #
+     # A memory that ranks just below the cutoff is discarded at turn end,
+diff --git a/src/chat/prompts.py b/src/chat/prompts.py
+index 92253a5c..3ac2972b 100644
+--- a/src/chat/prompts.py
++++ b/src/chat/prompts.py
+@@ -541,9 +541,11 @@ class PromptsMixin:
+             # rather than positive facts.
+             grouped: Dict[str, List[str]] = {c: [] for c in _MEMORY_CATEGORIES}
+             runner_up = None
++            kept = None
+             for text, cat, pol, note_id, created_at, *_tel in recall:
+                 tel = _tel[0] if _tel else None
+                 runner_up = (tel or {}).get('runner_up') or runner_up
++                kept = (tel or {}).get('kept') or kept
+                 if cat not in grouped:
+                     cat = 'fact'
+                 marker = '[avoid] ' if pol == 'negative' else ''
+@@ -613,12 +615,17 @@ class PromptsMixin:
+                     "corrected by a later one, shown under it: judge which "
+                     "holds before relying on it, and settle it with the "
+                     "`memory` tool.\n\n"
+-                    "Each line carries the arithmetic that selected it: the "
++                    "Each line carries the arithmetic that ranked it: the "
+                     "embedding score, the age factor multiplied into it, the "
+                     "product, and its rank among the candidates that cleared "
+                     "the similarity threshold. Nothing else enters the "
+                     "ranking — a memory is not promoted for being a "
+                     "preference or for matching a concern.\n\n"
++                    + (f"A second pass, one model call, read the {kept['read']} "
++                       f"nearest by that ranking and kept the {kept['n']} shown "
++                       "here as the ones this message needs. It can be wrong "
++                       "in both directions; the `recall` tool searches the "
++                       "rest.\n\n" if kept else "")
+                     + "\n".join(body_lines)
+                     # THE MARGIN, AND WHETHER IT IS REAL. The best candidate
+                     # that did not make the cut. A winner shown alone cannot
+diff --git a/tests/test_recall_pass.py b/tests/test_recall_pass.py
+new file mode 100644
+index 00000000..c3a76c71
+--- /dev/null
++++ b/tests/test_recall_pass.py
+@@ -0,0 +1,80 @@
++"""The memories shown on a message turn are chosen by a second pass over the
++nearest ten (docs/proposals/2026-12-08-recall-judge.md). No model: the
++embedder is a word-hash, and the stand-in for the pass keeps the memories
++whose text contains a given word, wherever they rank."""
++import json
++import re
++import sys
++from pathlib import Path
++
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from test_own_notes import loop  # noqa: E402,F401  (fixture)
++
++QUERY = "which graphics card does the desktop serve the model from"
++NEAR = ["the desktop graphics card does serve the model from memory quickly",
++        "which graphics card the desktop does serve from is the larger card",
++        "the desktop does serve the model from the second graphics card slot",
++        "the model the desktop does serve from the graphics card was changed"]
++FAR = "the graphics card reserved for the model: the desktop keeps the smaller one free"
++
++
++class _Pass:
++    """Keeps the memories containing `word`; `answer` overrides the reply."""
++    def __init__(self, word, answer=None):
++        self.word, self.answer, self.asked = word, answer, 0
++
++    def chat(self, messages, **kw):
++        user = messages[-1]['content']
++        if 'MEMORIES\n' not in user:
++            return 'distinct'
++        self.asked += 1
++        if self.answer is not None:
++            return self.answer
++        lines = re.findall(r'^(m\d+): (.*)$', user.split('MEMORIES\n', 1)[1], re.M)
++        return json.dumps({'needed': [i for i, t in lines if self.word in t]})
++
++
++@pytest.fixture
++def mem(loop):  # noqa: F811
++    loop.backend = _Pass('reserved')
++    loop._persist_to_disk = lambda: None
++    loop.resource_manager.index_collection("Tester", "Collection_mem")
++    ids = [loop._remember(t, entity='User') for t in NEAR + [FAR]]
++    loop.ids = dict(zip(NEAR + [FAR], ids))
++    assert [r[0] for r in loop._recall(QUERY, k=10)].index(FAR) >= 3   # not among the three nearest
++    return loop
++
++
++def _near_missed(mem):
++    p = mem._near_misses_path()
++    return [json.loads(l)['note_id'] for l in p.read_text().splitlines()] if p.is_file() else []
++
++
++def test_the_memory_the_pass_names_is_shown_even_when_it_is_not_among_the_three_nearest(mem):
++    shown = mem._recall_for_message(QUERY, 'User', '')
++    assert [r[0] for r in shown] == [FAR]
++    assert mem.ids[FAR] not in _near_missed(mem)     # it was shown, so it did not come close
++
++
++def test_nothing_is_shown_when_the_pass_names_nothing(mem):
++    mem.backend = _Pass('no memory has this word')
++    assert mem._recall_for_message(QUERY, 'User', '') == []
++
++
++@pytest.mark.parametrize('answer', ['I think the second one.', '{"needed": "m1"}', '',
++                                    '{"needed": [4]}', '{"needed": ["m1", "m11"]}'])
++def test_an_answer_that_cannot_be_read_shows_the_three_nearest(mem, answer):
++    mem.backend = _Pass('reserved', answer=answer)
++    shown = mem._recall_for_message(QUERY, 'User', '')
++    assert mem.backend.asked == 1
++    assert [r[3] for r in shown] == [r[3] for r in mem._recall(QUERY, k=3)]
++
++
++def test_a_failed_call_shows_the_three_nearest(mem):
++    def boom(messages, **kw):
++        raise TimeoutError("backend down")
++    mem.backend.chat = boom
++    shown = mem._recall_for_message(QUERY, 'User', '')
++    assert [r[3] for r in shown] == [r[3] for r in mem._recall(QUERY, k=3)]
