@@ -541,9 +541,11 @@ class PromptsMixin:
             # rather than positive facts.
             grouped: Dict[str, List[str]] = {c: [] for c in _MEMORY_CATEGORIES}
             runner_up = None
+            kept = None
             for text, cat, pol, note_id, created_at, *_tel in recall:
                 tel = _tel[0] if _tel else None
                 runner_up = (tel or {}).get('runner_up') or runner_up
+                kept = (tel or {}).get('kept') or kept
                 if cat not in grouped:
                     cat = 'fact'
                 marker = '[avoid] ' if pol == 'negative' else ''
@@ -613,12 +615,17 @@ class PromptsMixin:
                     "corrected by a later one, shown under it: judge which "
                     "holds before relying on it, and settle it with the "
                     "`memory` tool.\n\n"
-                    "Each line carries the arithmetic that selected it: the "
+                    "Each line carries the arithmetic that ranked it: the "
                     "embedding score, the age factor multiplied into it, the "
                     "product, and its rank among the candidates that cleared "
                     "the similarity threshold. Nothing else enters the "
                     "ranking — a memory is not promoted for being a "
                     "preference or for matching a concern.\n\n"
+                    + (f"A second pass, one model call, read the {kept['read']} "
+                       f"nearest by that ranking and kept the {kept['n']} shown "
+                       "here as the ones this message needs. It can be wrong "
+                       "in both directions; the `recall` tool searches the "
+                       "rest.\n\n" if kept else "")
                     + "\n".join(body_lines)
                     # THE MARGIN, AND WHETHER IT IS REAL. The best candidate
                     # that did not make the cut. A winner shown alone cannot

@@ -66,6 +66,37 @@ def apply_memory_state(props: Dict[str, Any], op: str, by: Optional[str] = None,
     return event
 
 
+def needed_memories_messages(agent: str, sender: str, previous_exchange: str,
+                             message: str, texts: List[str]) -> List[Dict[str, str]]:
+    """The request that asks which of the nearest memories a turn needs.
+    `texts` are shown as m1, m2, ... in the order given. The wording is the
+    one measured on 2026-12-08 (docs/proposals/2026-12-08-recall-judge.md),
+    with the agent's and the sender's names filled in."""
+    n = len(texts)
+    sys_msg = (
+        f"You choose which stored memories a chat agent named {agent} should be "
+        f"shown before answering a message from {sender}.\n\n"
+        f"You are given what {sender} and {agent} said just before, {sender}'s new "
+        f"message, and {n} stored memories with ids m1 to m{n}. The memories were "
+        "found by similarity to the message, and most of them are expected to be "
+        "of no use.\n\n"
+        f"A memory is needed when it states something {agent} would use to answer "
+        "this message correctly: a fact the answer depends on, a preference or "
+        f"rule from {sender} that applies to this specific message, or an earlier "
+        "decision that the answer would otherwise contradict or repeat.\n\n"
+        "A memory is not needed when it is about the same subject but the message "
+        "could be answered equally well without it, or when it only repeats what "
+        "the previous exchange already says.\n\n"
+        "Return the ids of the needed memories, at most three, most needed first. "
+        "Return an empty list when none is needed; that is the usual case. Answer "
+        'with JSON only: {"needed": ["m4"]}')
+    listing = "\n".join(f"m{i}: {t}" for i, t in enumerate(texts, 1))
+    user_msg = (f"PREVIOUS EXCHANGE\n{previous_exchange or '(none)'}\n"
+                f"NEW MESSAGE FROM {sender}\n{message}\n\nMEMORIES\n{listing}")
+    return [{'role': 'system', 'content': sys_msg},
+            {'role': 'user', 'content': user_msg}]
+
+
 class MemoriesMixin:
     """Mixin for ChatLoop — moved verbatim from chat_loop.py."""
 
@@ -639,6 +670,83 @@ class MemoriesMixin:
         except Exception as e:
             logger.warning(f"[{self.character_name}] _recall failed: {e}")
             return []
+
+    # How many of the nearest memories the second pass reads, and the most
+    # it may keep. Ten is where the needed memory was found on 2026-12-06
+    # (28 of 29); three is what the prompt showed before.
+    _RECALL_JUDGE_CANDIDATES = 10
+    _RECALL_JUDGE_KEEP = 3
+
+    def _recall_for_message(self, query: str, sender: str, previous_exchange: str
+                            ) -> List[Tuple[str, str, str, Optional[str], Optional[str]]]:
+        """The memories to show on a turn someone sent: the ten nearest are
+        read by one model call, which keeps those this message needs, at most
+        three and possibly none. Same tuples as _recall.
+
+        Similarity finds the needed memory but does not rank it first: graded
+        2026-12-06, 28 of 29 needed memories were among the ten nearest and
+        11 among the three shown. When the call fails or its answer cannot be
+        read, this returns what _recall(k=3) returns, which is what was shown
+        before this pass existed.
+
+        Near misses are recorded as before for ranks 4 to 6, leaving out any
+        the pass kept, since a memory that was shown did not come close to
+        being shown."""
+        import random
+        from utils.json_utils import repair_json_string
+        cands = self._recall(query, k=self._RECALL_JUDGE_CANDIDATES)
+        if not cands:
+            return []
+        order = list(range(len(cands)))
+        random.shuffle(order)   # as measured: the order shown says nothing about rank
+        picked: Optional[List[int]] = None
+        try:
+            raw = self.backend.chat(
+                needed_memories_messages(self.character_name, sender,
+                                         previous_exchange, query,
+                                         [cands[j][0] for j in order]),
+                max_tokens=4096, cot_profile='none') or ''
+            answer = raw.rsplit('</think>', 1)[-1]
+            body = answer[answer.find('{'):answer.rfind('}') + 1]
+            parsed = repair_json_string(body) if body else None
+            ids = parsed.get('needed') if isinstance(parsed, dict) else None
+            if isinstance(ids, list):
+                picked = []
+                for i in ids:
+                    m = re.fullmatch(r'm(\d+)', str(i).strip())
+                    if m and 1 <= int(m.group(1)) <= len(order):
+                        j = order[int(m.group(1)) - 1]
+                        if j not in picked:
+                            picked.append(j)
+                picked = picked[:self._RECALL_JUDGE_KEEP]
+            else:
+                logger.warning(f"[{self.character_name}] recall pass answer "
+                               f"{answer.strip()[:60]!r} has no list of ids; "
+                               f"showing the three nearest")
+        except Exception as e:
+            logger.warning(f"[{self.character_name}] recall pass failed: {e}; "
+                           f"showing the three nearest")
+        if picked is None:
+            return self._recall(query, k=3, record_near_misses=True)
+        from utils.file_utils import append_jsonl
+        for j, (_t, _c, _p, nid, _ca, tel) in enumerate(cands):
+            if 3 <= j < 6 and j not in picked and nid:
+                append_jsonl(self._near_misses_path(),
+                             {'note_id': nid, 'final': tel['final'], 'emb': tel['emb'],
+                              'rank': tel['rank'], 'of': min(tel['of'], 6),
+                              'query_head': (query or '')[:80]},
+                             character=self.character_name)
+        out = []
+        for j in picked:
+            text, cat, pol, nid, ca, tel = cands[j]
+            # The prompt's "closest not shown" line describes a cut by score.
+            # Here the cut was made by the pass, so there is no such line.
+            out.append((text, cat, pol, nid, ca,
+                        dict(tel, runner_up=None,
+                             kept={'n': len(picked), 'read': len(cands)})))
+        logger.info(f"[{self.character_name}] recall pass kept {len(out)} of "
+                    f"{len(cands)}: ranks {[cands[j][5]['rank'] for j in picked]}")
+        return out
 
     # ---- near misses ----------------------------------------------------
     #
