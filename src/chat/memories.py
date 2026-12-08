@@ -698,6 +698,9 @@ class MemoriesMixin:
         import time
         from utils.json_utils import repair_json_string
         cands = self._recall(query, k=self._RECALL_JUDGE_CANDIDATES)
+        # What the prompt says when nothing is shown: None when no selection
+        # was made, else how many memories were read.
+        self._recall_read_none_kept = None
         if not cands:
             return []
         order = list(range(len(cands)))
@@ -735,6 +738,8 @@ class MemoriesMixin:
                            f"showing the three nearest")
         if picked is None:
             return self._recall(query, k=3, record_near_misses=True)
+        if not picked:
+            self._recall_read_none_kept = len(cands)
         from utils.file_utils import append_jsonl
         for j, (_t, _c, _p, nid, _ca, tel) in enumerate(cands):
             if 3 <= j < 6 and j not in picked and nid:

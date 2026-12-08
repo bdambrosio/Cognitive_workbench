@@ -65,8 +65,14 @@ def _build_system_prompt(memory_dir: Path, thread_context: str = "") -> str:
         "prose. No markdown fences. No multiple objects per emission.\n"
         "\n"
         "## PROCEDURE\n"
-        "1. First iter: read `conversation.txt` whole. Most questions "
-        "are answerable from there.\n"
+        "1. Start in `conversation.txt`. It holds every message, oldest "
+        "first, and is far too long to read whole. Choose by the question:\n"
+        "   - about a recent time (\"last night\", \"this morning\", "
+        "\"the last thing we discussed\") → read the END of the file: "
+        "`read` with `tail`. To go further back, `read` with `start_line` "
+        "and `end_line`, using the line numbers shown.\n"
+        "   - about a topic, a name or a phrase → grep a LITERAL phrase "
+        "from the question, then read around the hit.\n"
         "2. If you find the answer → respond with line citation. Done.\n"
         "3. Only if not found, switch file by question type:\n"
         "   - user state / preferences / what's on their mind → "
@@ -88,15 +94,13 @@ def _build_system_prompt(memory_dir: Path, thread_context: str = "") -> str:
         "log → grep the id in `memories.jsonl`: the write record carries "
         "the memory's text, and a later `retired`/`supersedes` record says "
         "it was withdrawn. Memories older than the event log have no row.\n"
-        "4. If conversation.txt was too long to read whole (>200 "
-        "lines), grep a LITERAL phrase from the question first, then "
-        "narrow read.\n"
-        "5. If no file has it → respond \"I don't see that in memory\" "
+        "4. If no file has it → respond \"I don't see that in memory\" "
         "— DO NOT fabricate.\n"
         "\n"
         "## Tools\n"
         '- `{"thought":"...","tool":"list"}`\n'
         '- `{"thought":"...","tool":"read","file":"<name>","start_line":<int?>,"end_line":<int?>}`\n'
+        '- `{"thought":"...","tool":"read","file":"<name>","tail":<int>}` — the last <int> lines\n'
         '- `{"thought":"...","tool":"grep","pattern":"<regex>","file":"<name>?"}`\n'
         '- `{"thought":"...","tool":"respond","text":"<answer>"}`\n'
         "\n"
@@ -104,7 +108,12 @@ def _build_system_prompt(memory_dir: Path, thread_context: str = "") -> str:
         "- grep is for LITERAL strings only (names, tickers, exact "
         "phrases). For concept/synonym matching → read whole files.\n"
         "- Cite line numbers when answering.\n"
-        "- Read cap ~10K chars/call. 10 iters total.\n"
+        "- Read cap ~10K chars/call. 10 iters total. `list` gives each "
+        "file's length in lines.\n"
+        "- Timestamps in the files are UTC. The query states the time now "
+        "in UTC and in local time; a time of day in the query is local "
+        "unless it says UTC, so \"last night\" can fall on the next UTC "
+        "date.\n"
         "- `reasoning_trace.jsonl`: line N = turn N. Reads/greps return "
         "structured records with refs auto-dereferenced one level.\n"
         "\n"
@@ -248,6 +257,18 @@ def _format_jsonl_record(rec: Dict[str, Any],
     return "\n".join(lines)
 
 
+def _count_lines(path: Path) -> int:
+    """Lines in a file, counted in blocks so a large archive is not held in
+    memory. A last line with no newline counts."""
+    n = 0
+    last = b'\n'
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            n += block.count(b'\n')
+            last = block[-1:]
+    return n + (0 if last == b'\n' else 1)
+
+
 def _tool_list(memory_dir: Path) -> str:
     if not memory_dir.is_dir():
         return f"(memory dir does not exist: {memory_dir})"
@@ -259,14 +280,34 @@ def _tool_list(memory_dir: Path) -> str:
             stat = p.stat()
             mtime = datetime.fromtimestamp(
                 stat.st_mtime, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
-            rows.append(f"{p.name}\t{stat.st_size} bytes\t{mtime}")
+            rows.append(f"{p.name}\t{stat.st_size} bytes\t"
+                        f"{_count_lines(p)} lines\t{mtime}")
         except Exception:
             continue
     return "\n".join(rows) if rows else "(empty)"
 
 
+def _keep_end(out: str) -> str:
+    """Cut a `tail` read to the cap from the front: the caller asked for the
+    end of the file, so the end is what must survive."""
+    if len(out) <= _MAX_READ_CHARS:
+        return out
+    return (f"…(the start of this range was cut; {len(out)} chars, capped at "
+            f"{_MAX_READ_CHARS}; ask for a smaller tail)\n"
+            + out[-_MAX_READ_CHARS:])
+
+
 def _tool_read(memory_dir: Path, name: str,
-               start_line: Optional[int], end_line: Optional[int]) -> str:
+               start_line: Optional[int], end_line: Optional[int],
+               tail: Optional[int] = None) -> str:
+    """`tail` N reads the last N lines (records, for .jsonl) and replaces
+    any line range given."""
+    try:
+        tail = int(tail) if tail else None
+    except (TypeError, ValueError):
+        return f"(read: tail must be a number of lines, got {tail!r})"
+    if tail is not None and tail < 1:
+        return f"(read: tail must be at least 1, got {tail})"
     path = _safe_resolve(memory_dir, name)
     if path is None:
         return f"(read: invalid or out-of-scope file: {name!r})"
@@ -282,12 +323,16 @@ def _tool_read(memory_dir: Path, name: str,
             return "(read: file empty)"
         s = max(1, int(start_line)) if start_line else 1
         e = min(n, int(end_line)) if end_line else n
+        if tail:
+            s, e = max(1, n - tail + 1), n
         if s > n:
             return f"(read: start_line {s} > file length {n} records)"
         chunks = []
         for i in range(s, e + 1):
             chunks.append(_format_jsonl_record(records[i - 1], records))
         out = "\n\n".join(chunks)
+        if tail:
+            return _keep_end(out)
         if len(out) > _MAX_READ_CHARS:
             return (out[:_MAX_READ_CHARS]
                     + f"\n…(truncated; {len(out)} chars total, capped at "
@@ -303,10 +348,14 @@ def _tool_read(memory_dir: Path, name: str,
     n = len(lines)
     s = max(1, int(start_line)) if start_line else 1
     e = min(n, int(end_line)) if end_line else n
+    if tail:
+        s, e = max(1, n - tail + 1), n
     if s > n:
         return f"(read: start_line {s} > file length {n})"
     selected = lines[s - 1:e]
     out = ''.join(f"{s + i}|{ln}" for i, ln in enumerate(selected))
+    if tail and out:
+        return _keep_end(out)
     if len(out) > _MAX_READ_CHARS:
         return (out[:_MAX_READ_CHARS] +
                 f"\n…(truncated; {len(out)} chars total, capped at "
@@ -440,7 +489,8 @@ class RecallSubagent(Subagent):
             'list': lambda a: _tool_list(self.memory_dir),
             'read': lambda a: _tool_read(self.memory_dir, a.get('file', ''),
                                          a.get('start_line'),
-                                         a.get('end_line')),
+                                         a.get('end_line'),
+                                         a.get('tail')),
             'grep': lambda a: _tool_grep(self.memory_dir,
                                          a.get('pattern', ''), a.get('file')),
         }
@@ -475,6 +525,13 @@ def recall(query: str, memory_dir: Path, llm_backend,
         reasoning_effort: forwarded to the backend per call; None means
             the field is never sent (launcher --reasoning sets it).
     """
+    # The files are stamped in UTC and the person asking speaks in local
+    # time: on 2026-12-08 "last night" was searched as the UTC date of the
+    # previous day and the evening, which fell on the next UTC date, was
+    # never read.
+    now = datetime.now(timezone.utc)
+    query = (f"{query.strip()}\n(Time now: {now:%Y-%m-%d %H:%M} UTC, which is "
+             f"{now.astimezone():%Y-%m-%d %H:%M %Z} local.)")
     return RecallSubagent(
         memory_dir, llm_backend, trace_dir,
         system_prompt_builder=system_prompt_builder,
