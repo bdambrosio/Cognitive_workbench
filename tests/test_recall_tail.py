@@ -33,6 +33,8 @@ def test_a_tail_longer_than_the_cap_keeps_the_end_and_says_the_start_was_cut(tmp
     assert out.rstrip().endswith('500|500 ' + 'x' * 200)
     assert '101|101 ' not in out                 # the first line asked for did not fit
     assert out.startswith('…(the start of this range was cut')
+    first = out.split('\n')[1]
+    assert first.split('|')[0] == first.split('|')[1].split(' ')[0]   # a whole line, with its number
 
 
 def test_list_gives_each_file_length_in_lines(tmp_path):

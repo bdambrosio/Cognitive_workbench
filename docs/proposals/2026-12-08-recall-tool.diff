@@ -78,7 +78,7 @@ index 3ac2972b..1e9986fc 100644
          # `source` this was empty on every autonomous fire.
          disc = self._discourse_state.get(
 diff --git a/src/chat/subagents/recall.py b/src/chat/subagents/recall.py
-index e6caef0b..e5d49868 100644
+index e6caef0b..8ec78413 100644
 --- a/src/chat/subagents/recall.py
 +++ b/src/chat/subagents/recall.py
 @@ -65,8 +65,14 @@ def _build_system_prompt(memory_dir: Path, thread_context: str = "") -> str:
@@ -149,7 +149,7 @@ index e6caef0b..e5d49868 100644
  def _tool_list(memory_dir: Path) -> str:
      if not memory_dir.is_dir():
          return f"(memory dir does not exist: {memory_dir})"
-@@ -259,14 +280,34 @@ def _tool_list(memory_dir: Path) -> str:
+@@ -259,14 +280,36 @@ def _tool_list(memory_dir: Path) -> str:
              stat = p.stat()
              mtime = datetime.fromtimestamp(
                  stat.st_mtime, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
@@ -166,9 +166,11 @@ index e6caef0b..e5d49868 100644
 +    end of the file, so the end is what must survive."""
 +    if len(out) <= _MAX_READ_CHARS:
 +        return out
++    kept = out[-_MAX_READ_CHARS:]
++    # Start at a line boundary, so the first line shown has its number.
++    kept = kept[kept.find('\n') + 1:]
 +    return (f"…(the start of this range was cut; {len(out)} chars, capped at "
-+            f"{_MAX_READ_CHARS}; ask for a smaller tail)\n"
-+            + out[-_MAX_READ_CHARS:])
++            f"{_MAX_READ_CHARS}; ask for a smaller tail)\n" + kept)
 +
 +
  def _tool_read(memory_dir: Path, name: str,
@@ -178,7 +180,7 @@ index e6caef0b..e5d49868 100644
 +    """`tail` N reads the last N lines (records, for .jsonl) and replaces
 +    any line range given."""
 +    try:
-+        tail = int(tail) if tail else None
++        tail = int(tail) if tail is not None else None
 +    except (TypeError, ValueError):
 +        return f"(read: tail must be a number of lines, got {tail!r})"
 +    if tail is not None and tail < 1:
@@ -186,7 +188,7 @@ index e6caef0b..e5d49868 100644
      path = _safe_resolve(memory_dir, name)
      if path is None:
          return f"(read: invalid or out-of-scope file: {name!r})"
-@@ -282,12 +323,16 @@ def _tool_read(memory_dir: Path, name: str,
+@@ -282,12 +325,16 @@ def _tool_read(memory_dir: Path, name: str,
              return "(read: file empty)"
          s = max(1, int(start_line)) if start_line else 1
          e = min(n, int(end_line)) if end_line else n
@@ -203,7 +205,7 @@ index e6caef0b..e5d49868 100644
          if len(out) > _MAX_READ_CHARS:
              return (out[:_MAX_READ_CHARS]
                      + f"\n…(truncated; {len(out)} chars total, capped at "
-@@ -303,10 +348,14 @@ def _tool_read(memory_dir: Path, name: str,
+@@ -303,10 +350,14 @@ def _tool_read(memory_dir: Path, name: str,
      n = len(lines)
      s = max(1, int(start_line)) if start_line else 1
      e = min(n, int(end_line)) if end_line else n
@@ -218,7 +220,7 @@ index e6caef0b..e5d49868 100644
      if len(out) > _MAX_READ_CHARS:
          return (out[:_MAX_READ_CHARS] +
                  f"\n…(truncated; {len(out)} chars total, capped at "
-@@ -440,7 +489,8 @@ class RecallSubagent(Subagent):
+@@ -440,7 +491,8 @@ class RecallSubagent(Subagent):
              'list': lambda a: _tool_list(self.memory_dir),
              'read': lambda a: _tool_read(self.memory_dir, a.get('file', ''),
                                           a.get('start_line'),
@@ -228,7 +230,7 @@ index e6caef0b..e5d49868 100644
              'grep': lambda a: _tool_grep(self.memory_dir,
                                           a.get('pattern', ''), a.get('file')),
          }
-@@ -475,6 +525,13 @@ def recall(query: str, memory_dir: Path, llm_backend,
+@@ -475,6 +527,15 @@ def recall(query: str, memory_dir: Path, llm_backend,
          reasoning_effort: forwarded to the backend per call; None means
              the field is never sent (launcher --reasoning sets it).
      """
@@ -237,17 +239,19 @@ index e6caef0b..e5d49868 100644
 +    # previous day and the evening, which fell on the next UTC date, was
 +    # never read.
 +    now = datetime.now(timezone.utc)
-+    query = (f"{query.strip()}\n(Time now: {now:%Y-%m-%d %H:%M} UTC, which is "
-+             f"{now.astimezone():%Y-%m-%d %H:%M %Z} local.)")
++    # An empty query is left empty, so the subagent's own guard refuses it.
++    if query and query.strip():
++        query = (f"{query.strip()}\n(Time now: {now:%Y-%m-%d %H:%M} UTC, which "
++                 f"is {now.astimezone():%Y-%m-%d %H:%M %Z} local.)")
      return RecallSubagent(
          memory_dir, llm_backend, trace_dir,
          system_prompt_builder=system_prompt_builder,
 diff --git a/tests/test_recall_tail.py b/tests/test_recall_tail.py
 new file mode 100644
-index 00000000..0e1a289c
+index 00000000..3e926aff
 --- /dev/null
 +++ b/tests/test_recall_tail.py
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,43 @@
 +"""The recall subagent can read the end of a long record.
 +
 +From a live fault (2026-12-08): asked what was last discussed the night
@@ -283,6 +287,8 @@ index 00000000..0e1a289c
 +    assert out.rstrip().endswith('500|500 ' + 'x' * 200)
 +    assert '101|101 ' not in out                 # the first line asked for did not fit
 +    assert out.startswith('…(the start of this range was cut')
++    first = out.split('\n')[1]
++    assert first.split('|')[0] == first.split('|')[1].split(' ')[0]   # a whole line, with its number
 +
 +
 +def test_list_gives_each_file_length_in_lines(tmp_path):

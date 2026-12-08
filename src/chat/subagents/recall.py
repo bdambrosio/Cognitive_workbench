@@ -292,9 +292,11 @@ def _keep_end(out: str) -> str:
     end of the file, so the end is what must survive."""
     if len(out) <= _MAX_READ_CHARS:
         return out
+    kept = out[-_MAX_READ_CHARS:]
+    # Start at a line boundary, so the first line shown has its number.
+    kept = kept[kept.find('\n') + 1:]
     return (f"…(the start of this range was cut; {len(out)} chars, capped at "
-            f"{_MAX_READ_CHARS}; ask for a smaller tail)\n"
-            + out[-_MAX_READ_CHARS:])
+            f"{_MAX_READ_CHARS}; ask for a smaller tail)\n" + kept)
 
 
 def _tool_read(memory_dir: Path, name: str,
@@ -303,7 +305,7 @@ def _tool_read(memory_dir: Path, name: str,
     """`tail` N reads the last N lines (records, for .jsonl) and replaces
     any line range given."""
     try:
-        tail = int(tail) if tail else None
+        tail = int(tail) if tail is not None else None
     except (TypeError, ValueError):
         return f"(read: tail must be a number of lines, got {tail!r})"
     if tail is not None and tail < 1:
@@ -530,8 +532,10 @@ def recall(query: str, memory_dir: Path, llm_backend,
     # previous day and the evening, which fell on the next UTC date, was
     # never read.
     now = datetime.now(timezone.utc)
-    query = (f"{query.strip()}\n(Time now: {now:%Y-%m-%d %H:%M} UTC, which is "
-             f"{now.astimezone():%Y-%m-%d %H:%M %Z} local.)")
+    # An empty query is left empty, so the subagent's own guard refuses it.
+    if query and query.strip():
+        query = (f"{query.strip()}\n(Time now: {now:%Y-%m-%d %H:%M} UTC, which "
+                 f"is {now.astimezone():%Y-%m-%d %H:%M %Z} local.)")
     return RecallSubagent(
         memory_dir, llm_backend, trace_dir,
         system_prompt_builder=system_prompt_builder,

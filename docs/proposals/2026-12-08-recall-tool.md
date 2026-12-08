@@ -53,6 +53,15 @@ Her prompt:
 Not changed: what the step selects, grep's limits, the 10-step limit, and
 what the tool returns when it reaches the limit.
 
+## Review
+
+Fresh-context review, 2026-12-08, before this reached Jill. Four defects.
+Three are fixed: the time line made an empty query non-empty, so the
+subagent's guard against one no longer applied; `tail` 0 was ignored
+instead of refused; a cut `tail` read began mid-line. One is left: `list`
+counts newline characters, so a file containing a bare carriage return
+would be numbered differently by `read`. Her files do not contain one.
+
 ## Before the restart
 
 Nothing is written to her stored state by this change, so no snapshot is
