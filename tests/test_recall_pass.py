@@ -63,7 +63,8 @@ def test_nothing_is_shown_when_the_pass_names_nothing(mem):
     assert mem._recall_for_message(QUERY, 'User', '') == []
 
 
-@pytest.mark.parametrize('answer', ['I think the second one.', '{"needed": "m1"}', ''])
+@pytest.mark.parametrize('answer', ['I think the second one.', '{"needed": "m1"}', '',
+                                    '{"needed": [4]}', '{"needed": ["m1", "m11"]}'])
 def test_an_answer_that_cannot_be_read_shows_the_three_nearest(mem, answer):
     mem.backend = _Pass('reserved', answer=answer)
     shown = mem._recall_for_message(QUERY, 'User', '')

@@ -1,18 +1,22 @@
 diff --git a/src/chat/chat_loop.py b/src/chat/chat_loop.py
-index 51d97c29..9ffa9e4d 100644
+index 51d97c29..fccbef29 100644
 --- a/src/chat/chat_loop.py
 +++ b/src/chat/chat_loop.py
-@@ -1704,6 +1704,26 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+@@ -1704,6 +1704,30 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
              self._discourse_trackers[other_name] = tracker
          return tracker
  
-+    def _previous_exchange(self, entity: str) -> str:
-+        """What `entity` and this character said just before the message now
-+        being handled, for the pass that chooses which memories to show. The
-+        message itself is already the last turn in the store. Cut to the
-+        lengths that pass was measured with."""
++    def _previous_exchange(self, entity: str, message: str) -> str:
++        """What `entity` and this character said just before `message`, the
++        message now being handled, for the pass that chooses which memories
++        to show. The message is normally the last turn in the store and is
++        left out. Cut to the lengths that pass was measured with."""
 +        try:
-+            turns = self.store.get_recent_turns(entity, limit=3, scope='all')[:-1]
++            turns = self.store.get_recent_turns(entity, limit=3, scope='all')
++            if (turns and turns[-1].get('direction') == 'in'
++                    and str(turns[-1].get('text', '')) == message):
++                turns = turns[:-1]
++            turns = turns[-2:]
 +        except Exception as e:
 +            logger.warning(f"[{self.character_name}] previous-exchange lookup "
 +                           f"failed for {entity}: {e}")
@@ -29,7 +33,7 @@ index 51d97c29..9ffa9e4d 100644
      def _build_dialog(self, entity: str, limit: int) -> List[Dict[str, str]]:
          """Build a list of {source, text} from the store, oldest-first."""
          turns = self.store.get_recent_turns(entity, limit=limit, scope='all')
-@@ -2481,11 +2501,19 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+@@ -2481,11 +2505,19 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
          # `recall` tool is unaffected.
          # The turn record's `counterpart` is set only on a dispatch wake.
          # Near misses are recorded on turns someone sent, as before.
@@ -48,12 +52,12 @@ index 51d97c29..9ffa9e4d 100644
 +            recall = self._recall(text, k=3)
 +        else:
 +            recall = self._recall_for_message(
-+                text, source, self._previous_exchange(source))
++                text, source, self._previous_exchange(source, text))
          # Concerns surface: user_concerns (top by strength) + agent_concerns
          # (top by activation). Two separate lists — the prompt builder
          # renders each in its own section. No firing on user turns;
 diff --git a/src/chat/memories.py b/src/chat/memories.py
-index d07bcf51..475d58dd 100644
+index d07bcf51..76d6bbc2 100644
 --- a/src/chat/memories.py
 +++ b/src/chat/memories.py
 @@ -66,6 +66,37 @@ def apply_memory_state(props: Dict[str, Any], op: str, by: Optional[str] = None,
@@ -94,7 +98,7 @@ index d07bcf51..475d58dd 100644
  class MemoriesMixin:
      """Mixin for ChatLoop — moved verbatim from chat_loop.py."""
  
-@@ -640,6 +671,83 @@ class MemoriesMixin:
+@@ -640,6 +671,91 @@ class MemoriesMixin:
              logger.warning(f"[{self.character_name}] _recall failed: {e}")
              return []
  
@@ -116,10 +120,13 @@ index d07bcf51..475d58dd 100644
 +        read, this returns what _recall(k=3) returns, which is what was shown
 +        before this pass existed.
 +
-+        Near misses are recorded as before for ranks 4 to 6, leaving out any
-+        the pass kept, since a memory that was shown did not come close to
-+        being shown."""
++        Near misses are recorded for ranks 4 to 6 of the candidates read,
++        leaving out any the pass kept, since a memory that was shown did not
++        come close to being shown. The candidates are ranked over a wider
++        fetch than _recall(k=3) uses, so these are not always the rows it
++        would have written."""
 +        import random
++        import time
 +        from utils.json_utils import repair_json_string
 +        cands = self._recall(query, k=self._RECALL_JUDGE_CANDIDATES)
 +        if not cands:
@@ -127,6 +134,7 @@ index d07bcf51..475d58dd 100644
 +        order = list(range(len(cands)))
 +        random.shuffle(order)   # as measured: the order shown says nothing about rank
 +        picked: Optional[List[int]] = None
++        started = time.time()
 +        try:
 +            raw = self.backend.chat(
 +                needed_memories_messages(self.character_name, sender,
@@ -137,18 +145,21 @@ index d07bcf51..475d58dd 100644
 +            body = answer[answer.find('{'):answer.rfind('}') + 1]
 +            parsed = repair_json_string(body) if body else None
 +            ids = parsed.get('needed') if isinstance(parsed, dict) else None
-+            if isinstance(ids, list):
++            # Every entry must be one of the ids shown. An answer with an
++            # entry that is not is unreadable as a whole: dropping the entry
++            # would show her nothing and record that the pass kept none.
++            nums = [re.fullmatch(r'm(\d+)', str(i).strip()) for i in ids] \
++                if isinstance(ids, list) else [None]
++            if all(m and 1 <= int(m.group(1)) <= len(order) for m in nums):
 +                picked = []
-+                for i in ids:
-+                    m = re.fullmatch(r'm(\d+)', str(i).strip())
-+                    if m and 1 <= int(m.group(1)) <= len(order):
-+                        j = order[int(m.group(1)) - 1]
-+                        if j not in picked:
-+                            picked.append(j)
++                for m in nums:
++                    j = order[int(m.group(1)) - 1]
++                    if j not in picked:
++                        picked.append(j)
 +                picked = picked[:self._RECALL_JUDGE_KEEP]
 +            else:
 +                logger.warning(f"[{self.character_name}] recall pass answer "
-+                               f"{answer.strip()[:60]!r} has no list of ids; "
++                               f"{answer.strip()[:60]!r} is not a list of the ids shown; "
 +                               f"showing the three nearest")
 +        except Exception as e:
 +            logger.warning(f"[{self.character_name}] recall pass failed: {e}; "
@@ -160,7 +171,7 @@ index d07bcf51..475d58dd 100644
 +            if 3 <= j < 6 and j not in picked and nid:
 +                append_jsonl(self._near_misses_path(),
 +                             {'note_id': nid, 'final': tel['final'], 'emb': tel['emb'],
-+                              'rank': tel['rank'], 'of': min(tel['of'], 6),
++                              'rank': tel['rank'], 'of': tel['of'],
 +                              'query_head': (query or '')[:80]},
 +                             character=self.character_name)
 +        out = []
@@ -172,7 +183,8 @@ index d07bcf51..475d58dd 100644
 +                        dict(tel, runner_up=None,
 +                             kept={'n': len(picked), 'read': len(cands)})))
 +        logger.info(f"[{self.character_name}] recall pass kept {len(out)} of "
-+                    f"{len(cands)}: ranks {[cands[j][5]['rank'] for j in picked]}")
++                    f"{len(cands)}: ranks {[cands[j][5]['rank'] for j in picked]}, "
++                    f"{time.time() - started:.1f}s")
 +        return out
 +
      # ---- near misses ----------------------------------------------------
@@ -215,10 +227,10 @@ index 92253a5c..3ac2972b 100644
                      # that did not make the cut. A winner shown alone cannot
 diff --git a/tests/test_recall_pass.py b/tests/test_recall_pass.py
 new file mode 100644
-index 00000000..74744e0d
+index 00000000..c3a76c71
 --- /dev/null
 +++ b/tests/test_recall_pass.py
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,80 @@
 +"""The memories shown on a message turn are chosen by a second pass over the
 +nearest ten (docs/proposals/2026-12-08-recall-judge.md). No model: the
 +embedder is a word-hash, and the stand-in for the pass keeps the memories
@@ -284,7 +296,8 @@ index 00000000..74744e0d
 +    assert mem._recall_for_message(QUERY, 'User', '') == []
 +
 +
-+@pytest.mark.parametrize('answer', ['I think the second one.', '{"needed": "m1"}', ''])
++@pytest.mark.parametrize('answer', ['I think the second one.', '{"needed": "m1"}', '',
++                                    '{"needed": [4]}', '{"needed": ["m1", "m11"]}'])
 +def test_an_answer_that_cannot_be_read_shows_the_three_nearest(mem, answer):
 +    mem.backend = _Pass('reserved', answer=answer)
 +    shown = mem._recall_for_message(QUERY, 'User', '')

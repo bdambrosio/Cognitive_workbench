@@ -24,8 +24,8 @@ the memories the message needs: at most three, and none when none is
 needed. Those are shown. The call uses her model's default reasoning level
 (medium on the current model) and its configured temperature.
 
-- When the call fails or its answer cannot be read, she is shown the three
-  nearest, as now.
+- When the call fails, or its answer is not a list of the ids it was
+  shown, she is shown the three nearest, as now.
 - When the pass keeps none, the recalled-memories section is absent from
   her prompt, as it already is on sensor turns.
 - When the pass ran, the section says so: how many it read, how many it
@@ -34,8 +34,10 @@ needed. Those are shown. The call uses her model's default reasoning level
   was not made by score.
 - The turn that wakes her when a dispatch finishes keeps the three nearest.
   It was not measured.
-- Near-miss rows are written as now for ranks 4 to 6, leaving out a memory
-  the pass kept.
+- Near-miss rows are written for ranks 4 to 6 of the ten candidates,
+  leaving out a memory the pass kept. The ten are ranked over a wider fetch
+  (20) than the present one (6), so these are not always the rows written
+  now, and a memory withdrawn from the first six is replaced by the next.
 - The `recall` tool is unchanged.
 
 ## Measurement
@@ -81,15 +83,32 @@ Snapshot: copy `scenarios/jill_chat/Jill/` and
 `scenarios/jill_chat/resources/Jill/`.
 
 Rollback: revert the merge and restart. The change writes nothing except
-near-miss rows, and writes fewer of those than now. Rows that would have
-been written for memories the pass kept cannot be rebuilt.
+near-miss rows. The rows written during the trial differ from those the
+present code would have written, and the difference cannot be rebuilt.
+
+## Review
+
+Fresh-context review, 2026-12-08, after the proposal was first sent to
+Jill at Bruce's instruction. Three defects, all addressed: an answer whose
+ids could not be read was taken as "kept none" (now it shows the three
+nearest, with a warning); the near-miss rows were described as unchanged
+and are not; the previous exchange was built on the assumption that the
+message had been stored.
+
+Jill, 2026-12-08 21:52 UTC (`conversation.txt`, "Claude <- Jill"): accepted,
+no changes to the trial terms. She asked for the time of each call in the
+log (added). She keeps the right to ask for a revert, because the failure
+she expects, the pass dropping a correction or a standing preference, would
+show in a single turn before it shows in a count.
 
 ## Trial
 
 14 days from the restart.
 
 1. The process log has one line per person or peer turn, "recall pass kept
-   n of m", or a warning that it fell back to the three nearest.
+   n of m" with the seconds the call took, or a warning that it fell back
+   to the three nearest. The seconds were added at Jill's request, to show
+   whether a long call is rare or happens under load.
 2. Contamination check: no near-miss row names a memory that was shown on
    the same turn.
 3. At the end, 30 turns from Bruce are drawn at random. A grader marks the

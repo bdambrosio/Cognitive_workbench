@@ -689,10 +689,13 @@ class MemoriesMixin:
         read, this returns what _recall(k=3) returns, which is what was shown
         before this pass existed.
 
-        Near misses are recorded as before for ranks 4 to 6, leaving out any
-        the pass kept, since a memory that was shown did not come close to
-        being shown."""
+        Near misses are recorded for ranks 4 to 6 of the candidates read,
+        leaving out any the pass kept, since a memory that was shown did not
+        come close to being shown. The candidates are ranked over a wider
+        fetch than _recall(k=3) uses, so these are not always the rows it
+        would have written."""
         import random
+        import time
         from utils.json_utils import repair_json_string
         cands = self._recall(query, k=self._RECALL_JUDGE_CANDIDATES)
         if not cands:
@@ -700,6 +703,7 @@ class MemoriesMixin:
         order = list(range(len(cands)))
         random.shuffle(order)   # as measured: the order shown says nothing about rank
         picked: Optional[List[int]] = None
+        started = time.time()
         try:
             raw = self.backend.chat(
                 needed_memories_messages(self.character_name, sender,
@@ -710,18 +714,21 @@ class MemoriesMixin:
             body = answer[answer.find('{'):answer.rfind('}') + 1]
             parsed = repair_json_string(body) if body else None
             ids = parsed.get('needed') if isinstance(parsed, dict) else None
-            if isinstance(ids, list):
+            # Every entry must be one of the ids shown. An answer with an
+            # entry that is not is unreadable as a whole: dropping the entry
+            # would show her nothing and record that the pass kept none.
+            nums = [re.fullmatch(r'm(\d+)', str(i).strip()) for i in ids] \
+                if isinstance(ids, list) else [None]
+            if all(m and 1 <= int(m.group(1)) <= len(order) for m in nums):
                 picked = []
-                for i in ids:
-                    m = re.fullmatch(r'm(\d+)', str(i).strip())
-                    if m and 1 <= int(m.group(1)) <= len(order):
-                        j = order[int(m.group(1)) - 1]
-                        if j not in picked:
-                            picked.append(j)
+                for m in nums:
+                    j = order[int(m.group(1)) - 1]
+                    if j not in picked:
+                        picked.append(j)
                 picked = picked[:self._RECALL_JUDGE_KEEP]
             else:
                 logger.warning(f"[{self.character_name}] recall pass answer "
-                               f"{answer.strip()[:60]!r} has no list of ids; "
+                               f"{answer.strip()[:60]!r} is not a list of the ids shown; "
                                f"showing the three nearest")
         except Exception as e:
             logger.warning(f"[{self.character_name}] recall pass failed: {e}; "
@@ -733,7 +740,7 @@ class MemoriesMixin:
             if 3 <= j < 6 and j not in picked and nid:
                 append_jsonl(self._near_misses_path(),
                              {'note_id': nid, 'final': tel['final'], 'emb': tel['emb'],
-                              'rank': tel['rank'], 'of': min(tel['of'], 6),
+                              'rank': tel['rank'], 'of': tel['of'],
                               'query_head': (query or '')[:80]},
                              character=self.character_name)
         out = []
@@ -745,7 +752,8 @@ class MemoriesMixin:
                         dict(tel, runner_up=None,
                              kept={'n': len(picked), 'read': len(cands)})))
         logger.info(f"[{self.character_name}] recall pass kept {len(out)} of "
-                    f"{len(cands)}: ranks {[cands[j][5]['rank'] for j in picked]}")
+                    f"{len(cands)}: ranks {[cands[j][5]['rank'] for j in picked]}, "
+                    f"{time.time() - started:.1f}s")
         return out
 
     # ---- near misses ----------------------------------------------------

@@ -1704,13 +1704,17 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             self._discourse_trackers[other_name] = tracker
         return tracker
 
-    def _previous_exchange(self, entity: str) -> str:
-        """What `entity` and this character said just before the message now
-        being handled, for the pass that chooses which memories to show. The
-        message itself is already the last turn in the store. Cut to the
-        lengths that pass was measured with."""
+    def _previous_exchange(self, entity: str, message: str) -> str:
+        """What `entity` and this character said just before `message`, the
+        message now being handled, for the pass that chooses which memories
+        to show. The message is normally the last turn in the store and is
+        left out. Cut to the lengths that pass was measured with."""
         try:
-            turns = self.store.get_recent_turns(entity, limit=3, scope='all')[:-1]
+            turns = self.store.get_recent_turns(entity, limit=3, scope='all')
+            if (turns and turns[-1].get('direction') == 'in'
+                    and str(turns[-1].get('text', '')) == message):
+                turns = turns[:-1]
+            turns = turns[-2:]
         except Exception as e:
             logger.warning(f"[{self.character_name}] previous-exchange lookup "
                            f"failed for {entity}: {e}")
@@ -2513,7 +2517,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             recall = self._recall(text, k=3)
         else:
             recall = self._recall_for_message(
-                text, source, self._previous_exchange(source))
+                text, source, self._previous_exchange(source, text))
         # Concerns surface: user_concerns (top by strength) + agent_concerns
         # (top by activation). Two separate lists — the prompt builder
         # renders each in its own section. No firing on user turns;
