@@ -621,11 +621,15 @@ class PromptsMixin:
                     "the similarity threshold. Nothing else enters the "
                     "ranking — a memory is not promoted for being a "
                     "preference or for matching a concern.\n\n"
-                    + (f"A second pass, one model call, read the {kept['read']} "
-                       f"nearest by that ranking and kept the {kept['n']} shown "
-                       "here as the ones this message needs. It can be wrong "
-                       "in both directions; the `recall` tool searches the "
-                       "rest.\n\n" if kept else "")
+                    + (f"Before this turn began, a memory selection step "
+                       f"(one model call) read the {kept['read']} nearest "
+                       f"by that ranking and kept the {kept['n']} shown here "
+                       "as the ones this message needs. It can be wrong in "
+                       "both directions. This step is not the `recall` tool: "
+                       "it reads stored memories only, and the `recall` tool "
+                       "is the separate search I run myself over the "
+                       "conversation record and the rest.\n\n"
+                       if kept else "")
                     + "\n".join(body_lines)
                     # THE MARGIN, AND WHETHER IT IS REAL. The best candidate
                     # that did not make the cut. A winner shown alone cannot
@@ -639,6 +643,18 @@ class PromptsMixin:
                        if runner_up and recall and len(recall[0]) > 5
                        and recall[0][5] else "")
                 )
+        elif getattr(self, '_recall_read_none_kept', None):
+            # Without this she cannot tell "nothing was needed" from "the
+            # lookup did not run" (her request, 2026-12-08).
+            parts.append(
+                "## Recalled memories\n"
+                "None shown. Before this turn began, a memory selection step "
+                f"(one model call) read the {self._recall_read_none_kept} "
+                "stored memories nearest this message and kept none as "
+                "needed for it. The lookup ran; nothing is broken. It can be "
+                "wrong. This step is not the `recall` tool, which is the "
+                "separate search I run myself over the conversation record "
+                "and the rest.")
         # Same counterpart as the companion block above — keyed on
         # `source` this was empty on every autonomous fire.
         disc = self._discourse_state.get(

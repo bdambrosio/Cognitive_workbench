@@ -2511,6 +2511,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # measured and keeps the three nearest.
         self_started = autonomous and not (
             self._current_turn or {}).get('counterpart')
+        self._recall_read_none_kept = None
         if self_started or from_sensor:
             recall = []
         elif autonomous:
