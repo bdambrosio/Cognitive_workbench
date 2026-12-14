@@ -851,7 +851,8 @@ class ReactMixin:
                 obs = self._run_mint(
                     self._resolve_react_value(action.get('text', ''), log),
                     self._resolve_react_value(action.get('instruction', ''), log),
-                    action.get('rhythm_hours'))
+                    action.get('rhythm_hours'),
+                    action.get('personal'))
             elif tool == 'concern-state':
                 obs = self._run_concern_state(
                     action.get('collection'), action.get('by_id'), action.get('status'),

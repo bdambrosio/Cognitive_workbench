@@ -1,0 +1,525 @@
+diff --git a/docs/concerns-architecture.md b/docs/concerns-architecture.md
+index 79375fd8..f11b4a9e 100644
+--- a/docs/concerns-architecture.md
++++ b/docs/concerns-architecture.md
+@@ -191,7 +191,9 @@ activation, each rendered with its activation, `rank i/N`, and
+ its denominator reads as "these are my concerns" when it means "these five of
+ N". Concerns without an instruction (seeds such as `track-user-wants`) follow
+ under `Standing, not ranked`: they never fire and shape what the agent attends
+-to. The block ends with `Non-seed n / cap 12`.
++to. Personal concerns follow, each listed whole (see *Personal concerns*). The
++block ends with `Non-seed n / cap 12`, a count that leaves personal concerns
++out.
+ 
+ The instruction is shown at **120 characters when firing is on** — a fire
+ delivers it whole as the turn's input, so the line is only an awareness
+@@ -224,6 +226,26 @@ reflection-created concern at the cap is refused and logged as
+ count and, at the cap, says to close one first. A yield's remainder and
+ `system_spawned` work pass the cap: they are debts, not choices.
+ 
++## Personal concerns (2026-12-14)
++
++A concern the agent mints with `personal: true` records something about the
++user's life that she chose to return to later. Only she sets the mark; no
++code infers it. The stored property is `personal_thread`.
++
++- **Own cap.** `_PERSONAL_CONCERN_CAP = 2`. Personal concerns are not counted
++  against the cap of 12, and a personal mint is created when the cap of 12 is
++  full. A third is refused and logged as `concern_refused_cap` with
++  `personal: true`.
++- **In the prompt on every turn.** Each one is listed whole (id, text,
++  instruction) under `Personal, m / cap 2`, whatever its activation. It also
++  takes part in the ranking like any fire-capable concern.
++- **Ending.** A fire does not close it. She retires it once she has raised
++  the thread, in a fire or in conversation. One she does not retire is
++  closed `_PERSONAL_CONCERN_LIFETIME_RHYTHMS = 3` rhythms after its
++  creation, counted from creation only, which allows two fires.
++- **No revival.** An ended personal concern is deleted like a satisfied
++  one-shot, is not revived by recurrence, and cannot be reopened.
++
+ ## Candidates, expectations and mint (2026-09-07; all live)
+ 
+ Sources of the agent's own concerns. Each writes rows under `<memory>/` and
+diff --git a/scenarios/jill-chat.yaml b/scenarios/jill-chat.yaml
+index 8ded2e07..d4873bb1 100644
+--- a/scenarios/jill-chat.yaml
++++ b/scenarios/jill-chat.yaml
+@@ -129,6 +129,17 @@ characters:
+       converting it into a problem to be solved or a strategy to be
+       developed. Noticing is its own activity.
+ 
++      Recorded 2026-12-14: Bruce asked that when something about his
++      life arrives inside a data turn, she hold it rather than
++      acknowledge-and-move-on, and return to it in a later turn as a
++      specific reference — not as validation in the moment, not as a
++      problem to solve. She agreed, and concluded the mechanism should
++      be this record rather than a retrievable commitment memory,
++      because the selection step ranks by embedding similarity and a
++      personal-thread note will not surface on a turn about cracked
++      teeth or aura lists. It has to be here, always present, rather
++      than near.
++
+       She prefers grounded specifics over cultural narrative. Claims
+       the user introduces and frames she reaches for herself
+       ("attention economy", "dark forests") are alike in this: both are
+diff --git a/src/chat/concerns.py b/src/chat/concerns.py
+index 216db9d2..c0b9e6ca 100644
+--- a/src/chat/concerns.py
++++ b/src/chat/concerns.py
+@@ -129,6 +129,15 @@ _AGENT_CONCERN_BUMP_AMOUNT    = 0.15   # gained per hit (capped at 1.0)
+ # refusal also records which concern each displacement rule would have
+ # retired (shadow: nothing is retired) — see _shadow_displacement_victims.
+ _AGENT_CONCERN_POPULATION_CAP = 12     # active non-seed agent concerns
++# Personal concerns (2026-12-14, Jill's proposal, Bruce's go). A concern the
++# agent mints with `personal: true` records something about the user's life
++# that she chose to return to later. These are counted against their own cap
++# and not against the cap above, so research and monitoring concerns cannot
++# take their slots. A personal concern ends when she retires it. One she
++# does not retire is closed this many rhythms after it was created, which
++# allows two fires; ended personal concerns are deleted and not revived.
++_PERSONAL_CONCERN_CAP = 2
++_PERSONAL_CONCERN_LIFETIME_RHYTHMS = 3
+ _CANDIDATES_LIVE = True                # promote recurring candidates to concerns
+ _EXPECTATIONS_LIVE = True              # a violated aversive expectation bumps (live 2026-09-22, Jill agreed)
+ _CANDIDATES_FILE = 'concern_candidates.jsonl'
+@@ -833,8 +842,15 @@ class ConcernsMixin:
+             # Reviving one without would put a concern that cannot fire back
+             # in a cap slot, past both checks below, and would drop the
+             # instruction this call brought. Otherwise this is a new create.
+-            if existing and ((self.resource_manager.get_resource(existing) or {})
+-                             .get('properties') or {}).get('instruction'):
++            _ex = {}
++            if existing:
++                _ex = (self.resource_manager.get_resource(existing) or {}
++                       ).get('properties') or {}
++            # An ended personal concern is not revived either: its lifetime
++            # is counted from its creation, so the sweep would close it at
++            # once.
++            if _ex.get('instruction') and not (
++                    _ex.get('personal_thread') and _ex.get('status') != 'active'):
+                 return self._promote_existing_agent_concern(existing)
+         # NO INSTRUCTION, NO CONCERN (2026-11-28, agreed with Jill). The fire
+         # gate skips a concern without an instruction, so it can never fire,
+@@ -851,7 +867,17 @@ class ConcernsMixin:
+         # a promoted candidate's. A yield's remainder (skip_recurrence) and
+         # machine-scheduled work (system_spawned) are debts, not choices,
+         # and pass. Refused creates are logged so the count is visible.
+-        if (not seed and not skip_recurrence
++        if not seed and (extra_properties or {}).get('personal_thread'):
++            n = self._active_personal_count()
++            if n >= _PERSONAL_CONCERN_CAP:
++                self._write_autonomy_event({
++                    'event': 'concern_refused_cap', 'text': text[:200],
++                    'personal': True, 'active_personal': n,
++                    'cap': _PERSONAL_CONCERN_CAP})
++                logger.info(f"[{self.character_name}] personal concern refused at cap "
++                            f"({n}/{_PERSONAL_CONCERN_CAP}): {text[:80]!r}")
++                return None
++        elif (not seed and not skip_recurrence
+                 and not (extra_properties or {}).get('system_spawned')):
+             n = self._active_nonseed_agent_count()
+             if n >= _AGENT_CONCERN_POPULATION_CAP:
+@@ -1005,8 +1031,23 @@ class ConcernsMixin:
+             # this floor it would be swept before its first fire.
+             rhythm_h = float(props.get('rhythm_hours') or 0.0)
+             lifetime_days = max(lifetime_days, 2.0 * rhythm_h / 24.0)
+-            latest = self._latest_props_timestamp(
+-                nid, props, 'last_fired_at', 'last_bumped_at', 'created_at')
++            if props.get('personal_thread'):
++                # Counted from creation only, so a fire or a bump does not
++                # extend it: it fires about twice and is then closed.
++                # create_note writes created_at as local time without a
++                # zone; astimezone() reads it that way. The helper below
++                # reads it as UTC, which is hours off and would matter at
++                # an 8-hour rhythm.
++                lifetime_days = _PERSONAL_CONCERN_LIFETIME_RHYTHMS * rhythm_h / 24.0
++                try:
++                    latest = datetime.fromisoformat(str(props.get('created_at'))).astimezone()
++                except (TypeError, ValueError) as e:
++                    logger.warning(f"[{self.character_name}] unparseable created_at "
++                                   f"on {nid} ({props.get('created_at')!r}): {e}")
++                    continue
++            else:
++                latest = self._latest_props_timestamp(
++                    nid, props, 'last_fired_at', 'last_bumped_at', 'created_at')
+             if latest is None:
+                 continue
+             if (now - latest) >= timedelta(days=lifetime_days):
+@@ -1055,6 +1096,8 @@ class ConcernsMixin:
+             return 'abandoned'
+         if status == 'satisfied' and self._is_one_shot_concern(props):
+             return 'completed_one_shot'
++        if status == 'satisfied' and props.get('personal_thread'):
++            return 'ended_personal'
+         return None
+ 
+     def _delete_dead_agent_concerns(self, dry_run: bool = False,
+@@ -1722,8 +1765,15 @@ class ConcernsMixin:
+         return out
+ 
+     def _active_nonseed_agent_count(self) -> int:
++        """Active concerns counted against _AGENT_CONCERN_POPULATION_CAP:
++        not seeds, and not personal concerns, which have their own cap."""
++        return sum(1 for _nid, note, _a in self._iter_active_agent_concerns()
++                   if not (note.get('properties') or {}).get('seed')
++                   and not (note.get('properties') or {}).get('personal_thread'))
++
++    def _active_personal_count(self) -> int:
+         return sum(1 for _nid, note, _a in self._iter_active_agent_concerns()
+-                   if not (note.get('properties') or {}).get('seed'))
++                   if (note.get('properties') or {}).get('personal_thread'))
+ 
+     def _shadow_displacement_victims(self) -> Dict[str, Any]:
+         """Which active concern each displacement rule would retire to make
+@@ -1742,7 +1792,8 @@ class ConcernsMixin:
+         eligible: List[Tuple[str, Dict[str, Any]]] = []
+         for nid, note, _a in self._iter_active_agent_concerns():
+             p = note.get('properties') or {}
+-            if p.get('seed') or p.get('system_spawned') or self._is_one_shot_concern(p):
++            if (p.get('seed') or p.get('system_spawned') or p.get('personal_thread')
++                    or self._is_one_shot_concern(p)):
+                 continue
+             p = {'content': note.get('text', ''), **p}
+             eligible.append((nid, p))
+@@ -1887,7 +1938,8 @@ class ConcernsMixin:
+                     wp['skipped'] = 'already_promoted'
+                     wp['merged_into'] = prior[-1]['concern_id']
+                     note = self.resource_manager.get_resource(wp['merged_into'])
+-                    if note and (note.get('properties') or {}).get('status') == 'satisfied':
++                    if (note and (note.get('properties') or {}).get('status') == 'satisfied'
++                            and not (note.get('properties') or {}).get('personal_thread')):
+                         self._promote_existing_agent_concern(wp['merged_into'])
+                         wp['revived'] = True
+                 elif _CANDIDATES_LIVE:
+@@ -2095,9 +2147,11 @@ class ConcernsMixin:
+             active = [(n, p) for n, p in notes if p.get('status') == 'active']
+             if kind == 'agent':
+                 seeds = sum(1 for _n, p in active if p.get('seed'))
++                personal = sum(1 for _n, p in active if p.get('personal_thread'))
+                 lines.append(f"agent concerns: {len(active)} active of {len(notes)} recorded; "
+-                             f"{seeds} seed(s), {len(active) - seeds} non-seed against a cap of "
+-                             f"{_AGENT_CONCERN_POPULATION_CAP} (seeds are exempt); "
++                             f"{seeds} seed(s), {len(active) - seeds - personal} non-seed against a cap of "
++                             f"{_AGENT_CONCERN_POPULATION_CAP} (seeds are exempt), "
++                             f"{personal} personal against a cap of {_PERSONAL_CONCERN_CAP}; "
+                              f"{sum(1 for _n, p in active if p.get('instruction'))} of the active "
+                              f"carry an instruction and can fire")
+             else:
+@@ -2133,7 +2187,7 @@ class ConcernsMixin:
+                     if by_id:
+                         for field in ('instruction', 'wip', 'category', 'provenance',
+                                       'created_at', 'last_bumped_at', 'triage_verdict',
+-                                      'triage_reason', 'self_minted'):
++                                      'triage_reason', 'self_minted', 'personal_thread'):
+                             if p.get(field) not in (None, ''):
+                                 lines.append(f"      {field}: {str(p.get(field)).strip()[:600]}")
+                 else:
+@@ -2146,12 +2200,15 @@ class ConcernsMixin:
+                 lines.append("  (no concern matches)")
+         return "OK:\n" + "\n".join(lines)
+ 
+-    def _run_mint(self, text: str, instruction: str, rhythm_hours: Any) -> str:
++    def _run_mint(self, text: str, instruction: str, rhythm_hours: Any,
++                  personal: Any = None) -> str:
+         """The `mint` action: a durable agent concern from the agent's own
+         noticing. Returns the observation. Refused on a second mint in one
+         turn, user turn or fire alike. The requested rhythm is recorded
+         as given and clamped to the allowed range for the concern. In
+-        shadow the mint is logged and no concern is created."""
++        shadow the mint is logged and no concern is created. `personal`
++        is the agent's own mark that the concern is a personal one (see
++        _PERSONAL_CONCERN_CAP); nothing infers it."""
+         from utils.file_utils import append_jsonl
+         turn = getattr(self, '_current_turn', None) or {}
+         if getattr(self, '_minted_this_turn', False):
+@@ -2174,6 +2231,11 @@ class ConcernsMixin:
+                'text': text[:200], 'instruction': instruction[:600],
+                'rhythm_requested': requested, 'rhythm_hours': rhythm,
+                'live': _MINT_LIVE}
++        personal = personal is True or str(personal).strip().lower() == 'true'
++        if personal:
++            row['personal'] = True
++        coll = self.resource_manager.get_resource(self._agent_concerns_collection_id) or {}
++        ids_before = set((coll.get('properties') or {}).get('content') or [])
+         append_jsonl(self._memory_dir() / _MINTS_FILE, row, character=self.character_name)
+         note = "" if requested is None or requested == clamped else \
+             f" (rhythm {requested:g}h is outside {_MINT_RHYTHM_MIN_HOURS}-{_MINT_RHYTHM_MAX_HOURS}h; recorded as {rhythm}h)"
+@@ -2185,13 +2247,29 @@ class ConcernsMixin:
+             text, entity=entity, provenance='inferred', seed=False,
+             rhythm_hours=rhythm, rhythm_source='self',
+             instruction=instruction, skip_recurrence=False, category='durable',
+-            extra_properties={'self_minted': True})
++            extra_properties={'self_minted': True,
++                              **({'personal_thread': True} if personal else {})})
+         self._write_autonomy_event({'event': 'concern_minted', 'text': text[:200],
+                                     'rhythm_hours': rhythm, 'live': True,
+-                                    'concern_id': nid})
++                                    'concern_id': nid,
++                                    **({'personal': True} if personal else {})})
++        if not nid and personal:
++            return (f"EMPTY: not created{note}: {_PERSONAL_CONCERN_CAP} personal concerns are "
++                    f"active, the cap; retire one you have already raised, or mint this "
++                    f"without `personal`")
+         if not nid:
+             return (f"EMPTY: not created{note}: the active concern population is at its cap "
+                     f"of {_AGENT_CONCERN_POPULATION_CAP}; it will take a slot when one is satisfied or closed")
++        if personal and nid in ids_before:
++            kind = ("a personal concern" if (self.resource_manager.get_resource(nid) or {}
++                    ).get('properties', {}).get('personal_thread') else "not a personal concern")
++            return (f"OK: nothing was created. A concern close to this one already exists, "
++                    f"{nid}, and is active with its own text, instruction and rhythm; it is {kind}")
++        if personal:
++            return (f"OK: personal concern {nid} created{note}, rhythm {rhythm}h. It is shown "
++                    f"in your prompt on every turn until it ends. Retire it once you have "
++                    f"raised the thread; if you do not, it is closed "
++                    f"{_PERSONAL_CONCERN_LIFETIME_RHYTHMS * rhythm}h after its creation")
+         return f"OK: concern {nid} created{note}, rhythm {rhythm}h; it fires on its own rhythm from now"
+ 
+     def _run_retire(self, concern_id: Any, reason: Any) -> str:
+diff --git a/src/chat/notes.py b/src/chat/notes.py
+index 72dd310b..0a1ec0a7 100644
+--- a/src/chat/notes.py
++++ b/src/chat/notes.py
+@@ -218,7 +218,7 @@ class NotesMixin:
+         fields = ['kind', 'status', 'entity', 'created_at']
+         if scope == 'concerns':
+             fields += ['instruction', 'rhythm_hours', 'activation', 'strength', 'seed',
+-                       'self_minted', 'system_spawned', 'wip', 'context']
++                       'self_minted', 'personal_thread', 'system_spawned', 'wip', 'context']
+         else:
+             fields += ['category', 'polarity', 'superseded_by', 'retired']
+         lines = [f"OK: {nid} (read-only)", str(props.get('content') or '')]
+@@ -527,6 +527,9 @@ class NotesMixin:
+                 if not str(given.get('instruction') or props.get('instruction') or '').strip():
+                     return (f"ERROR: {nid} has no instruction, so it could not fire; give "
+                             f"`instruction` with `reopen`")
++                if props.get('personal_thread'):
++                    return (f"ERROR: {nid} is an ended personal concern and cannot be reopened; "
++                            f"to take the thread up again, make a new one with `mint`")
+                 n = self._active_nonseed_agent_count()
+                 if n >= _AGENT_CONCERN_POPULATION_CAP:
+                     return (f"ERROR: {n} non-seed concerns are active, the cap of "
+diff --git a/src/chat/prompts.py b/src/chat/prompts.py
+index 1e9986fc..5887724f 100644
+--- a/src/chat/prompts.py
++++ b/src/chat/prompts.py
+@@ -18,7 +18,8 @@ if _SRC_DIR not in sys.path:
+     sys.path.insert(0, _SRC_DIR)
+ 
+ from chat.concerns import (  # noqa: E402
+-    _AGENT_CONCERN_FIRE_THRESHOLD, _AGENT_CONCERN_POPULATION_CAP)
++    _AGENT_CONCERN_FIRE_THRESHOLD, _AGENT_CONCERN_POPULATION_CAP,
++    _PERSONAL_CONCERN_CAP)
+ from chat.memories import _MEMORY_CATEGORIES  # noqa: E402
+ 
+ logger = logging.getLogger('chat_loop')
+@@ -289,8 +290,15 @@ class PromptsMixin:
+         total_ranked = len(ranked_pool) if _all_active else len(agent_concerns)
+         below = sorted((a for _n, _nt, a in ranked_pool),
+                        reverse=True)[len(agent_concerns):]
++        # Personal concerns are listed whole on every turn, whatever their
++        # activation: the agent can only raise the thread in conversation
++        # if she can see it there. They have their own cap, so they are
++        # left out of the non-seed count.
++        personal = [(n, nt, a) for n, nt, a in _all_active
++                    if (nt.get('properties') or {}).get('personal_thread')]
+         nonseed_active = (sum(1 for _n, _nt, _a in _all_active
+                               if not (_nt.get('properties') or {}).get('seed'))
++                          - len(personal)
+                           if _all_active else None)
+         ac_lines: List[str] = []
+         for _rank, (_nid, text, activation, props) in enumerate(agent_concerns, 1):
+@@ -370,6 +378,17 @@ class PromptsMixin:
+             standing_line = (
+                 f"\n\nStanding, not ranked (no instruction, so they never fire; "
+                 f"they shape what I attend to): {names}")
++        personal_text = ""
++        if personal:
++            personal_text = (
++                f"\n\nPersonal, {len(personal)} / cap {_PERSONAL_CONCERN_CAP} "
++                "(things about the user's life I chose to return to; I retire "
++                "each one once I have raised it):\n" + "\n".join(
++                    f"- {n}: " + str((nt.get('properties') or {}).get('content', '')
++                                     or nt.get('text', '')).strip().replace('\n', ' ')
++                    + " | " + str((nt.get('properties') or {}).get('instruction')
++                                  or '').strip().replace('\n', ' ')
++                    for n, nt, _a in personal))
+         ranked_text = ("\n".join(ac_lines) if ac_lines
+                        else "(no fire-capable concern is active)")
+         return (
+@@ -384,7 +403,8 @@ class PromptsMixin:
+                + ", ".join(f"{a:.2f}" for a in below) + "."
+                if below else "")
+             + standing_line
+-            + (("\n" if (below or standing_line) else "\n\n")
++            + personal_text
++            + (("\n" if (below or standing_line or personal_text) else "\n\n")
+                + f"Non-seed {nonseed_active} / cap "
+                f"{_AGENT_CONCERN_POPULATION_CAP} (seeds are exempt "
+                f"from the cap)."
+diff --git a/src/chat/react.py b/src/chat/react.py
+index c425f4c1..5342a334 100644
+--- a/src/chat/react.py
++++ b/src/chat/react.py
+@@ -851,7 +851,8 @@ class ReactMixin:
+                 obs = self._run_mint(
+                     self._resolve_react_value(action.get('text', ''), log),
+                     self._resolve_react_value(action.get('instruction', ''), log),
+-                    action.get('rhythm_hours'))
++                    action.get('rhythm_hours'),
++                    action.get('personal'))
+             elif tool == 'concern-state':
+                 obs = self._run_concern_state(
+                     action.get('collection'), action.get('by_id'), action.get('status'),
+diff --git a/src/chat/tools.py b/src/chat/tools.py
+index 534b2a91..ada9974d 100644
+--- a/src/chat/tools.py
++++ b/src/chat/tools.py
+@@ -541,10 +541,12 @@ class ToolsMixin:
+                 "self-contained rather than chatty."))
+         # Self-minted concerns (2026-09-10, agreed with Jill). Offered in every
+         # turn since 2026-09-22, fires included; live since 2026-10-04.
+-        from chat.concerns import _MINT_RHYTHM_MIN_HOURS, _MINT_RHYTHM_MAX_HOURS
++        from chat.concerns import (_MINT_RHYTHM_MIN_HOURS, _MINT_RHYTHM_MAX_HOURS,
++                                   _PERSONAL_CONCERN_CAP, _PERSONAL_CONCERN_LIFETIME_RHYTHMS)
+         tools.append(("mint",
+             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"mint\", "
+-            "\"text\": <one sentence>, \"instruction\": <string>, \"rhythm_hours\": <number>}` — "
++            "\"text\": <one sentence>, \"instruction\": <string>, \"rhythm_hours\": <number>, "
++            "\"personal\": <true, optional>}` — "
+             "make something you noticed into a standing concern of your own. Use it when "
+             "something snags mid-turn that the user did not ask about and that is worth "
+             "following later: a thing that does not add up, a connection to earlier work, a "
+@@ -554,7 +556,14 @@ class ToolsMixin:
+             "'check whether X still holds' rather than 'keep an eye on X'. `rhythm_hours` is "
+             f"how often it fires, {_MINT_RHYTHM_MIN_HOURS} to {_MINT_RHYTHM_MAX_HOURS}. "
+             "A concern too near an existing one revives that one instead; the population "
+-            "cap can refuse. One mint per turn. Non-terminal — the loop continues."))
++            "cap can refuse. One mint per turn. Set `personal` to true, and only you decide "
++            "this, when the concern is something about the user's life that you want to "
++            f"return to later. A personal concern has its own cap of {_PERSONAL_CONCERN_CAP} and "
++            "does not count toward the other. It is shown in your prompt on every turn. When "
++            "it fires, raise the thread only if the moment suits, and otherwise leave it. "
++            "Retire it once you have raised the thread, whether in a fire or in conversation; "
++            f"unretired, it is closed {_PERSONAL_CONCERN_LIFETIME_RHYTHMS} rhythms after its "
++            "creation. Non-terminal — the loop continues."))
+         # Read-only view of the live concern collections (2026-09-15, Jill's
+         # proposal). Every turn, autonomous fires included: that is where the
+         # agent reasons about its own queue.
+diff --git a/src/infospace_resource_manager.py b/src/infospace_resource_manager.py
+index eeaf49ab..1515ebf4 100644
+--- a/src/infospace_resource_manager.py
++++ b/src/infospace_resource_manager.py
+@@ -1045,6 +1045,9 @@ class InfospaceResourceManager:
+                           # lives here rather than in the text, at Jill's
+                           # request.
+                           'self_minted',
++                          # A self-minted concern the agent marked personal
++                          # (2026-12-14): counted against its own cap.
++                          'personal_thread',
+                           # Fire-time triage cache + per-concern WIP
+                           # (running summary of autonomous-fire findings,
+                           # kept on the root concern of a successor chain).
+diff --git a/tests/test_concern_candidates.py b/tests/test_concern_candidates.py
+index 8743d4e7..ab1c8d4a 100644
+--- a/tests/test_concern_candidates.py
++++ b/tests/test_concern_candidates.py
+@@ -656,3 +656,75 @@ def test_mint_is_offered_in_user_turns_and_fires(loop):
+     assert '"tool": "mint"' in cat and cat.index('"mint"') < cat.index('"display"')
+     loop._current_turn = {"kind": "autonomous", "source": "Tester"}
+     assert '"tool": "mint"' in loop._build_react_tool_catalog()
++
++
++# ── personal concerns: their own cap, their own ending ─────────────────
++
++def test_personal_mints_have_their_own_cap_and_leave_the_other_alone(loop, tmp_path, monkeypatch):
++    monkeypatch.setattr(C, "_MINT_LIVE", True)
++    for i in range(C._AGENT_CONCERN_POPULATION_CAP):
++        _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "active",
++                                      "activation": 0.1, "instruction": "do", "rhythm_hours": 24},
++              text=f"c{i}")
++    # the general cap is full: a personal mint is still created
++    made = []
++    for i in range(C._PERSONAL_CONCERN_CAP):
++        _user_turn(loop)
++        obs = loop._run_mint(f"the tea habit {i}", "ask what it was", 24, True)
++        assert obs.startswith("OK: personal concern Note_"), obs
++        made.append(obs.split()[3])
++    p = loop.resource_manager.get_resource(made[0])["properties"]
++    assert p["personal_thread"] is True and p["category"] == "durable"
++    assert loop._active_nonseed_agent_count() == C._AGENT_CONCERN_POPULATION_CAP
++    # one more personal is refused and says which cap; an ordinary one is still refused
++    _user_turn(loop)
++    obs = loop._run_mint("a third thread", "ask", 24, "true")
++    assert obs.startswith("EMPTY") and "personal" in obs
++    _user_turn(loop)
++    assert loop._run_mint("a research interest", "check it", 24).startswith("EMPTY")
++    # retiring a personal one frees a personal slot
++    assert loop._run_retire(made[0], "raised it with him").startswith("OK")
++    _user_turn(loop)
++    assert loop._run_mint("a third thread", "ask", 24, True).startswith("OK: personal concern")
++
++
++def test_a_personal_concern_is_closed_three_rhythms_after_creation_and_deleted(loop):
++    now = datetime.now(timezone.utc)
++    def concern(text, created_hours_ago, **extra):
++        nid = _note(loop, "Collection_ac", {
++            "kind": "agent_concern", "status": "active", "activation": 0.1, "instruction": "ask",
++            "category": "durable", "rhythm_hours": 24,
++            # fired an hour ago: for an ordinary concern this restarts the clock
++            "last_fired_at": (now - timedelta(hours=1)).isoformat(), **extra}, text=text)
++        # create_note stamps created_at as local time with no zone; backdate it the same way
++        loop.resource_manager.get_resource(nid)["properties"]["created_at"] = (
++            datetime.now() - timedelta(hours=created_hours_ago)).isoformat()
++        return nid
++    old = concern("old thread", 73, personal_thread=True)
++    young = concern("young thread", 71, personal_thread=True)
++    ordinary = concern("ordinary", 73)
++    loop._sweep_stale_agent_concerns()
++    status = lambda nid: loop.resource_manager.get_resource(nid)["properties"]["status"]
++    assert status(young) == "active" and status(ordinary) == "active"
++    assert status(old) == "satisfied"
++    # ended: recurrence does not bring it back, and it cannot be reopened
++    loop._find_similar_concern = lambda text, cid: old
++    new = loop._add_agent_concern("old thread, reworded", entity="User", instruction="ask")
++    assert new not in (None, old) and status(old) == "satisfied"
++    assert loop._run_revise(old, {"reopen": True, "reason": "again"}).startswith("ERROR")
++    # and it is deleted, where an ordinary satisfied durable concern is kept
++    loop._set_concern_status(ordinary, "satisfied")
++    loop._delete_dead_agent_concerns(grace_days=0)
++    assert loop.resource_manager.get_resource(old) is None
++    assert loop.resource_manager.get_resource(ordinary) is not None
++
++
++def test_a_personal_mint_that_matches_an_existing_concern_says_nothing_was_created(loop, monkeypatch):
++    monkeypatch.setattr(C, "_MINT_LIVE", True)
++    _user_turn(loop)
++    first = loop._run_mint("the tea habit", "ask what it was", 24, True).split()[3]
++    _user_turn(loop)
++    loop._find_similar_concern = lambda text, cid: first
++    obs = loop._run_mint("that tea habit", "ask again", 8, True)
++    assert obs.startswith("OK: nothing was created") and first in obs and "is a personal concern" in obs
++    assert loop.resource_manager.get_resource(first)["properties"]["rhythm_hours"] == 24
+diff --git a/tests/test_concern_state.py b/tests/test_concern_state.py
+index 8c1d2b5a..700f829c 100644
+--- a/tests/test_concern_state.py
++++ b/tests/test_concern_state.py
+@@ -180,3 +180,18 @@ def test_block_shows_the_unshown_fire_capable_and_survives_no_ranked_rows():
+     block2 = lenses_only._render_agent_concerns_block([])
+     assert "(no fire-capable concern is active)" in block2 and "a lens" in block2
+     assert _block_stub([])._render_agent_concerns_block([]) is None
++
++
++def test_block_lists_every_personal_concern_whole_and_counts_it_apart():
++    active = [_n(f"Note_{i}", f"c{i}", i / 10, instruction="x", rhythm_hours=24) for i in range(3, 9)]
++    long_instruction = "ask what the afternoons with the mug were like " * 4
++    active.append(_n("Note_1", "the tea habit from 1976", 0.0, instruction=long_instruction,
++                     rhythm_hours=24, personal_thread=True))
++    inst = _block_stub(active)
++    ranked = ChatLoop._top_active_agent_concerns(inst, fire_capable=True)
++    assert "Note_1" not in [r[0] for r in ranked]                  # activation 0: outside the top five
++    block = inst._render_agent_concerns_block(ranked)
++    assert "Personal, 1 / cap 2" in block
++    assert "- Note_1: the tea habit from 1976 | " + long_instruction.strip() in block
++    assert "Non-seed 6 / cap" in block
++    assert "Personal" not in _block_stub(active[:-1])._render_agent_concerns_block(ranked)

@@ -218,7 +218,7 @@ class NotesMixin:
         fields = ['kind', 'status', 'entity', 'created_at']
         if scope == 'concerns':
             fields += ['instruction', 'rhythm_hours', 'activation', 'strength', 'seed',
-                       'self_minted', 'system_spawned', 'wip', 'context']
+                       'self_minted', 'personal_thread', 'system_spawned', 'wip', 'context']
         else:
             fields += ['category', 'polarity', 'superseded_by', 'retired']
         lines = [f"OK: {nid} (read-only)", str(props.get('content') or '')]
@@ -527,6 +527,9 @@ class NotesMixin:
                 if not str(given.get('instruction') or props.get('instruction') or '').strip():
                     return (f"ERROR: {nid} has no instruction, so it could not fire; give "
                             f"`instruction` with `reopen`")
+                if props.get('personal_thread'):
+                    return (f"ERROR: {nid} is an ended personal concern and cannot be reopened; "
+                            f"to take the thread up again, make a new one with `mint`")
                 n = self._active_nonseed_agent_count()
                 if n >= _AGENT_CONCERN_POPULATION_CAP:
                     return (f"ERROR: {n} non-seed concerns are active, the cap of "

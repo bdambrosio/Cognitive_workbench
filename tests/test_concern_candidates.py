@@ -656,3 +656,75 @@ def test_mint_is_offered_in_user_turns_and_fires(loop):
     assert '"tool": "mint"' in cat and cat.index('"mint"') < cat.index('"display"')
     loop._current_turn = {"kind": "autonomous", "source": "Tester"}
     assert '"tool": "mint"' in loop._build_react_tool_catalog()
+
+
+# ── personal concerns: their own cap, their own ending ─────────────────
+
+def test_personal_mints_have_their_own_cap_and_leave_the_other_alone(loop, tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "_MINT_LIVE", True)
+    for i in range(C._AGENT_CONCERN_POPULATION_CAP):
+        _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "active",
+                                      "activation": 0.1, "instruction": "do", "rhythm_hours": 24},
+              text=f"c{i}")
+    # the general cap is full: a personal mint is still created
+    made = []
+    for i in range(C._PERSONAL_CONCERN_CAP):
+        _user_turn(loop)
+        obs = loop._run_mint(f"the tea habit {i}", "ask what it was", 24, True)
+        assert obs.startswith("OK: personal concern Note_"), obs
+        made.append(obs.split()[3])
+    p = loop.resource_manager.get_resource(made[0])["properties"]
+    assert p["personal_thread"] is True and p["category"] == "durable"
+    assert loop._active_nonseed_agent_count() == C._AGENT_CONCERN_POPULATION_CAP
+    # one more personal is refused and says which cap; an ordinary one is still refused
+    _user_turn(loop)
+    obs = loop._run_mint("a third thread", "ask", 24, "true")
+    assert obs.startswith("EMPTY") and "personal" in obs
+    _user_turn(loop)
+    assert loop._run_mint("a research interest", "check it", 24).startswith("EMPTY")
+    # retiring a personal one frees a personal slot
+    assert loop._run_retire(made[0], "raised it with him").startswith("OK")
+    _user_turn(loop)
+    assert loop._run_mint("a third thread", "ask", 24, True).startswith("OK: personal concern")
+
+
+def test_a_personal_concern_is_closed_three_rhythms_after_creation_and_deleted(loop):
+    now = datetime.now(timezone.utc)
+    def concern(text, created_hours_ago, **extra):
+        nid = _note(loop, "Collection_ac", {
+            "kind": "agent_concern", "status": "active", "activation": 0.1, "instruction": "ask",
+            "category": "durable", "rhythm_hours": 24,
+            # fired an hour ago: for an ordinary concern this restarts the clock
+            "last_fired_at": (now - timedelta(hours=1)).isoformat(), **extra}, text=text)
+        # create_note stamps created_at as local time with no zone; backdate it the same way
+        loop.resource_manager.get_resource(nid)["properties"]["created_at"] = (
+            datetime.now() - timedelta(hours=created_hours_ago)).isoformat()
+        return nid
+    old = concern("old thread", 73, personal_thread=True)
+    young = concern("young thread", 71, personal_thread=True)
+    ordinary = concern("ordinary", 73)
+    loop._sweep_stale_agent_concerns()
+    status = lambda nid: loop.resource_manager.get_resource(nid)["properties"]["status"]
+    assert status(young) == "active" and status(ordinary) == "active"
+    assert status(old) == "satisfied"
+    # ended: recurrence does not bring it back, and it cannot be reopened
+    loop._find_similar_concern = lambda text, cid: old
+    new = loop._add_agent_concern("old thread, reworded", entity="User", instruction="ask")
+    assert new not in (None, old) and status(old) == "satisfied"
+    assert loop._run_revise(old, {"reopen": True, "reason": "again"}).startswith("ERROR")
+    # and it is deleted, where an ordinary satisfied durable concern is kept
+    loop._set_concern_status(ordinary, "satisfied")
+    loop._delete_dead_agent_concerns(grace_days=0)
+    assert loop.resource_manager.get_resource(old) is None
+    assert loop.resource_manager.get_resource(ordinary) is not None
+
+
+def test_a_personal_mint_that_matches_an_existing_concern_says_nothing_was_created(loop, monkeypatch):
+    monkeypatch.setattr(C, "_MINT_LIVE", True)
+    _user_turn(loop)
+    first = loop._run_mint("the tea habit", "ask what it was", 24, True).split()[3]
+    _user_turn(loop)
+    loop._find_similar_concern = lambda text, cid: first
+    obs = loop._run_mint("that tea habit", "ask again", 8, True)
+    assert obs.startswith("OK: nothing was created") and first in obs and "is a personal concern" in obs
+    assert loop.resource_manager.get_resource(first)["properties"]["rhythm_hours"] == 24

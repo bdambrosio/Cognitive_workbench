@@ -1045,6 +1045,9 @@ class InfospaceResourceManager:
                           # lives here rather than in the text, at Jill's
                           # request.
                           'self_minted',
+                          # A self-minted concern the agent marked personal
+                          # (2026-12-14): counted against its own cap.
+                          'personal_thread',
                           # Fire-time triage cache + per-concern WIP
                           # (running summary of autonomous-fire findings,
                           # kept on the root concern of a successor chain).
