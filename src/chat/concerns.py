@@ -1938,7 +1938,8 @@ class ConcernsMixin:
                     wp['skipped'] = 'already_promoted'
                     wp['merged_into'] = prior[-1]['concern_id']
                     note = self.resource_manager.get_resource(wp['merged_into'])
-                    if note and (note.get('properties') or {}).get('status') == 'satisfied':
+                    if (note and (note.get('properties') or {}).get('status') == 'satisfied'
+                            and not (note.get('properties') or {}).get('personal_thread')):
                         self._promote_existing_agent_concern(wp['merged_into'])
                         wp['revived'] = True
                 elif _CANDIDATES_LIVE:
@@ -2233,6 +2234,8 @@ class ConcernsMixin:
         personal = personal is True or str(personal).strip().lower() == 'true'
         if personal:
             row['personal'] = True
+        coll = self.resource_manager.get_resource(self._agent_concerns_collection_id) or {}
+        ids_before = set((coll.get('properties') or {}).get('content') or [])
         append_jsonl(self._memory_dir() / _MINTS_FILE, row, character=self.character_name)
         note = "" if requested is None or requested == clamped else \
             f" (rhythm {requested:g}h is outside {_MINT_RHYTHM_MIN_HOURS}-{_MINT_RHYTHM_MAX_HOURS}h; recorded as {rhythm}h)"
@@ -2257,10 +2260,11 @@ class ConcernsMixin:
         if not nid:
             return (f"EMPTY: not created{note}: the active concern population is at its cap "
                     f"of {_AGENT_CONCERN_POPULATION_CAP}; it will take a slot when one is satisfied or closed")
-        if personal and not (self.resource_manager.get_resource(nid) or {}
-                             ).get('properties', {}).get('personal_thread'):
-            return (f"OK: a concern close to this one already exists, {nid}, and was kept as it "
-                    f"is; it is not a personal concern")
+        if personal and nid in ids_before:
+            kind = ("a personal concern" if (self.resource_manager.get_resource(nid) or {}
+                    ).get('properties', {}).get('personal_thread') else "not a personal concern")
+            return (f"OK: nothing was created. A concern close to this one already exists, "
+                    f"{nid}, and is active with its own text, instruction and rhythm; it is {kind}")
         if personal:
             return (f"OK: personal concern {nid} created{note}, rhythm {rhythm}h. It is shown "
                     f"in your prompt on every turn until it ends. Retire it once you have "
