@@ -541,10 +541,12 @@ class ToolsMixin:
                 "self-contained rather than chatty."))
         # Self-minted concerns (2026-09-10, agreed with Jill). Offered in every
         # turn since 2026-09-22, fires included; live since 2026-10-04.
-        from chat.concerns import _MINT_RHYTHM_MIN_HOURS, _MINT_RHYTHM_MAX_HOURS
+        from chat.concerns import (_MINT_RHYTHM_MIN_HOURS, _MINT_RHYTHM_MAX_HOURS,
+                                   _PERSONAL_CONCERN_CAP, _PERSONAL_CONCERN_LIFETIME_RHYTHMS)
         tools.append(("mint",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"mint\", "
-            "\"text\": <one sentence>, \"instruction\": <string>, \"rhythm_hours\": <number>}` — "
+            "\"text\": <one sentence>, \"instruction\": <string>, \"rhythm_hours\": <number>, "
+            "\"personal\": <true, optional>}` — "
             "make something you noticed into a standing concern of your own. Use it when "
             "something snags mid-turn that the user did not ask about and that is worth "
             "following later: a thing that does not add up, a connection to earlier work, a "
@@ -554,7 +556,14 @@ class ToolsMixin:
             "'check whether X still holds' rather than 'keep an eye on X'. `rhythm_hours` is "
             f"how often it fires, {_MINT_RHYTHM_MIN_HOURS} to {_MINT_RHYTHM_MAX_HOURS}. "
             "A concern too near an existing one revives that one instead; the population "
-            "cap can refuse. One mint per turn. Non-terminal — the loop continues."))
+            "cap can refuse. One mint per turn. Set `personal` to true, and only you decide "
+            "this, when the concern is something about the user's life that you want to "
+            f"return to later. A personal concern has its own cap of {_PERSONAL_CONCERN_CAP} and "
+            "does not count toward the other. It is shown in your prompt on every turn. When "
+            "it fires, raise the thread only if the moment suits, and otherwise leave it. "
+            "Retire it once you have raised the thread, whether in a fire or in conversation; "
+            f"unretired, it is closed {_PERSONAL_CONCERN_LIFETIME_RHYTHMS} rhythms after its "
+            "creation. Non-terminal — the loop continues."))
         # Read-only view of the live concern collections (2026-09-15, Jill's
         # proposal). Every turn, autonomous fires included: that is where the
         # agent reasons about its own queue.

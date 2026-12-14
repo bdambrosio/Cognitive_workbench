@@ -191,7 +191,9 @@ activation, each rendered with its activation, `rank i/N`, and
 its denominator reads as "these are my concerns" when it means "these five of
 N". Concerns without an instruction (seeds such as `track-user-wants`) follow
 under `Standing, not ranked`: they never fire and shape what the agent attends
-to. The block ends with `Non-seed n / cap 12`.
+to. Personal concerns follow, each listed whole (see *Personal concerns*). The
+block ends with `Non-seed n / cap 12`, a count that leaves personal concerns
+out.
 
 The instruction is shown at **120 characters when firing is on** — a fire
 delivers it whole as the turn's input, so the line is only an awareness
@@ -223,6 +225,26 @@ reflection-created concern at the cap is refused and logged as
 `concern_refused_cap` in autonomy.jsonl; the reflection prompt shows the
 count and, at the cap, says to close one first. A yield's remainder and
 `system_spawned` work pass the cap: they are debts, not choices.
+
+## Personal concerns (2026-12-14)
+
+A concern the agent mints with `personal: true` records something about the
+user's life that she chose to return to later. Only she sets the mark; no
+code infers it. The stored property is `personal_thread`.
+
+- **Own cap.** `_PERSONAL_CONCERN_CAP = 2`. Personal concerns are not counted
+  against the cap of 12, and a personal mint is created when the cap of 12 is
+  full. A third is refused and logged as `concern_refused_cap` with
+  `personal: true`.
+- **In the prompt on every turn.** Each one is listed whole (id, text,
+  instruction) under `Personal, m / cap 2`, whatever its activation. It also
+  takes part in the ranking like any fire-capable concern.
+- **Ending.** A fire does not close it. She retires it once she has raised
+  the thread, in a fire or in conversation. One she does not retire is
+  closed `_PERSONAL_CONCERN_LIFETIME_RHYTHMS = 3` rhythms after its
+  creation, counted from creation only, which allows two fires.
+- **No revival.** An ended personal concern is deleted like a satisfied
+  one-shot, is not revived by recurrence, and cannot be reopened.
 
 ## Candidates, expectations and mint (2026-09-07; all live)
 

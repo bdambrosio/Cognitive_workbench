@@ -18,7 +18,8 @@ if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
 from chat.concerns import (  # noqa: E402
-    _AGENT_CONCERN_FIRE_THRESHOLD, _AGENT_CONCERN_POPULATION_CAP)
+    _AGENT_CONCERN_FIRE_THRESHOLD, _AGENT_CONCERN_POPULATION_CAP,
+    _PERSONAL_CONCERN_CAP)
 from chat.memories import _MEMORY_CATEGORIES  # noqa: E402
 
 logger = logging.getLogger('chat_loop')
@@ -289,8 +290,15 @@ class PromptsMixin:
         total_ranked = len(ranked_pool) if _all_active else len(agent_concerns)
         below = sorted((a for _n, _nt, a in ranked_pool),
                        reverse=True)[len(agent_concerns):]
+        # Personal concerns are listed whole on every turn, whatever their
+        # activation: the agent can only raise the thread in conversation
+        # if she can see it there. They have their own cap, so they are
+        # left out of the non-seed count.
+        personal = [(n, nt, a) for n, nt, a in _all_active
+                    if (nt.get('properties') or {}).get('personal_thread')]
         nonseed_active = (sum(1 for _n, _nt, _a in _all_active
                               if not (_nt.get('properties') or {}).get('seed'))
+                          - len(personal)
                           if _all_active else None)
         ac_lines: List[str] = []
         for _rank, (_nid, text, activation, props) in enumerate(agent_concerns, 1):
@@ -370,6 +378,17 @@ class PromptsMixin:
             standing_line = (
                 f"\n\nStanding, not ranked (no instruction, so they never fire; "
                 f"they shape what I attend to): {names}")
+        personal_text = ""
+        if personal:
+            personal_text = (
+                f"\n\nPersonal, {len(personal)} / cap {_PERSONAL_CONCERN_CAP} "
+                "(things about the user's life I chose to return to; I retire "
+                "each one once I have raised it):\n" + "\n".join(
+                    f"- {n}: " + str((nt.get('properties') or {}).get('content', '')
+                                     or nt.get('text', '')).strip().replace('\n', ' ')
+                    + " | " + str((nt.get('properties') or {}).get('instruction')
+                                  or '').strip().replace('\n', ' ')
+                    for n, nt, _a in personal))
         ranked_text = ("\n".join(ac_lines) if ac_lines
                        else "(no fire-capable concern is active)")
         return (
@@ -384,7 +403,8 @@ class PromptsMixin:
                + ", ".join(f"{a:.2f}" for a in below) + "."
                if below else "")
             + standing_line
-            + (("\n" if (below or standing_line) else "\n\n")
+            + personal_text
+            + (("\n" if (below or standing_line or personal_text) else "\n\n")
                + f"Non-seed {nonseed_active} / cap "
                f"{_AGENT_CONCERN_POPULATION_CAP} (seeds are exempt "
                f"from the cap)."

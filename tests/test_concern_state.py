@@ -180,3 +180,18 @@ def test_block_shows_the_unshown_fire_capable_and_survives_no_ranked_rows():
     block2 = lenses_only._render_agent_concerns_block([])
     assert "(no fire-capable concern is active)" in block2 and "a lens" in block2
     assert _block_stub([])._render_agent_concerns_block([]) is None
+
+
+def test_block_lists_every_personal_concern_whole_and_counts_it_apart():
+    active = [_n(f"Note_{i}", f"c{i}", i / 10, instruction="x", rhythm_hours=24) for i in range(3, 9)]
+    long_instruction = "ask what the afternoons with the mug were like " * 4
+    active.append(_n("Note_1", "the tea habit from 1976", 0.0, instruction=long_instruction,
+                     rhythm_hours=24, personal_thread=True))
+    inst = _block_stub(active)
+    ranked = ChatLoop._top_active_agent_concerns(inst, fire_capable=True)
+    assert "Note_1" not in [r[0] for r in ranked]                  # activation 0: outside the top five
+    block = inst._render_agent_concerns_block(ranked)
+    assert "Personal, 1 / cap 2" in block
+    assert "- Note_1: the tea habit from 1976 | " + long_instruction.strip() in block
+    assert "Non-seed 6 / cap" in block
+    assert "Personal" not in _block_stub(active[:-1])._render_agent_concerns_block(ranked)
