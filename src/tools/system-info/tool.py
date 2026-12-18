@@ -106,12 +106,40 @@ def _runtime(backend, character_name):
     if backend is None:
         out["backend"] = "not available to this tool call"
     else:
+        # What is sent, not what the scenario wrote down: a local config
+        # declares model:"" and takes its reasoning level per call from the
+        # served model's entry, so the raw fields read "(unset)" and null
+        # while every call reasons. Jill was told exactly that on 2026-12-18.
+        try:
+            model = backend.resolved_model() or "(unset)"
+        except Exception as e:
+            model = f"(could not be read from the server: {e})"
+        try:
+            levels = backend._model_levels()
+        except Exception as e:
+            levels = None
+            model_levels_error = str(e)
+        else:
+            model_levels_error = None
+        if levels:
+            reasoning = {"default_call": levels["main"],
+                         "reduced_call": levels["reduced"],
+                         "reasoning_token_caps": levels.get("budgets") or {},
+                         "set_by": "the served model's entry in model_params"}
+        else:
+            reasoning = {"default_call": getattr(backend, "reasoning_effort", None),
+                         "set_by": "the scenario; null means the server's default"}
+        if model_levels_error:
+            reasoning["error"] = model_levels_error
         out["backend"] = {
-            "model": getattr(backend, "model", "") or "(unset)",
+            "model": model,
+            "model_in_config": getattr(backend, "model", "") or "(unset: whatever is served)",
             "base_url": getattr(backend, "base_url", "") or "(unset)",
             "is_cloud": bool(getattr(backend, "is_cloud", False)),
-            "is_reasoning": bool(getattr(backend, "is_reasoning", False)),
-            "reasoning_effort": getattr(backend, "reasoning_effort", None),
+            "reasoning_effort_sent": reasoning,
+            # Gates the old structured-thinking grammar only. It does not
+            # say whether the model reasons.
+            "structured_cot_grammar": bool(getattr(backend, "is_reasoning", False)),
         }
     out["credentials_configured"] = {
         name: bool(os.environ.get(name)) for name in _CREDENTIALS

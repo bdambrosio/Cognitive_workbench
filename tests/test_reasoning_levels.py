@@ -72,6 +72,7 @@ def test_glm_reduced_call_sends_low_and_no_thinking_switch(server):
 def test_glm_default_call_sends_high(server):
     body, _ = _send(server, _backend())
     assert body.get('reasoning_effort') == 'high'
+    assert 'thinking_token_budget' not in body
 
 
 def test_glm_medium_raises_instead_of_becoming_max(server):
@@ -142,6 +143,24 @@ def test_enable_thinking_false_is_a_reduced_call(server):
     body, _ = _send(server, _backend(), enable_thinking=False)
     assert body.get('reasoning_effort') == 'low'
     assert body.get('max_tokens') == 64 + 1024
+    assert 'chat_template_kwargs' not in body
+
+
+def test_nemochonk_sends_capped_high_or_low_and_never_a_thinking_switch(server):
+    """Mistral's vLLM fork answers chat_template_kwargs with a 400."""
+    server['model'] = 'nemochonk'
+    body, _ = _send(server, _backend())
+    assert body.get('reasoning_effort') == 'high'
+    assert body.get('thinking_token_budget') == 1000
+    body, _ = _send(server, _backend(), thinking_token_budget=200)
+    assert body.get('thinking_token_budget') == 200
+    for kw in ({'reasoning_effort': 'none'}, {'enable_thinking': False}):
+        body, _ = _send(server, _backend(), stops=['</end>'], **kw)
+        assert body.get('reasoning_effort') == 'low'
+        assert 'chat_template_kwargs' not in body
+        assert 'stop' not in body
+        assert body.get('max_tokens') == 64 + 1024
+        assert 'thinking_token_budget' not in body
 
 
 def test_the_flag_is_refused_on_a_cloud_route(monkeypatch):

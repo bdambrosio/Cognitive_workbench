@@ -201,6 +201,13 @@ MODEL_TEMPERATURE: Dict[str, float] = {
     # those values whatever is sent. Bruce confirmed 2026-09-22. The key does
     # not match the retired `mimo-v2.5`.
     "mimo-v2.6-flash": 1.0,
+    # NemoChonk-Nano 95B (primitive-ai's NVFP4A16 repack of Mistral's weights),
+    # run locally in Mistral's vLLM fork on port 5000, which reports the id
+    # `nemochonk` (fixed in the repack's serve.sh). The repack's README gives
+    # Mistral's recommendation as temperature 1.0, top_p 1.0, min_p 0.005
+    # (read 2026-12-18). Bruce confirmed 1.0 with the global top_p 0.95 on
+    # 2026-12-18; min_p is not sent. The quantization is a third party's.
+    "nemochonk": 1.0,
 }
 
 # ---------------------------------------------------------------------------
@@ -233,7 +240,9 @@ NONTHINKING_TEMPERATURE: Dict[str, float] = {
 # are applied only client-side, never sent in the request. `reduced_headroom`
 # is added to max_tokens on a reduced call: callers budget those calls for no
 # thinking (some for 8 tokens), and a model whose reduced level still thinks
-# spends that budget before it answers.
+# spends that budget before it answers. `budgets`, where present, maps a
+# level to a cap on reasoning tokens, sent as thinking_token_budget when the
+# caller names none.
 #
 # Matching is the same as MODEL_TEMPERATURE. A served model with no entry
 # raises when the flag is set. Provenance in docs/model-settings.md.
@@ -282,6 +291,31 @@ REASONING_LEVELS: Dict[str, Dict[str, object]] = {
                             "allowed": ("none", "low", "high"),
                             "wire_stop": False,
                             "reduced_headroom": 0},
+    # NemoChonk-Nano 95B on Mistral's vLLM fork (served id `nemochonk`). The
+    # server accepts only low, high and max ("reasoning_effort should be one
+    # of ['low', 'high', 'max']"); sending nothing is high. Thinking cannot be
+    # turned off: it refuses chat_template_kwargs with a 400 ("chat_template
+    # is not supported for Mistral tokenizers"), so the backend sends no
+    # thinking switch to a model whose reduced level still thinks. Stop
+    # strings are matched inside the reasoning (a stop of "prime" ended a call
+    # mid-thought with no content), so stops are not sent. Headroom: an
+    # 8-token probe at low returned empty with finish=length 5 of 5 times;
+    # with room it used 16-42 reasoning tokens. `max` is left out because
+    # no caller can ask for it. Probed and confirmed by Bruce 2026-12-18.
+    # Main was uncapped `high` for one session the same day: a chat turn took
+    # 79 s (triage alone 33 s, 4,051 reasoning tokens). There is no medium, so
+    # Bruce chose `high` capped at 1000 reasoning tokens (`budgets`, sent as
+    # thinking_token_budget). With the cap the prescreen action took 6-9 s,
+    # reasoning 715-1000 tokens, schema-valid 6 of 6. THE CAP DEPENDS ON A
+    # LOCAL SERVER PATCH: this vLLM fork looks for "[THINK]" as text tokens
+    # and never applies a budget to a Mistral tokenizer. The patched
+    # vllm/config/reasoning.py is mounted by the repack's sm120/serve.sh
+    # (reasoning_control_tokens.py). Without it the server accepts the field
+    # and ignores it, and main is uncapped high again.
+    "nemochonk": {"reduced": "low", "main": "high",
+                  "allowed": ("low", "high"), "wire_stop": False,
+                  "reduced_headroom": 1024,
+                  "budgets": {"high": 1000}},
 }
 
 # Retired deliberately, so a stale config naming one fails with a reason
