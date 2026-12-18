@@ -312,10 +312,14 @@ REASONING_LEVELS: Dict[str, Dict[str, object]] = {
     # vllm/config/reasoning.py is mounted by the repack's sm120/serve.sh
     # (reasoning_control_tokens.py). Without it the server accepts the field
     # and ignores it, and main is uncapped high again.
+    # Lowered to 500 the same day, and `low` capped at 250 (Bruce): at 1000
+    # a chat turn still took 30 s, three calls each ending at the cap, and
+    # uncapped `low` spent 2,902 and 3,110 reasoning tokens (25 s each) on
+    # one-word concern verdicts.
     "nemochonk": {"reduced": "low", "main": "high",
                   "allowed": ("low", "high"), "wire_stop": False,
                   "reduced_headroom": 1024,
-                  "budgets": {"high": 1000}},
+                  "budgets": {"high": 500, "low": 250}},
 }
 
 # Retired deliberately, so a stale config naming one fails with a reason

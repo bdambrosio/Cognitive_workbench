@@ -151,7 +151,7 @@ def test_nemochonk_sends_capped_high_or_low_and_never_a_thinking_switch(server):
     server['model'] = 'nemochonk'
     body, _ = _send(server, _backend())
     assert body.get('reasoning_effort') == 'high'
-    assert body.get('thinking_token_budget') == 1000
+    assert body.get('thinking_token_budget') == 500
     body, _ = _send(server, _backend(), thinking_token_budget=200)
     assert body.get('thinking_token_budget') == 200
     for kw in ({'reasoning_effort': 'none'}, {'enable_thinking': False}):
@@ -160,7 +160,7 @@ def test_nemochonk_sends_capped_high_or_low_and_never_a_thinking_switch(server):
         assert 'chat_template_kwargs' not in body
         assert 'stop' not in body
         assert body.get('max_tokens') == 64 + 1024
-        assert 'thinking_token_budget' not in body
+        assert body.get('thinking_token_budget') == 250
 
 
 def test_the_flag_is_refused_on_a_cloud_route(monkeypatch):
