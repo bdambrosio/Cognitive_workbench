@@ -681,6 +681,12 @@ class _ChatBackend:
                     f"(allowed: {levels['allowed']}); this server would treat "
                     f"it as its most expensive setting.")
             wire_stop = bool(levels['wire_stop'])
+            # A level may carry a cap on reasoning tokens (NemoChonk: high
+            # capped at 1000, its stand-in for a medium the server lacks).
+            # A caller's own budget wins.
+            budget = (levels.get('budgets') or {}).get(reasoning_effort)
+            if budget is not None and thinking_token_budget is None:
+                thinking_token_budget = int(budget)
         if self._cloud_llm is not None:
             from Messages import SystemMessage, UserMessage, AssistantMessage
             cls_by_role = {'system': SystemMessage, 'user': UserMessage, 'assistant': AssistantMessage}
@@ -867,7 +873,13 @@ class _ChatBackend:
             # 0 reasoning chars, reasoning_effort=low alone → 256, so the
             # request kwarg does beat --default-chat-template-kwargs in
             # both directions.
-            if enable_thinking is False or reasoning_effort == 'none':
+            #
+            # Not sent to a model whose reduced level still thinks (GLM,
+            # NemoChonk): it has no such switch, the call above already
+            # carries its reduced level, and Mistral's vLLM fork refuses the
+            # field outright with a 400 (2026-12-18).
+            has_switch = not levels or levels['reduced'] == 'none'
+            if (enable_thinking is False or reasoning_effort == 'none') and has_switch:
                 body['chat_template_kwargs'] = {'enable_thinking': False}
 
         elif response_schema is not None:

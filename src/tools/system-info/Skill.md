@@ -32,8 +32,10 @@ out what is actually there.
   temperature. All of them: on a two-card machine, one card may be idle
   while the other runs your own inference at full utilisation.
 - **system** — CPU cores and load, RAM and swap, disk by mount, network.
-- **runtime** — the model actually answering, its base URL, whether it is
-  cloud or local, and which credentials are configured. Nothing in your
+- **runtime** — the model actually answering (read from the server, not
+  from the config), its base URL, whether it is cloud or local, the
+  reasoning effort your calls are sent with, and which credentials are
+  configured. Nothing in your
   prompt names your active model, so this is the only way to know which
   weights are producing your words rather than assuming.
 
