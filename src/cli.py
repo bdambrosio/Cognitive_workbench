@@ -390,7 +390,7 @@ def _parse_command(line: str) -> Optional[dict]:
         # /prompts shows, /prompts N sets, how many prompts the run-prompts
         # tool may still send to hosted models. Handled here, not by the
         # agent: the number is Bruce's to set.
-        if args and not args[0].isdigit():
+        if len(args) > 1 or (args and not (args[0].isascii() and args[0].isdigit())):
             _print_error("Usage: /prompts [N]   (N is a whole number; 0 stops hosted prompts)")
             return None
         return {'cmd': '_query', 'query': 'prompts',

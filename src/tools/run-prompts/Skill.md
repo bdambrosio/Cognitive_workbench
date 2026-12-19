@@ -28,7 +28,8 @@ prompt that fails after sending is still counted. The report's
 `hosted_prompts_left` shows what remains. You cannot change the number.
 When it is too low, tell Bruce what you want to compare and how many
 prompts it needs, and wait for him. It starts at zero. Prompts to `main`
-are local and are not counted.
+are not counted while `main` is the local server, as it is in your
+scenario.
 
 ## What leaves the machine
 
