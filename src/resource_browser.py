@@ -379,7 +379,8 @@ class ResourceBrowser:
             overflow: hidden;
         }
         .sidebar {
-            width: 300px;
+            width: 400px;
+            flex-shrink: 0;
             background: #252526;
             border-right: 1px solid #3e3e42;
             overflow-y: auto;
@@ -552,8 +553,8 @@ class ResourceBrowser:
         ::-webkit-scrollbar-thumb:hover { background: #4e4e4e; }
 
         /* Tab switcher */
-        .tab-bar { display: flex; gap: 2px; margin-bottom: 10px; }
-        .tab-btn { background: #2d2d2d; color: #888; border: none; padding: 5px 12px; cursor: pointer; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; border-radius: 2px; }
+        .tab-bar { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 10px; }
+        .tab-btn { background: #2d2d2d; color: #888; border: none; padding: 5px 8px; cursor: pointer; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; border-radius: 2px; }
         .tab-btn.active { background: #094771; color: #d4d4d4; }
         .tab-btn:hover { background: #3e3e42; color: #d4d4d4; }
         .tab-panel { display: none; }
@@ -589,6 +590,9 @@ class ResourceBrowser:
                 <button class="tab-btn" onclick="switchTab('concerns')">Concerns</button>
                 <button class="tab-btn" onclick="switchTab('own')" title="The agent's own Notes and Collections, read-only">Own</button>
             </div>
+            <input id="list-filter" type="text" placeholder="Filter this tab by id or name" oninput="applyListFilter()"
+                   style="width:100%;box-sizing:border-box;margin:0 0 8px;padding:5px 8px;background:#1e1e1e;color:#d4d4d4;border:1px solid #3e3e42;border-radius:3px;font-size:12px;">
+            <div id="list-filter-empty" style="display:none;color:#888;font-size:11px;padding:0 2px 6px;"></div>
             <div id="resources-tab" class="tab-panel active">
                 <div class="section">
                     <div class="section-title">Notes (<span id="notes-count">0</span>)</div>
@@ -695,6 +699,31 @@ class ResourceBrowser:
 
             notesList.innerHTML = currentResources.notes.map(resourceItemHtml).join('');
             collectionsList.innerHTML = currentResources.collections.map(resourceItemHtml).join('');
+            applyListFilter();
+        }
+
+        // Shows only the list items of the open tab whose id or name
+        // contains the typed text, in any letter case.
+        function applyListFilter() {
+            const q = document.getElementById('list-filter').value.trim().toLowerCase();
+            const panel = document.querySelector('.sidebar .tab-panel.active');
+            const note = document.getElementById('list-filter-empty');
+            if (!panel) return;
+            let shown = 0;
+            panel.querySelectorAll('.resource-item').forEach(el => {
+                const hay = (el.textContent + ' ' + (el.dataset.storeId || '')).toLowerCase();
+                const hit = !q || hay.includes(q);
+                el.style.display = hit ? '' : 'none';
+                if (hit) shown++;
+            });
+            if (q && shown === 0) {
+                note.textContent = panel.id === 'resources-tab'
+                    ? "Nothing on this tab matches. The agent's own named Notes are on the Own tab."
+                    : 'Nothing on this tab matches.';
+                note.style.display = '';
+            } else {
+                note.style.display = 'none';
+            }
         }
         
         function showContextMenu(event, resourceId) {
@@ -929,6 +958,7 @@ class ResourceBrowser:
             if (tab === 'concerns') {
                 loadConcerns();
             }
+            applyListFilter();
             if (tab === 'own') {
                 // Clear the panel: a main-store Note left open there keeps
                 // its Save button, which does not belong on this tab.
@@ -968,8 +998,10 @@ class ResourceBrowser:
                 ${c.description ? `<div style="color:#888;font-size:11px;padding:0 10px 4px;">${escapeHtml(c.description)}</div>` : ''}
                 ${c.notes.map(n => {
                     const i = ownNotes.notes.findIndex(x => x.name === n);
-                    return `<div class="resource-item" data-own="${ci}-${i}" onclick="showOwnNote(${i}, this)">${escapeHtml(n)}</div>`;
+                    const sid = /^Note_\d+$/.test(ownNotes.notes[i]?.store_id || '') ? ownNotes.notes[i].store_id : '';
+                    return `<div class="resource-item" data-own="${ci}-${i}" data-store-id="${sid}" onclick="showOwnNote(${i}, this)">${escapeHtml(n)}</div>`;
                 }).join('')}`).join('');
+            applyListFilter();
         }
 
         function showOwnNote(i, el) {
