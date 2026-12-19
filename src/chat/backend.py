@@ -378,6 +378,15 @@ class _ChatBackend:
     def last_finish_reason(self, value: Optional[str]) -> None:
         self._finish_store().value = value
 
+    @property
+    def last_reasoning(self) -> Optional[str]:
+        """Reasoning text of the last local-route chat() call made on the
+        calling thread, or None if the model produced none. It is the
+        server's reasoning field when there is one, otherwise the <think>
+        block that chat() removed from the content. Per thread for the
+        reason given on last_finish_reason."""
+        return getattr(self._finish_store(), 'reasoning', None)
+
     def _finish_store(self) -> threading.local:
         # Created on first use as well as in __init__: test doubles subclass
         # this class without calling __init__.
@@ -594,6 +603,45 @@ class _ChatBackend:
             resp = self._post_transient_retrying(url, headers, body,
                                                  timeout_s=timeout_s)
         return resp
+
+    def complete(self, prompt: str, max_tokens: int = 600,
+                 stops: Optional[List[str]] = None,
+                 timeout_s: Optional[float] = None) -> str:
+        """Continue `prompt` as raw text: POST {base_url}/v1/completions.
+
+        No chat template is applied and nothing is removed from the result,
+        so this is the call for a base model, which has no chat format.
+        Local route only. Temperature is the served model's configured
+        value and top_p is the global TOP_P, as in chat(); a model with no
+        configured temperature raises.
+        """
+        if self.is_cloud:
+            raise RuntimeError(
+                "_ChatBackend.complete: raw completions are sent to a local "
+                "server only.")
+        url = f'{self.base_url}/v1/completions'
+        body: Dict[str, Any] = {
+            'model': self.resolved_model(),
+            'prompt': prompt,
+            'temperature': self.temperature_for_model(),
+            'top_p': TOP_P,
+            'max_tokens': int(max_tokens),
+        }
+        if stops:
+            body['stop'] = stops
+        resp = self._post_transient_retrying(
+            url, {'Content-Type': 'application/json'}, body,
+            timeout_s=timeout_s)
+        if not resp.ok:
+            raise RuntimeError(
+                f'{resp.status_code} {resp.reason} for {url}: '
+                f'{resp.text[:1000]}')
+        choices = (resp.json() or {}).get('choices') or []
+        if not choices:
+            raise RuntimeError(f'no choices in completions response from {url}')
+        self.last_finish_reason = choices[0].get('finish_reason')
+        self._note_finish()
+        return choices[0].get('text') or ''
 
     def chat(self, messages: List[Dict[str, Any]],
              max_tokens: int = 600,
@@ -979,11 +1027,16 @@ class _ChatBackend:
             text = ''.join(p.get('text', '') for p in text if isinstance(p, dict))
         # Strip leftover reasoning blocks if the server didn't already
         # (SGLangAPIServer with reasoning_parser does; llama-server does not).
+        reasoning_text = _r if isinstance(_r, str) and _r else None
         if isinstance(text, str):
             if '</think>' in text:
-                text = text.split('</think>', 1)[1].lstrip()
+                inline, text = text.split('</think>', 1)
+                text = text.lstrip()
+                reasoning_text = reasoning_text or inline
             elif text.lstrip().startswith('<think>'):
+                reasoning_text = reasoning_text or text
                 text = ''
+        self._finish_store().reasoning = reasoning_text
         # Client-side stop emulation. On cloud paths we suppressed
         # body['stop'] above (xAI grok-4.3 rejects it); on local paths
         # the server already truncated and the markers won't appear
