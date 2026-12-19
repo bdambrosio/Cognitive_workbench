@@ -683,9 +683,9 @@ class PromptsMixin:
             parts.append(
                 "## Shared premises and standing decisions (from periodic reflection)\n"
                 "These are the operating premises and decisions both parties "
-                "have accepted across this conversation. Treat as load-bearing — "
-                "disagreeing with one reopens prior discussion rather than "
-                "introducing a new topic.\n\n"
+                "have accepted across this conversation. Treat each as settled: "
+                "disagreeing with one reopens a discussion already held; it "
+                "does not introduce a new topic.\n\n"
                 + disc)
         if orientation:
             parts.append(orientation)
@@ -716,7 +716,7 @@ class PromptsMixin:
         react = (
             f"\n\n## Now (system clock)\n{now_str}\n"
             "\n"
-            "## ReAct Tool Loop — READ FIRST\n"
+            "## ReAct Tool Loop\n"
             "Each emission is ONE JSON action object — nothing else. Prose "
             "around the JSON is discarded and the loop will retry. Output "
             "begins with `{` and ends with `}`.\n"
@@ -744,12 +744,12 @@ class PromptsMixin:
             "downstream actions or into `respond.text`, so you do not need to strip it yourself.\n"
             "\n"
             "Three sources of content in this loop, each attributable when asked about provenance: "
-            "(a) Substrate output (your own): text you write inline within an action — `thought`, "
+            "(a) Your own output: text you write inline within an action — `thought`, "
             "`process_text` `instruction`, or inline `respond.text` — is produced by you in this "
             "iteration. You can report THAT you produced it, not WHY a particular phrasing or "
             "formulation arose. (b) Bound inputs: each action's result auto-binds to `$step1, "
             "$step2, …` (per-turn scope) — observable outputs of prior tool calls. (c) Prompt-given "
-            "inputs: `## Conversation history`, `## Active concerns`, `## Recalled memories`, "
+            "inputs: `## Conversation history`, `## My active concerns`, `## Recalled memories`, "
             "`## Recent reasoning` are observable input from external state. Reason over them "
             "directly in `respond` rather than echoing a section name into `process_text`'s "
             "`source`; `source` resolves only literal inline text or a `$stepN` binding, never a "
@@ -757,12 +757,12 @@ class PromptsMixin:
             "\n"
             + ("" if search_omitted else
                "Worked example. User: 'what's the weather in Berkeley tomorrow?'\n"
-               "  Iter 1: `{\"thought\": \"Need fresh weather data — search first.\", \"tool\": \"search\", \"query\": \"Berkeley CA weather forecast tomorrow\"}` → $step1\n"
+               "  Iter 1: `{\"thought\": \"Need fresh weather data — search first.\", \"tool\": \"search-web\", \"query\": \"What is the weather forecast for Berkeley, California tomorrow?\"}` → $step1\n"
                "  Iter 2: `{\"thought\": \"Search synthesis is decent; render in my voice with source.\", \"tool\": \"process_text\", \"source\": \"$step1\", \"instruction\": \"answer the user in your voice in 1-2 sentences, citing the source domain\"}` → $step2\n"
                "  Iter 3: `{\"thought\": \"Processed answer is ready — send it.\", \"tool\": \"respond\", \"text\": \"$step2\"}` → loop exits.\n"
                "\n"
                "Worked example with display. User: 'show me the S&P 500 daily closes for the last week.'\n"
-               "  Iter 1: `{\"thought\": \"Need fresh price data.\", \"tool\": \"search\", \"query\": \"S&P 500 daily close last 7 trading days\"}` → $step1\n"
+               "  Iter 1: `{\"thought\": \"Need fresh price data.\", \"tool\": \"search-web\", \"query\": \"What were the S&P 500 daily closes for the last 7 trading days?\"}` → $step1\n"
                "  Iter 2: `{\"thought\": \"Format extracted prices as a markdown table for the canvas.\", \"tool\": \"process_text\", \"source\": \"$step1\", \"instruction\": \"extract the daily closes as a markdown table with Date and Close columns; nothing else\"}` → $step2\n"
                "  Iter 3: `{\"thought\": \"Push table to canvas — it's tabular, not prose.\", \"tool\": \"display\", \"content\": \"$step2\", \"format\": \"markdown\"}` → $step3 (non-terminal)\n"
                "  Iter 4: `{\"thought\": \"Acknowledge in the chat with a brief note pointing at the canvas.\", \"tool\": \"respond\", \"text\": \"Posted the last week's closes on screen — let me know if you want a longer window or a chart.\"}` → loop exits.\n"
