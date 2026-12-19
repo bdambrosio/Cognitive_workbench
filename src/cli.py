@@ -386,6 +386,15 @@ def _parse_command(line: str) -> Optional[dict]:
         return {'cmd': '_query', 'query': 'help'}
     if cmd == 'verbose':
         return {'cmd': '_query', 'query': 'verbose'}
+    if cmd == 'prompts':
+        # /prompts shows, /prompts N sets, how many prompts the run-prompts
+        # tool may still send to hosted models. Handled here, not by the
+        # agent: the number is Bruce's to set.
+        if len(args) > 1 or (args and not (args[0].isascii() and args[0].isdigit())):
+            _print_error("Usage: /prompts [N]   (N is a whole number; 0 stops hosted prompts)")
+            return None
+        return {'cmd': '_query', 'query': 'prompts',
+                'n': int(args[0]) if args else None}
 
     # -- Navigation --
     if cmd == 'char':
@@ -622,6 +631,16 @@ def _handle_query(session, character: str, data: dict, state: dict):
         state['verbose'] = not state.get('verbose', False)
         _print_system(f"Verbose mode: {'on' if state['verbose'] else 'off'}")
 
+    elif query == 'prompts':
+        from utils.prompt_allowance import remaining, set_remaining
+        if data.get('n') is not None:
+            try:
+                set_remaining(data['n'])
+            except OSError as e:
+                _print_error(f"allowance not written: {e}")
+                return
+        _print_system(f"run-prompts: {remaining()} hosted prompts allowed")
+
     elif query == 'help':
         _print_help()
 
@@ -669,6 +688,9 @@ def _print_help():
                                  (needs --resource-browser at launch;
                                   defaults to the active character)
   /verbose                       Toggle verbose mode
+  /prompts [N]                   Show, or set to N, how many prompts the
+                                 run-prompts tool may still send to hosted
+                                 models (0 stops them)
   /help                          Show this help
 
 {C.BOLD}State:{C.RESET}

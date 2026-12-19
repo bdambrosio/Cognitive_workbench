@@ -45,7 +45,7 @@ from affect.publisher import AffectPublisher  # noqa: E402
 from canvas.publisher import CanvasPublisher, default_key as canvas_default_key  # noqa: E402
 from utils.json_utils import repair_json_string  # noqa: E402
 from utils.file_utils import atomic_write_text, atomic_write_json  # noqa: E402
-from chat.backend import _ChatBackend  # noqa: E402
+from chat.backend import _ChatBackend, backend_from_llm_config  # noqa: E402
 from chat.memories import (  # noqa: E402,F401 — mixin + back-compat re-exports
     MemoriesMixin, _MEMORIES_COLLECTION_NAME, _MEMORY_CATEGORIES)
 from chat.threads import ThreadsMixin, _AGENT_THREADS_COLLECTION_NAME  # noqa: E402,F401
@@ -940,17 +940,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # review scenarios also name their character Jill, and must not share
         # her bucket.
         world = (self.config.get('world_config') or {}).get('world_name') or 'chat'
-        return _ChatBackend(
-            server=llm_cfg.get('server', 'local'),
-            model=llm_cfg.get('model', ''),
-            base_url=llm_cfg.get('vllm_url') or llm_cfg.get('base_url') or 'http://127.0.0.1:5000',
-            is_reasoning=llm_cfg.get('is_reasoning_model'),
-            api_key=llm_cfg.get('api_key'),
-            reasoning_effort=llm_cfg.get('reasoning_effort'),
-            extra_body=llm_cfg.get('extra_body'),
-            session_affinity=f"{world}/{self.character_name}",
-            reasoning_levels=llm_cfg.get('reasoning_levels'),
-        )
+        return backend_from_llm_config(
+            llm_cfg, session_affinity=f"{world}/{self.character_name}")
 
     @staticmethod
     def _turn_is_cuttable(autonomous: bool, concern_id: Optional[str],

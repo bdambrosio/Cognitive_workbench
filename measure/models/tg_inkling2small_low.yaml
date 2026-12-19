@@ -1,0 +1,19 @@
+# Inkling 2 Small (Thinking Machines) served by Together, added 2026-12-19
+# so that Jill's run-prompts tool can compare it with other models.
+#
+# NOT PRESCREENED. measure/prescreen.py has not been run on this route, so
+# it is not admitted for audit or review work.
+#
+# EFFORT `low`. The model reasons at every setting; `low` is what the other
+# project that uses this route settled on (AllTheWorldAPlay, 2026-11-15).
+#
+# TEMPERATURE resolves through src/chat/model_params.py
+# ("Inkling-2-Small" -> 1.0; Bruce confirmed it 2026-12-19).
+llm_config:
+  server: local
+  model: "thinkingmachines/Inkling-2-Small"
+  vllm_url: https://api.together.xyz/v1
+  # NAME of the env var holding the bearer token, not the token.
+  api_key: TOGETHER_API_KEY
+  is_reasoning_model: true
+  reasoning_effort: low

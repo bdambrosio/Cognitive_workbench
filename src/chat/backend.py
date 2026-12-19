@@ -378,6 +378,16 @@ class _ChatBackend:
     def last_finish_reason(self, value: Optional[str]) -> None:
         self._finish_store().value = value
 
+    @property
+    def last_reasoning(self) -> Optional[str]:
+        """Reasoning text of the last chat() call made on the calling thread
+        over the OpenAI-compatible route, or None if the model produced
+        none. It is the server's reasoning field when there is one,
+        otherwise the <think> block that chat() removed from the content.
+        A call that raised leaves the previous value. Per thread for the
+        reason given on last_finish_reason."""
+        return getattr(self._finish_store(), 'reasoning', None)
+
     def _finish_store(self) -> threading.local:
         # Created on first use as well as in __init__: test doubles subclass
         # this class without calling __init__.
@@ -979,11 +989,16 @@ class _ChatBackend:
             text = ''.join(p.get('text', '') for p in text if isinstance(p, dict))
         # Strip leftover reasoning blocks if the server didn't already
         # (SGLangAPIServer with reasoning_parser does; llama-server does not).
+        reasoning_text = _r if isinstance(_r, str) and _r else None
         if isinstance(text, str):
             if '</think>' in text:
-                text = text.split('</think>', 1)[1].lstrip()
+                inline, text = text.split('</think>', 1)
+                text = text.lstrip()
+                reasoning_text = reasoning_text or inline
             elif text.lstrip().startswith('<think>'):
+                reasoning_text = reasoning_text or text
                 text = ''
+        self._finish_store().reasoning = reasoning_text
         # Client-side stop emulation. On cloud paths we suppressed
         # body['stop'] above (xAI grok-4.3 rejects it); on local paths
         # the server already truncated and the markers won't appear
@@ -1002,3 +1017,20 @@ class _ChatBackend:
             if earliest != -1:
                 text = text[:earliest]
         return text or ''
+
+
+def backend_from_llm_config(llm_cfg: Dict[str, Any],
+                            session_affinity: Optional[str] = None) -> _ChatBackend:
+    """A chat backend from an `llm_config` mapping, as written in a scenario
+    or in a file under measure/models/."""
+    return _ChatBackend(
+        server=llm_cfg.get('server', 'local'),
+        model=llm_cfg.get('model', ''),
+        base_url=llm_cfg.get('vllm_url') or llm_cfg.get('base_url') or 'http://127.0.0.1:5000',
+        is_reasoning=llm_cfg.get('is_reasoning_model'),
+        api_key=llm_cfg.get('api_key'),
+        reasoning_effort=llm_cfg.get('reasoning_effort'),
+        extra_body=llm_cfg.get('extra_body'),
+        session_affinity=session_affinity,
+        reasoning_levels=llm_cfg.get('reasoning_levels'),
+    )
