@@ -92,6 +92,12 @@ class ZenohMixin:
             f"cognitive/{self.character_name}/resource/*",
             self._handle_resource_by_id_query,
         )
+        # Her own Notes and Collections, read-only, for the browser's
+        # "Own Notes" tab. They are in a store apart from the one above.
+        self._own_notes_q = self._zenoh_session.declare_queryable(
+            f"cognitive/{self.character_name}/own_notes",
+            self._handle_own_notes_query,
+        )
         # Concerns queryables. The browser frontend already expects the
         # executive's shape (user_concerns + derived_concerns + activations);
         # _handle_concerns_query adapts chat's flat concerns collection to
@@ -400,6 +406,13 @@ class ZenohMixin:
             })
         except Exception as e:
             logger.error(f"[{self.character_name}] resources list query failed: {e}")
+            self._reply(query, {'success': False, 'error': str(e)})
+
+    def _handle_own_notes_query(self, query) -> None:
+        try:
+            self._reply(query, {'success': True, **self.own_notes_view()})
+        except Exception as e:
+            logger.error(f"[{self.character_name}] own notes query failed: {e}")
             self._reply(query, {'success': False, 'error': str(e)})
 
     def _handle_resource_by_id_query(self, query) -> None:

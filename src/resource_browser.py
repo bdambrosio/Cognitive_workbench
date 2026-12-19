@@ -98,6 +98,11 @@ class ResourceBrowser:
             """Get specific resource content."""
             return self.query_resource(resource_id, character)
         
+        @self.app.get("/api/own-notes")
+        async def own_notes(character: str = ""):
+            """The agent's own Notes and Collections, read-only."""
+            return self.query_own_notes(character)
+
         @self.app.delete("/api/resource/{resource_id}")
         async def delete_resource(resource_id: str, character: str = ""):
             """Delete a resource."""
@@ -213,6 +218,22 @@ class ResourceBrowser:
 
         return {'success': False, 'error': f'Resource {resource_id} not found'}
     
+    def query_own_notes(self, character: str = "") -> Dict:
+        """The named agent's own Notes and Collections. They are in a store
+        apart from the one query_resources reads, and this browser only
+        reads them."""
+        c = self._effective_character(character)
+        if not c:
+            return {'success': False,
+                    'error': 'Own Notes need a character: open /resources <name>'}
+        from zenoh import QueryTarget, ConsolidationMode
+        for reply in self.session.get(f"cognitive/{c}/own_notes",
+                                      target=QueryTarget.BEST_MATCHING,
+                                      consolidation=ConsolidationMode.NONE, timeout=2.0):
+            if reply.ok:
+                return json.loads(reply.ok.payload.to_bytes().decode('utf-8'))
+        return {'success': False, 'error': f'No response from {c}'}
+
     def delete_resource_via_zenoh(self, resource_id: str, character: str = "") -> Dict:
         """Delete resource via Zenoh query to executive_node."""
         key = f"{self._key_prefix(character)}/resource/remove/{resource_id}"
@@ -564,6 +585,7 @@ class ResourceBrowser:
                 <button class="tab-btn active" onclick="switchTab('resources')">Resources</button>
                 <button class="tab-btn" onclick="switchTab('graph')">Graph</button>
                 <button class="tab-btn" onclick="switchTab('concerns')">Concerns</button>
+                <button class="tab-btn" onclick="switchTab('own')" title="The agent's own Notes and Collections, read-only">Own</button>
             </div>
             <div id="resources-tab" class="tab-panel active">
                 <div class="section">
@@ -573,6 +595,12 @@ class ResourceBrowser:
                 <div class="section">
                     <div class="section-title">Collections (<span id="collections-count">0</span>)</div>
                     <div id="collections-list"></div>
+                </div>
+            </div>
+            <div id="own-notes-tab" class="tab-panel">
+                <div class="section">
+                    <div class="section-title">The agent's own Notes (<span id="own-notes-count">0</span>), read-only</div>
+                    <div id="own-notes-list"></div>
                 </div>
             </div>
             <div id="graph-sidebar" class="tab-panel">
@@ -886,7 +914,8 @@ class ResourceBrowser:
             document.getElementById('resources-tab').classList.toggle('active', tab === 'resources');
             document.getElementById('graph-sidebar').classList.toggle('active', tab === 'graph');
             document.getElementById('concerns-tab').classList.toggle('active', tab === 'concerns');
-            document.getElementById('resource-content').style.display = tab === 'resources' ? '' : 'none';
+            document.getElementById('own-notes-tab').classList.toggle('active', tab === 'own');
+            document.getElementById('resource-content').style.display = (tab === 'resources' || tab === 'own') ? '' : 'none';
             const gp = document.getElementById('graph-panel');
             if (tab === 'graph') {
                 gp.classList.add('active');
@@ -898,6 +927,68 @@ class ResourceBrowser:
             if (tab === 'concerns') {
                 loadConcerns();
             }
+            if (tab === 'own') {
+                loadOwnNotes();
+            }
+        }
+
+        // ── The agent's own Notes (read-only) ───────────────────────
+        // Kept in a store apart from the Resources tab. The Note_N ids
+        // there are a separate series from the memory and concern ids, so
+        // the name is shown first and the id is labelled with its store.
+        let ownNotes = {notes: [], collections: []};
+
+        async function loadOwnNotes() {
+            const list = document.getElementById('own-notes-list');
+            try {
+                const data = await (await fetch(apiUrl('/api/own-notes'))).json();
+                if (!data.success) {
+                    list.innerHTML = `<div class="resource-item">${escapeHtml(data.error || 'no answer')}</div>`;
+                    return;
+                }
+                ownNotes = data;
+            } catch (e) {
+                list.innerHTML = `<div class="resource-item">Failed to fetch: ${escapeHtml(e.message)}</div>`;
+                return;
+            }
+            document.getElementById('own-notes-count').textContent = ownNotes.notes.length;
+            // Named Collections first; `all`, which holds every Note, last.
+            const colls = ownNotes.collections.slice().sort(
+                (a, b) => (a.name === 'all') - (b.name === 'all') || a.name.localeCompare(b.name));
+            list.innerHTML = colls.map((c, ci) => `
+                <div class="section-title" style="margin-top:10px;" title="${escapeHtml(c.description)}">
+                    Collection ${escapeHtml(c.name)} (${c.notes.length})</div>
+                ${c.notes.map(n => {
+                    const i = ownNotes.notes.findIndex(x => x.name === n);
+                    return `<div class="resource-item" data-own="${ci}-${i}" onclick="showOwnNote(${i}, this)">${escapeHtml(n)}</div>`;
+                }).join('')}`).join('');
+        }
+
+        function showOwnNote(i, el) {
+            const n = ownNotes.notes[i];
+            if (!n) return;
+            document.querySelectorAll('.resource-item').forEach(x => x.classList.remove('selected'));
+            if (el) el.classList.add('selected');
+            const rows = [
+                ['name (use this with the agent)', n.name],
+                ['id in the Notes store (not a memory or concern id)', n.store_id],
+                ['created (local time)', n.created_at || 'not recorded'],
+                ['last written by the agent', n.last_written || 'not recorded'],
+                ['last read by the agent', n.last_read || 'never'],
+                ['length', `${n.length} characters`],
+                ['collections', n.collections.length ? n.collections.join(', ') : 'none besides all'],
+            ];
+            const display = document.getElementById('content-display');
+            display.classList.remove('empty-state');
+            display.innerHTML = `
+                <div class="content-header">
+                    <div class="content-title">${escapeHtml(n.name)}<span style="color:#9cdcfe;font-size:13px;font-weight:normal;margin-left:8px;">read-only</span></div>
+                    <button class="copy-btn" onclick="copyContent()">📋 Copy</button>
+                </div>
+                <div class="metadata">
+                    ${rows.map(([k, v]) => `<div class="metadata-item"><div class="metadata-key">${escapeHtml(k)}:</div><pre class="metadata-value">${escapeHtml(String(v))}</pre></div>`).join('')}
+                </div>
+                <div class="content-body" id="content-text">${escapeHtml(n.text)}</div>`;
         }
 
         // ── Graph explorer ───────────────────────────────────────────
