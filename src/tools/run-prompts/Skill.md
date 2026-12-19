@@ -1,6 +1,6 @@
 ---
 name: run-prompts
-description: Send a fixed list of prompts to one configured model and get back exactly what it wrote for each. Use it to compare models, or to check how one model answers, by reading its output for the same prompts instead of judging from impressions. The model is `main` (the one answering your turns) or one of the hosted models Bruce has set up, chosen by name; sampling settings are each model's configured ones and cannot be changed here. A prompt sent to a hosted model leaves this machine.
+description: A restricted tool for one uncommon job, comparing models or checking how one model answers by reading what it wrote for a fixed list of prompts. Not for answering questions, searching or ordinary work; use it only when a model comparison is the task. The model is `main` (the one answering your turns) or a hosted model Bruce has set up, chosen by name. A prompt sent to a hosted model leaves this machine, costs Bruce money, and is counted against an allowance that only Bruce sets; with none left the call is refused. Sampling settings are each model's configured ones and cannot be changed here.
 args:
   prompts: required list of strings — the prompts, at most 10 per call. Each is sent separately as one user message; the model sees no other prompt, no system prompt and no conversation history.
   model: optional string — `main` (default) is the model answering your own turns. Any other value is the name of a hosted model's file under measure/models/, without `.yaml`, for example `fw_glm53flash_low` or `tg_inkling2small_low`. An unknown name returns the list of names.
@@ -12,6 +12,23 @@ args:
 
 Runs each prompt once against the named model and returns the model's
 output for each, in the order given.
+
+## When to use it
+
+Rarely. Use it when Bruce has asked for a model comparison, or when you
+are evaluating a model and the evidence has to be what it wrote. It is not
+a way to get a second opinion, a search result or an answer to a question:
+`search-web`, `research` and your own reasoning cover those.
+
+## Bruce's allowance for hosted models
+
+Each prompt sent to a hosted model takes one from a number Bruce sets. A
+call that needs more than is left is refused whole and sends nothing; a
+prompt that fails after sending is still counted. The report's
+`hosted_prompts_left` shows what remains. You cannot change the number.
+When it is too low, tell Bruce what you want to compare and how many
+prompts it needs, and wait for him. It starts at zero. Prompts to `main`
+are local and are not counted.
 
 ## What leaves the machine
 

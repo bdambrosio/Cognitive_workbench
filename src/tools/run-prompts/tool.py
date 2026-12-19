@@ -19,6 +19,11 @@ Three limits, each deliberate:
 - Prompts per call and tokens per completion are capped, because every
   completion is returned into the caller's context and a hosted model
   bills for it.
+
+A hosted model is also behind an allowance that Bruce sets from the CLI
+(`/prompts N`, utils/prompt_allowance.py): each prompt sent to one takes
+one from it, and with none left the call is refused. `main` is local and
+is not counted.
 """
 
 import json
@@ -29,6 +34,7 @@ import yaml
 
 from chat.backend import _ChatBackend, backend_from_llm_config
 from chat.model_params import TOP_P
+from utils import prompt_allowance
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +129,14 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
         return {"status": "error",
                 "text": f"run-prompts: model {name!r} cannot be used: {e}"}
 
+    if target.is_cloud and not prompt_allowance.spend(len(prompts)):
+        return {"status": "error",
+                "text": f"run-prompts: this call would send {len(prompts)} "
+                        f"prompt(s) to a hosted model and Bruce's allowance "
+                        f"has {prompt_allowance.remaining()} left. Nothing "
+                        f"was sent. Only Bruce can raise it: tell him what "
+                        f"you want to compare and how many prompts it needs."}
+
     results = []
     for prompt in prompts:
         entry = {"prompt": prompt}
@@ -147,6 +161,8 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
         "max_tokens": max_tokens,
         "results": results,
     }
+    if target.is_cloud:
+        report["hosted_prompts_left"] = prompt_allowance.remaining()
     if target.extra_body:
         # A model file may set reasoning or provider routing here instead.
         report["extra_request_fields"] = target.extra_body
