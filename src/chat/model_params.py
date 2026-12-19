@@ -122,6 +122,12 @@ MODEL_TEMPERATURE: Dict[str, float] = {
     # 2026-10-21). Bruce confirmed 1.0 with the global top_p 0.95 on
     # 2026-10-21. The key does not match the closed `muse-spark-1.3`.
     "muse-spark-open": 1.0,
+    # Inkling 2 Small on Together (thinkingmachines/Inkling-2-Small). The
+    # NVIDIA-hosted model card says Thinking Machines ran its evaluations at
+    # temperature 1.0; no statement naming an agentic temperature was found
+    # (searched 2026-12-19). Bruce confirmed 1.0 with the global top_p 0.95
+    # on 2026-12-19. The key does not match Inkling-2-Mini.
+    "Inkling-2-Small": 1.0,
     "nemotron-3-ultra": 1.0,
     "nemotron-3-super": 1.0,
     # MiniMax publishes 1.0 / top_p 0.95 as general guidance rather than as a
