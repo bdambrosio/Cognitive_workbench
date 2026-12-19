@@ -6,10 +6,12 @@ what each model wrote for the same prompts. Requested by Jill, 2026-12-19.
 
 Three limits, each deliberate:
 
-- The model is chosen by NAME, never by URL: `main`, or the name of a model
-  file under measure/models/. Those files are the routes Bruce has already
-  set up, each with its provider, model id and reasoning effort. A URL
-  argument would make this a general POST tool.
+- The model is chosen by NAME, never by URL: `main`, or the name of a
+  hosted model's file under measure/models/. Those files are the routes
+  Bruce has already set up, each with its provider, model id and reasoning
+  effort. A URL argument would make this a general POST tool. The local
+  model files there are left out: they all point at the server `main`
+  already reaches, some with settings that server's model does not accept.
 - There is no temperature or top_p argument. Both come from
   src/chat/model_params.py, as for every other call, so a comparison
   measures each model at its configured setting. A model with no entry
@@ -33,15 +35,22 @@ logger = logging.getLogger(__name__)
 _MODELS_DIR = Path(__file__).resolve().parents[3] / "measure" / "models"
 _MAX_PROMPTS = 10
 _MAX_TOKENS = 1000
+_ARGS = ("prompts", "model", "max_tokens", "stop")
 
 
-def _model_files():
-    """name -> path for every model file under measure/models/."""
-    return {p.stem: p for p in sorted(_MODELS_DIR.glob("*.yaml"))}
+def _hosted_models():
+    """name -> llm_config for every hosted model file under measure/models/.
+    A file is hosted when its llm_config names an api_key."""
+    found = {}
+    for path in sorted(_MODELS_DIR.glob("*.yaml")):
+        cfg = (yaml.safe_load(path.read_text()) or {}).get("llm_config") or {}
+        if cfg.get("api_key"):
+            found[path.stem] = cfg
+    return found
 
 
 def _backend_for(name, turn_backend):
-    """A new backend object for `main` or for a model file's name.
+    """A new backend object for `main` or for a hosted model file's name.
 
     `main` gets the settings of the turn's own backend, so the model is
     called the way it is when it answers turns. It is a separate object
@@ -58,12 +67,17 @@ def _backend_for(name, turn_backend):
             reasoning_effort=turn_backend.reasoning_effort,
             extra_body=turn_backend.extra_body,
             reasoning_levels=turn_backend.reasoning_levels)
-    cfg = yaml.safe_load(_model_files()[name].read_text()) or {}
-    return backend_from_llm_config(cfg.get("llm_config") or {})
+    return backend_from_llm_config(_hosted_models()[name])
 
 
 def react_invoke(args, *, character_name=None, backend=None, logger=logger):
     """ReAct entry-point — see Skill.md for the args contract."""
+    unknown = [k for k in args if k not in _ARGS]
+    if unknown:
+        return {"status": "error",
+                "text": f"run-prompts: unknown argument(s) "
+                        f"{', '.join(map(str, unknown))}; this tool takes "
+                        f"only {', '.join(_ARGS)}"}
     prompts = args.get("prompts")
     if (not isinstance(prompts, list) or not prompts
             or not all(isinstance(p, str) and p.strip() for p in prompts)):
@@ -76,7 +90,7 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
                         f"limit is {_MAX_PROMPTS} per call. Send the rest in "
                         f"another call."}
     name = str(args.get("model") or "main").strip()
-    names = ["main"] + list(_model_files())
+    names = ["main"] + list(_hosted_models())
     if name not in names:
         return {"status": "error",
                 "text": f"run-prompts: unknown model {name!r}; use one of "
@@ -129,10 +143,13 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
         "hosted": bool(target.is_cloud),
         "temperature": temperature,
         "top_p": TOP_P,
-        "reasoning_effort": effort or "(none sent: the server's default)",
+        "reasoning_effort": effort or "(none sent)",
         "max_tokens": max_tokens,
         "results": results,
     }
+    if target.extra_body:
+        # A model file may set reasoning or provider routing here instead.
+        report["extra_request_fields"] = target.extra_body
     text = json.dumps(report, indent=2, ensure_ascii=False)
     if all("error" in r for r in results):
         return {"status": "error",

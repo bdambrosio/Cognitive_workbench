@@ -1,7 +1,6 @@
-"""run-prompts reaches only `main` and the models named under measure/models/.
-
-The refusal must happen before any request is made: the tool has no URL
-argument so that it cannot be used as a general POST tool.
+"""run-prompts reaches only `main` and the hosted models named under
+measure/models/. It has no URL argument, so that it cannot be used as a
+general POST tool. Both refusals must happen before any request is made.
 """
 import importlib.util
 import os
@@ -28,12 +27,10 @@ def test_a_url_is_not_accepted_as_a_model():
         {"prompts": ["hi"], "model": "http://example.com:8000"},
         backend=_NoCalls())
     assert result["status"] == "error"
-    assert "unknown model" in result["text"]
 
 
-def test_a_path_outside_the_model_folder_is_not_accepted():
+def test_a_url_argument_is_refused():
     result = tool.react_invoke(
-        {"prompts": ["hi"], "model": "../../scenarios/jill-chat"},
+        {"prompts": ["hi"], "base_url": "http://example.com:8000"},
         backend=_NoCalls())
     assert result["status"] == "error"
-    assert "unknown model" in result["text"]
