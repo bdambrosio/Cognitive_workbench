@@ -409,6 +409,7 @@ class ToolsMixin:
         filtered out so the affordance representation matches what is
         actually invokable. Numbers shift accordingly; the model handles
         all layouts fine."""
+        external_repo = self._get_external_repo()
         tools: List[Tuple[str, str]] = [
             ("process_text",
              "`{\"thought\": \"<one terse sentence>\", \"tool\": \"process_text\", \"source\": <string|$stepN>, \"instruction\": <string>}` — "
@@ -426,19 +427,20 @@ class ToolsMixin:
              "`{\"thought\": \"<one terse sentence>\", \"tool\": \"inspect\", \"query\": <string>, "
              "\"continue\": <id, optional>}` — "
              "query your own codebase. A separate subagent (geofenced read-only to the repo root — `src/`, "
-             "`docs/`, `tests/`, `bench/`; list/read/grep primitives) navigates the tree and returns a "
+             "`docs/`, `tests/`, `measure/`; list/read/grep primitives) navigates the tree and returns a "
              "synthesized answer with file:line citations. Use when the user asks how you work, where something "
              "is implemented, what a module does, to read a design doc, or to verify a claim about your own "
              "code. **Named paths are fair game**: a request to read a specific file under the repo root "
-             "(`docs/foo.md`, `bench/x/README.md`, `src/chat/bar.py`) belongs here — put the path in the query "
+             "(`docs/foo.md`, `measure/README.md`, `src/chat/bar.py`) belongs here — put the path in the query "
              "(e.g. \"read docs/learned-disposition-design.md and summarize it\"). This is the ONLY tool for "
-             "paths under your own repo; `inspect_external` reaches a different tree entirely and cannot see "
-             "them. Otherwise phrase as a natural-language question (e.g. \"where is the ReAct dispatch "
+             "paths under your own repo"
+             + ("; `inspect_external` reaches a different tree entirely and cannot see them"
+                if external_repo is not None else "")
+             + ". Otherwise phrase as a natural-language question (e.g. \"where is the ReAct dispatch "
              "defined?\"). An answer that ends with a continuation id was cut by the "
              "subagent's step cap; calling again with that id in `continue` resumes that "
              "request for another round of steps, once, instead of asking afresh."),
         ]
-        external_repo = self._get_external_repo()
         if external_repo is not None:
             tools.append(("inspect_external",
                 "`{\"thought\": \"<one terse sentence>\", \"tool\": \"inspect_external\", \"query\": <string>, "

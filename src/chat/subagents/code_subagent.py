@@ -204,7 +204,7 @@ def _build_system_prompt(repo_root: Path, mode: str,
         "- 'How does Z work?' → list the directory, identify the right "
         "  file from filenames, then read the function body or the "
         "  whole file if short.\n"
-        "- 'Show me the test for W' → list the tests/ or bench/ tree, "
+        "- 'Show me the test for W' → list the tests/ or measure/ tree, "
         "  then grep for `W` within tests.\n"
         "\n"
         "## Tools (one JSON object per emission)\n"
