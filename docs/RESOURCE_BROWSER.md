@@ -11,6 +11,13 @@ Standalone web-based browser for viewing Notes and Collections in a
 running agent, reached over Zenoh (queryables served by
 `src/chat/zenoh_io.py`).
 
+The Resources tab shows the agent's main store: memories and concerns, whose
+ids are `Note_N` and `Collection_N`. The agent's own named Notes and
+Collections (the `note` and `collection` tools) are in a separate store and
+are shown on the **Own** tab, read-only, added 2026-12-19. Ids there are a
+separate `Note_N` series; refer to a Note by its name. Viewing a Note in the
+browser does not change its `last_read`. Click the tab again to reload it.
+
 ## Features
 
 - **Read-only view** of all Notes and Collections

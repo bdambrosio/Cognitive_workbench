@@ -187,3 +187,32 @@ def test_a_concern_reopens_only_with_an_instruction_and_not_after_deletion(loop,
     assert loop._run_revise(bare, {'reason': 'test', 'instruction': ''}).startswith('ERROR')
     (tmp_path / 'concerns_graveyard.jsonl').write_text(json.dumps({'note_id': 'Note_999999', 'note': {}}) + '\n')
     assert 'mint' in loop._run_revise('Note_999999', {'reopen': True})
+
+
+def test_the_browser_view_shows_each_note_and_leaves_last_read_alone(loop):
+    """The view is Bruce's read of her store. `last_read` records her own
+    reads and orders `note list`, so a view must not change it."""
+    loop._run_note('create', {'name': 'day-thread', 'text': 'the training is at six'})
+    loop._run_collection('create', {'name': 'logs', 'description': 'daily logs'})
+    loop._run_collection('add', {'name': 'logs', 'note': 'day-thread'})
+    loop._run_note('create', {'name': 'unread', 'text': 'never opened'})
+    loop._run_note('read', {'name': 'day-thread'})
+    before = json.loads(json.dumps(loop._notes_store().resource_registry, default=str))
+
+    view = loop.own_notes_view()
+
+    by_name = {n['name']: n for n in view['notes']}
+    assert by_name['day-thread']['text'] == 'the training is at six'
+    assert by_name['day-thread']['collections'] == ['logs']
+    assert by_name['day-thread']['store_id'].startswith('Note_')
+    assert by_name['day-thread']['created_at']
+    assert by_name['unread']['last_read'] is None
+    assert {c['name']: c['notes'] for c in view['collections']}['logs'] == ['day-thread']
+    after = json.loads(json.dumps(loop._notes_store().resource_registry, default=str))
+    assert after == before
+
+
+def test_the_browser_view_does_not_create_a_store_that_does_not_exist(loop):
+    store = loop.resource_manager.resources_file.parent.parent / "Tester-notes"
+    assert loop.own_notes_view() == {'notes': [], 'collections': []}
+    assert not store.exists()

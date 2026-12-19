@@ -124,6 +124,46 @@ class NotesMixin:
         if not mgr.save_to_file():
             logger.warning(f"[{self.character_name}] notes store save failed")
 
+    def own_notes_view(self) -> Dict[str, Any]:
+        """Every one of her Notes and Collections, for the resource browser
+        to show. Read-only: it changes no field of the store, `last_read`
+        included, which records her own reads only (agreed with Jill,
+        2026-12-19). The graveyard is not included. A character that has
+        never used its Notes has no store, and a view does not make one."""
+        if getattr(self, '_own_notes_mgr', None) is None:
+            main_file = self.resource_manager.resources_file
+            store_file = (main_file.parent.parent / f"{self.character_name}-notes"
+                          / main_file.name)
+            if not store_file.is_file():
+                return {'notes': [], 'collections': []}
+        with self._faiss_lock:
+            mgr = self._notes_store()
+            reg = mgr.resource_registry
+            members = {name: [n for n in reg[cid]['properties'].get('content') or []
+                              if n in reg]
+                       for name, cid in mgr.named_collections.items() if cid in reg}
+            notes = []
+            for name, nid in mgr.named_notes.items():
+                if nid not in reg:
+                    continue
+                p = reg[nid]['properties']
+                notes.append({
+                    'name': name, 'store_id': nid,
+                    'created_at': p.get('created_at'),
+                    'last_written': p.get('last_written'),
+                    'last_read': p.get('last_read'),
+                    'length': len(str(p.get('content') or '')),
+                    'collections': sorted(c for c, ids in members.items()
+                                          if nid in ids and c != ALL),
+                    'text': str(p.get('content') or ''),
+                })
+            collections = [{
+                'name': name, 'store_id': mgr.named_collections[name],
+                'description': reg[mgr.named_collections[name]]['properties'].get('description') or '',
+                'notes': [reg[n]['properties'].get('note_name') for n in ids],
+            } for name, ids in members.items()]
+        return {'notes': notes, 'collections': collections}
+
     # -- note --------------------------------------------------------------
 
     def _run_note(self, op: Any, args: Dict[str, Any]) -> str:
