@@ -605,45 +605,6 @@ class _ChatBackend:
                                                  timeout_s=timeout_s)
         return resp
 
-    def complete(self, prompt: str, max_tokens: int = 600,
-                 stops: Optional[List[str]] = None,
-                 timeout_s: Optional[float] = None) -> str:
-        """Continue `prompt` as raw text: POST {base_url}/v1/completions.
-
-        No chat template is applied and nothing is removed from the result,
-        so this is the call for a base model, which has no chat format.
-        Local route only. Temperature is the served model's configured
-        value and top_p is the global TOP_P, as in chat(); a model with no
-        configured temperature raises.
-        """
-        if self.is_cloud:
-            raise RuntimeError(
-                "_ChatBackend.complete: raw completions are sent to a local "
-                "server only.")
-        url = f'{self.base_url}/v1/completions'
-        body: Dict[str, Any] = {
-            'model': self.resolved_model(),
-            'prompt': prompt,
-            'temperature': self.temperature_for_model(),
-            'top_p': TOP_P,
-            'max_tokens': int(max_tokens),
-        }
-        if stops:
-            body['stop'] = stops
-        resp = self._post_transient_retrying(
-            url, {'Content-Type': 'application/json'}, body,
-            timeout_s=timeout_s)
-        if not resp.ok:
-            raise RuntimeError(
-                f'{resp.status_code} {resp.reason} for {url}: '
-                f'{resp.text[:1000]}')
-        choices = (resp.json() or {}).get('choices') or []
-        if not choices:
-            raise RuntimeError(f'no choices in completions response from {url}')
-        self.last_finish_reason = choices[0].get('finish_reason')
-        self._note_finish()
-        return choices[0].get('text') or ''
-
     def chat(self, messages: List[Dict[str, Any]],
              max_tokens: int = 600,
              # None means "the model's configured temperature", which is the
@@ -1056,3 +1017,20 @@ class _ChatBackend:
             if earliest != -1:
                 text = text[:earliest]
         return text or ''
+
+
+def backend_from_llm_config(llm_cfg: Dict[str, Any],
+                            session_affinity: Optional[str] = None) -> _ChatBackend:
+    """A chat backend from an `llm_config` mapping, as written in a scenario
+    or in a file under measure/models/."""
+    return _ChatBackend(
+        server=llm_cfg.get('server', 'local'),
+        model=llm_cfg.get('model', ''),
+        base_url=llm_cfg.get('vllm_url') or llm_cfg.get('base_url') or 'http://127.0.0.1:5000',
+        is_reasoning=llm_cfg.get('is_reasoning_model'),
+        api_key=llm_cfg.get('api_key'),
+        reasoning_effort=llm_cfg.get('reasoning_effort'),
+        extra_body=llm_cfg.get('extra_body'),
+        session_affinity=session_affinity,
+        reasoning_levels=llm_cfg.get('reasoning_levels'),
+    )

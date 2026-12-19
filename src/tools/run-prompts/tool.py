@@ -1,4 +1,4 @@
-"""run-prompts — send a fixed list of prompts to a local model server and
+"""run-prompts — send a fixed list of prompts to a configured model and
 return each completion unedited.
 
 Exists so that "is model B better than model A" can be answered by reading
@@ -6,52 +6,60 @@ what each model wrote for the same prompts. Requested by Jill, 2026-12-19.
 
 Three limits, each deliberate:
 
-- The server is chosen by NAME from _BACKENDS, never by URL. A URL argument
-  would make this a general POST tool and would let prompts leave the
-  machine.
+- The model is chosen by NAME, never by URL: `main`, or the name of a model
+  file under measure/models/. Those files are the routes Bruce has already
+  set up, each with its provider, model id and reasoning effort. A URL
+  argument would make this a general POST tool.
 - There is no temperature or top_p argument. Both come from
   src/chat/model_params.py, as for every other call, so a comparison
-  measures each model at its configured setting. A served model with no
-  entry there raises.
+  measures each model at its configured setting. A model with no entry
+  there raises.
 - Prompts per call and tokens per completion are capped, because every
-  completion is returned into the caller's context.
+  completion is returned into the caller's context and a hosted model
+  bills for it.
 """
 
 import json
 import logging
+from pathlib import Path
 
-from chat.backend import _ChatBackend
+import yaml
+
+from chat.backend import _ChatBackend, backend_from_llm_config
 from chat.model_params import TOP_P
 
 logger = logging.getLogger(__name__)
 
-# name -> base URL. None means the server that is answering this turn.
-_BACKENDS = {
-    "main": None,
-    "second": "http://127.0.0.1:5001",
-}
-_MODES = ("chat", "completion")
+_MODELS_DIR = Path(__file__).resolve().parents[3] / "measure" / "models"
 _MAX_PROMPTS = 10
 _MAX_TOKENS = 1000
 
 
-def _backend_for(name, turn_backend):
-    """A new backend object for a name in _BACKENDS.
+def _model_files():
+    """name -> path for every model file under measure/models/."""
+    return {p.stem: p for p in sorted(_MODELS_DIR.glob("*.yaml"))}
 
-    It has the settings of the turn's own backend, so a model is called the
-    way it would be if it were answering turns; a second server differs in
-    the URL only. It is a separate object even for `main`, because the
-    turn's backend counts truncated completions and records the size of
-    its last reasoning, and a probe must not change either.
+
+def _backend_for(name, turn_backend):
+    """A new backend object for `main` or for a model file's name.
+
+    `main` gets the settings of the turn's own backend, so the model is
+    called the way it is when it answers turns. It is a separate object
+    because the turn's backend counts truncated completions and records the
+    size of its last reasoning, and a probe must not change either.
     """
-    url = _BACKENDS[name]
-    return _ChatBackend(
-        server=turn_backend.server,
-        model=turn_backend.model if url is None else "",
-        base_url=url or turn_backend.base_url,
-        is_reasoning=turn_backend.is_reasoning,
-        reasoning_effort=turn_backend.reasoning_effort,
-        reasoning_levels=turn_backend.reasoning_levels)
+    if name == "main":
+        return _ChatBackend(
+            server=turn_backend.server,
+            model=turn_backend.model,
+            base_url=turn_backend.base_url,
+            is_reasoning=turn_backend.is_reasoning,
+            api_key=turn_backend._api_key_var,
+            reasoning_effort=turn_backend.reasoning_effort,
+            extra_body=turn_backend.extra_body,
+            reasoning_levels=turn_backend.reasoning_levels)
+    cfg = yaml.safe_load(_model_files()[name].read_text()) or {}
+    return backend_from_llm_config(cfg.get("llm_config") or {})
 
 
 def react_invoke(args, *, character_name=None, backend=None, logger=logger):
@@ -67,16 +75,12 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
                 "text": f"run-prompts: {len(prompts)} prompts given; the "
                         f"limit is {_MAX_PROMPTS} per call. Send the rest in "
                         f"another call."}
-    name = str(args.get("backend") or "main").strip().lower()
-    if name not in _BACKENDS:
+    name = str(args.get("model") or "main").strip()
+    names = ["main"] + list(_model_files())
+    if name not in names:
         return {"status": "error",
-                "text": f"run-prompts: unknown backend {name!r}; use one of "
-                        f"{', '.join(_BACKENDS)}"}
-    mode = str(args.get("mode") or "chat").strip().lower()
-    if mode not in _MODES:
-        return {"status": "error",
-                "text": f"run-prompts: unknown mode {mode!r}; use one of "
-                        f"{', '.join(_MODES)}"}
+                "text": f"run-prompts: unknown model {name!r}; use one of "
+                        f"{', '.join(names)}"}
     max_tokens = args.get("max_tokens", _MAX_TOKENS)
     if (isinstance(max_tokens, bool) or not isinstance(max_tokens, int)
             or not 1 <= max_tokens <= _MAX_TOKENS):
@@ -89,39 +93,30 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
         return {"status": "error",
                 "text": "run-prompts: `stop` must be a list of non-empty "
                         "strings"}
-
     if backend is None:
         return {"status": "error",
                 "text": "run-prompts: no backend was given to this tool call"}
-    if backend.is_cloud:
-        return {"status": "error",
-                "text": "run-prompts: this turn is answered by a hosted "
-                        "model, and this tool sends prompts to local servers "
-                        "only"}
-    target = _backend_for(name, backend)
-    # Resolved before any prompt is sent: an unreachable server or a served
-    # model with no configured temperature stops the call here.
+
+    # Resolved before any prompt is sent: a missing key, an unreachable
+    # server or a model with no configured temperature stops the call here.
     try:
+        target = _backend_for(name, backend)
         model = target.resolved_model()
         temperature = target.temperature_for_model()
         effort = target.main_reasoning_effort() or target.reasoning_effort
     except Exception as e:
-        logger.warning(f"run-prompts: backend {name!r} not usable: {e}")
+        logger.warning(f"run-prompts: model {name!r} not usable: {e}")
         return {"status": "error",
-                "text": f"run-prompts: backend {name!r} cannot be used: {e}"}
+                "text": f"run-prompts: model {name!r} cannot be used: {e}"}
 
     results = []
     for prompt in prompts:
         entry = {"prompt": prompt}
         try:
-            if mode == "chat":
-                entry["completion"] = target.chat(
-                    [{"role": "user", "content": prompt}],
-                    max_tokens=max_tokens, stops=stop)
-                entry["reasoning"] = target.last_reasoning
-            else:
-                entry["completion"] = target.complete(
-                    prompt, max_tokens=max_tokens, stops=stop)
+            entry["completion"] = target.chat(
+                [{"role": "user", "content": prompt}],
+                max_tokens=max_tokens, stops=stop)
+            entry["reasoning"] = target.last_reasoning
             entry["finish_reason"] = target.last_finish_reason
         except Exception as e:
             logger.warning(f"run-prompts: a prompt failed on {name!r}: {e}")
@@ -129,19 +124,17 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
         results.append(entry)
 
     report = {
-        "backend": name,
-        "model": model,
-        "mode": mode,
+        "model": name,
+        "model_id": model,
+        "hosted": bool(target.is_cloud),
         "temperature": temperature,
         "top_p": TOP_P,
+        "reasoning_effort": effort or "(none sent: the server's default)",
         "max_tokens": max_tokens,
         "results": results,
     }
-    if mode == "chat":
-        report["reasoning_effort"] = effort or "(none sent: the server's default)"
+    text = json.dumps(report, indent=2, ensure_ascii=False)
     if all("error" in r for r in results):
         return {"status": "error",
-                "text": "run-prompts: every prompt failed. "
-                        + json.dumps(report, indent=2, ensure_ascii=False)}
-    return {"status": "ok",
-            "text": json.dumps(report, indent=2, ensure_ascii=False)}
+                "text": "run-prompts: every prompt failed. " + text}
+    return {"status": "ok", "text": text}

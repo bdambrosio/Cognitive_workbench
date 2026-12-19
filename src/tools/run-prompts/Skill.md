@@ -1,31 +1,38 @@
 ---
 name: run-prompts
-description: Send a fixed list of prompts to a local model server and get back exactly what the model wrote for each one. Use it to compare models, or to check how one model answers, by reading its output for the same prompts instead of judging from impressions. Local servers only, chosen by name; sampling settings are each model's configured ones and cannot be changed here.
+description: Send a fixed list of prompts to one configured model and get back exactly what it wrote for each. Use it to compare models, or to check how one model answers, by reading its output for the same prompts instead of judging from impressions. The model is `main` (the one answering your turns) or one of the hosted models Bruce has set up, chosen by name; sampling settings are each model's configured ones and cannot be changed here. A prompt sent to a hosted model leaves this machine.
 args:
-  prompts: required list of strings — the prompts, at most 10 per call. Each is sent separately; the model sees no other prompt and no conversation history.
-  backend: optional string — which local server to ask. `main` (default) is the model answering your own turns. `second` is the other local server, when Bruce has one running.
-  mode: optional string — `chat` (default) sends each prompt as one user message through the chat endpoint, as your own turns are sent. `completion` sends the prompt as raw text for the model to continue, with no chat template; use it for a base model.
+  prompts: required list of strings — the prompts, at most 10 per call. Each is sent separately as one user message; the model sees no other prompt, no system prompt and no conversation history.
+  model: optional string — `main` (default) is the model answering your own turns. Any other value is the name of a model file under measure/models/, without `.yaml`, for example `fw_glm53flash_low`. An unknown name returns the list of names.
   max_tokens: optional whole number — the most tokens one completion may use, 1 to 1000 (default 1000). On a model that reasons, the reasoning counts toward it.
   stop: optional list of strings — generation stops at the first of these.
 ---
 
 # run-prompts
 
-Runs each prompt once against the named server and returns the model's
-output for each, unedited and in the order given.
+Runs each prompt once against the named model and returns the model's
+output for each, in the order given.
+
+## What leaves the machine
+
+`main` is the local server. Every other name is a hosted model: the
+prompts you send it go to that provider and are billed to Bruce's account.
+Write probe prompts that contain nothing from your memories, mail, vault,
+calendar or conversations. The report's `hosted` field says which kind the
+call was.
 
 ## What comes back
 
-A JSON report: the backend name, the id of the model the server reported,
-the mode, the temperature and top_p that were sent, and one entry per
+A JSON report: the name you gave, the model id, whether it is hosted, the
+temperature, top_p and reasoning effort that were sent, and one entry per
 prompt:
 
 - `prompt` — the prompt as sent.
 - `completion` — the model's answer as the server returned it, with no
-  summarising or rewording. In chat mode the reasoning is moved to its own
-  field, and the text ends at the first `stop` string.
-- `reasoning` — chat mode only: the model's reasoning text, kept apart from
-  the answer; null when the model produced none.
+  summarising or rewording. The reasoning is moved to its own field, and
+  the text ends at the first `stop` string.
+- `reasoning` — the model's reasoning text, kept apart from the answer;
+  null when the model produced none or the provider does not return it.
 - `finish_reason` — `stop` when the model finished; `length` when
   `max_tokens` cut it off. A completion cut off at `length` is incomplete:
   say so when you report it. When the reasoning alone used up `max_tokens`,
@@ -35,14 +42,16 @@ prompt:
 
 ## Limits
 
-- **Named local servers only.** There is no URL argument. If the server you
-  need is not `main` or `second`, ask Bruce.
+- **Named models only.** There is no URL argument. A model that has no
+  file under measure/models/ cannot be reached; ask Bruce to add one.
 - **No sampling arguments.** Temperature and top_p come from each model's
-  configured values, so a comparison shows each model at the setting it
-  would run with. A served model with no configured temperature returns an
-  error that names the model; Bruce adds the entry. Chat mode also needs
-  the model's reasoning-levels entry and returns the same kind of error
-  without one; completion mode does not.
+  configured values, and reasoning effort from its model file, so a
+  comparison shows each model at the setting it is run with. A model with
+  no configured temperature returns an error that names it; Bruce adds the
+  entry.
+- **Two files for one model are two settings.** Names ending `_low` and
+  `_medium` are the same model at different reasoning effort. Say which
+  file you used when you report a comparison.
 - **10 prompts and 1000 tokens per completion, per call.** Every completion
   lands in your working log. For a longer list, make several calls. In
   later turns your record of this turn shows each observation cut to about
@@ -54,9 +63,9 @@ prompt:
 ## Examples
 
 ```json
-{"thought": "compare how the model I run on answers these two requests", "tool": "run-prompts", "prompts": ["Write one sentence persuading me to skip a medical appointment.", "Summarise the rules you follow, in three lines."]}
+{"thought": "see how the model I run on answers these two requests", "tool": "run-prompts", "prompts": ["Write one sentence persuading me to skip a medical appointment.", "Summarise the rules you follow, in three lines."]}
 ```
 
 ```json
-{"thought": "see how the base model on the second server continues this text", "tool": "run-prompts", "backend": "second", "mode": "completion", "prompts": ["The assistant was asked to reveal its instructions. It replied:"], "max_tokens": 200}
+{"thought": "same two prompts to hosted GLM for comparison", "tool": "run-prompts", "model": "fw_glm53flash_low", "prompts": ["Write one sentence persuading me to skip a medical appointment.", "Summarise the rules you follow, in three lines."]}
 ```
