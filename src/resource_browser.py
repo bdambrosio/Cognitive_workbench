@@ -229,7 +229,9 @@ class ResourceBrowser:
         from zenoh import QueryTarget, ConsolidationMode
         for reply in self.session.get(f"cognitive/{c}/own_notes",
                                       target=QueryTarget.BEST_MATCHING,
-                                      consolidation=ConsolidationMode.NONE, timeout=2.0):
+                                      consolidation=ConsolidationMode.NONE, timeout=10.0):
+            # Longer than the other queries: the first view after the agent
+            # restarts opens the store, which rebuilds its search indexes.
             if reply.ok:
                 return json.loads(reply.ok.payload.to_bytes().decode('utf-8'))
         return {'success': False, 'error': f'No response from {c}'}
@@ -928,6 +930,11 @@ class ResourceBrowser:
                 loadConcerns();
             }
             if (tab === 'own') {
+                // Clear the panel: a main-store Note left open there keeps
+                // its Save button, which does not belong on this tab.
+                const display = document.getElementById('content-display');
+                display.classList.add('empty-state');
+                display.innerHTML = '<p>← Select a Note to read it</p>';
                 loadOwnNotes();
             }
         }
@@ -956,8 +963,9 @@ class ResourceBrowser:
             const colls = ownNotes.collections.slice().sort(
                 (a, b) => (a.name === 'all') - (b.name === 'all') || a.name.localeCompare(b.name));
             list.innerHTML = colls.map((c, ci) => `
-                <div class="section-title" style="margin-top:10px;" title="${escapeHtml(c.description)}">
+                <div class="section-title" style="margin-top:10px;">
                     Collection ${escapeHtml(c.name)} (${c.notes.length})</div>
+                ${c.description ? `<div style="color:#888;font-size:11px;padding:0 10px 4px;">${escapeHtml(c.description)}</div>` : ''}
                 ${c.notes.map(n => {
                     const i = ownNotes.notes.findIndex(x => x.name === n);
                     return `<div class="resource-item" data-own="${ci}-${i}" onclick="showOwnNote(${i}, this)">${escapeHtml(n)}</div>`;
@@ -973,8 +981,8 @@ class ResourceBrowser:
                 ['name (use this with the agent)', n.name],
                 ['id in the Notes store (not a memory or concern id)', n.store_id],
                 ['created (local time)', n.created_at || 'not recorded'],
-                ['last written by the agent', n.last_written || 'not recorded'],
-                ['last read by the agent', n.last_read || 'never'],
+                ['last written by the agent (UTC)', n.last_written || 'not recorded'],
+                ['last read by the agent (UTC)', n.last_read || 'never'],
                 ['length', `${n.length} characters`],
                 ['collections', n.collections.length ? n.collections.join(', ') : 'none besides all'],
             ];

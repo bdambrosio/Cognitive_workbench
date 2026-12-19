@@ -210,3 +210,9 @@ def test_the_browser_view_shows_each_note_and_leaves_last_read_alone(loop):
     assert {c['name']: c['notes'] for c in view['collections']}['logs'] == ['day-thread']
     after = json.loads(json.dumps(loop._notes_store().resource_registry, default=str))
     assert after == before
+
+
+def test_the_browser_view_does_not_create_a_store_that_does_not_exist(loop):
+    store = loop.resource_manager.resources_file.parent.parent / "Tester-notes"
+    assert loop.own_notes_view() == {'notes': [], 'collections': []}
+    assert not store.exists()

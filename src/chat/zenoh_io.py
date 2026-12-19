@@ -93,7 +93,7 @@ class ZenohMixin:
             self._handle_resource_by_id_query,
         )
         # Her own Notes and Collections, read-only, for the browser's
-        # "Own Notes" tab. They are in a store apart from the one above.
+        # "Own" tab. They are in a store apart from the one above.
         self._own_notes_q = self._zenoh_session.declare_queryable(
             f"cognitive/{self.character_name}/own_notes",
             self._handle_own_notes_query,

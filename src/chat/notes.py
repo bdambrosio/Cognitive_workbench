@@ -128,7 +128,14 @@ class NotesMixin:
         """Every one of her Notes and Collections, for the resource browser
         to show. Read-only: it changes no field of the store, `last_read`
         included, which records her own reads only (agreed with Jill,
-        2026-12-19). The graveyard is not included."""
+        2026-12-19). The graveyard is not included. A character that has
+        never used its Notes has no store, and a view does not make one."""
+        if getattr(self, '_own_notes_mgr', None) is None:
+            main_file = self.resource_manager.resources_file
+            store_file = (main_file.parent.parent / f"{self.character_name}-notes"
+                          / main_file.name)
+            if not store_file.is_file():
+                return {'notes': [], 'collections': []}
         with self._faiss_lock:
             mgr = self._notes_store()
             reg = mgr.resource_registry
