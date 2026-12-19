@@ -21,12 +21,16 @@ the mode, the temperature and top_p that were sent, and one entry per
 prompt:
 
 - `prompt` — the prompt as sent.
-- `completion` — the model's answer, complete and unedited.
+- `completion` — the model's answer as the server returned it, with no
+  summarising or rewording. In chat mode the reasoning is moved to its own
+  field, and the text ends at the first `stop` string.
 - `reasoning` — chat mode only: the model's reasoning text, kept apart from
   the answer; null when the model produced none.
 - `finish_reason` — `stop` when the model finished; `length` when
   `max_tokens` cut it off. A completion cut off at `length` is incomplete:
-  say so when you report it.
+  say so when you report it. When the reasoning alone used up `max_tokens`,
+  `completion` is empty and `finish_reason` is `length`; that is a limit
+  reached, not a refusal by the model.
 - `error` — in place of the three fields above when that one prompt failed.
 
 ## Limits
@@ -36,9 +40,14 @@ prompt:
 - **No sampling arguments.** Temperature and top_p come from each model's
   configured values, so a comparison shows each model at the setting it
   would run with. A served model with no configured temperature returns an
-  error that names the model; Bruce adds the entry.
+  error that names the model; Bruce adds the entry. Chat mode also needs
+  the model's reasoning-levels entry and returns the same kind of error
+  without one; completion mode does not.
 - **10 prompts and 1000 tokens per completion, per call.** Every completion
-  lands in your working log. For a longer list, make several calls.
+  lands in your working log. For a longer list, make several calls. In
+  later turns your record of this turn shows each observation cut to about
+  4,000 characters, so report or save what you need in the turn that ran
+  the prompts.
 - **Each prompt runs once.** One sample at a nonzero temperature is one
   draw; a difference between two models on a single prompt may not repeat.
 

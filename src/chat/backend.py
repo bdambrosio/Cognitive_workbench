@@ -380,10 +380,11 @@ class _ChatBackend:
 
     @property
     def last_reasoning(self) -> Optional[str]:
-        """Reasoning text of the last local-route chat() call made on the
-        calling thread, or None if the model produced none. It is the
-        server's reasoning field when there is one, otherwise the <think>
-        block that chat() removed from the content. Per thread for the
+        """Reasoning text of the last chat() call made on the calling thread
+        over the OpenAI-compatible route, or None if the model produced
+        none. It is the server's reasoning field when there is one,
+        otherwise the <think> block that chat() removed from the content.
+        A call that raised leaves the previous value. Per thread for the
         reason given on last_finish_reason."""
         return getattr(self._finish_store(), 'reasoning', None)
 

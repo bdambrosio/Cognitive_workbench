@@ -25,7 +25,7 @@ from chat.model_params import TOP_P
 
 logger = logging.getLogger(__name__)
 
-# name -> base URL. None means the backend that is answering this turn.
+# name -> base URL. None means the server that is answering this turn.
 _BACKENDS = {
     "main": None,
     "second": "http://127.0.0.1:5001",
@@ -36,18 +36,22 @@ _MAX_TOKENS = 1000
 
 
 def _backend_for(name, turn_backend):
-    """The backend object for a name in _BACKENDS.
+    """A new backend object for a name in _BACKENDS.
 
-    A second server gets the same settings as the turn's own backend apart
-    from the URL, so a model served there is called the way it would be if
-    it were answering turns.
+    It has the settings of the turn's own backend, so a model is called the
+    way it would be if it were answering turns; a second server differs in
+    the URL only. It is a separate object even for `main`, because the
+    turn's backend counts truncated completions and records the size of
+    its last reasoning, and a probe must not change either.
     """
     url = _BACKENDS[name]
-    if url is None:
-        return turn_backend
-    return _ChatBackend(server=turn_backend.server, model="", base_url=url,
-                        is_reasoning=turn_backend.is_reasoning,
-                        reasoning_levels=turn_backend.reasoning_levels)
+    return _ChatBackend(
+        server=turn_backend.server,
+        model=turn_backend.model if url is None else "",
+        base_url=url or turn_backend.base_url,
+        is_reasoning=turn_backend.is_reasoning,
+        reasoning_effort=turn_backend.reasoning_effort,
+        reasoning_levels=turn_backend.reasoning_levels)
 
 
 def react_invoke(args, *, character_name=None, backend=None, logger=logger):
@@ -73,19 +77,18 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
         return {"status": "error",
                 "text": f"run-prompts: unknown mode {mode!r}; use one of "
                         f"{', '.join(_MODES)}"}
-    try:
-        max_tokens = int(args.get("max_tokens") or _MAX_TOKENS)
-    except (TypeError, ValueError):
+    max_tokens = args.get("max_tokens", _MAX_TOKENS)
+    if (isinstance(max_tokens, bool) or not isinstance(max_tokens, int)
+            or not 1 <= max_tokens <= _MAX_TOKENS):
         return {"status": "error",
-                "text": "run-prompts: `max_tokens` must be a whole number"}
-    if not 1 <= max_tokens <= _MAX_TOKENS:
-        return {"status": "error",
-                "text": f"run-prompts: `max_tokens` must be between 1 and "
-                        f"{_MAX_TOKENS}"}
+                "text": f"run-prompts: `max_tokens` must be a whole number "
+                        f"from 1 to {_MAX_TOKENS}"}
     stop = args.get("stop") or []
-    if not isinstance(stop, list) or not all(isinstance(s, str) for s in stop):
+    if not isinstance(stop, list) or not all(isinstance(s, str) and s
+                                             for s in stop):
         return {"status": "error",
-                "text": "run-prompts: `stop` must be a list of strings"}
+                "text": "run-prompts: `stop` must be a list of non-empty "
+                        "strings"}
 
     if backend is None:
         return {"status": "error",
@@ -101,7 +104,7 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
     try:
         model = target.resolved_model()
         temperature = target.temperature_for_model()
-        effort = target.main_reasoning_effort() if mode == "chat" else None
+        effort = target.main_reasoning_effort() or target.reasoning_effort
     except Exception as e:
         logger.warning(f"run-prompts: backend {name!r} not usable: {e}")
         return {"status": "error",
@@ -135,7 +138,7 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
         "results": results,
     }
     if mode == "chat":
-        report["reasoning_effort"] = effort or "(set by the scenario)"
+        report["reasoning_effort"] = effort or "(none sent: the server's default)"
     if all("error" in r for r in results):
         return {"status": "error",
                 "text": "run-prompts: every prompt failed. "
