@@ -683,9 +683,9 @@ class PromptsMixin:
             parts.append(
                 "## Shared premises and standing decisions (from periodic reflection)\n"
                 "These are the operating premises and decisions both parties "
-                "have accepted across this conversation. Treat each as settled: "
-                "disagreeing with one reopens a discussion already held; it "
-                "does not introduce a new topic.\n\n"
+                "have accepted across this conversation. Each one still governs "
+                "what you do: disagreeing with one reopens a discussion "
+                "already held; it does not introduce a new topic.\n\n"
                 + disc)
         if orientation:
             parts.append(orientation)
@@ -699,7 +699,7 @@ class PromptsMixin:
         base = self._build_system_prompt(
             source, orientation, recall=recall,
             agent_concerns=agent_concerns, user_concerns=user_concerns)
-        search_omitted = 'search' in (self._omitted_tools or [])
+        search_omitted = 'search-web' in (self._omitted_tools or [])
         if search_omitted:
             fresh_info_guidance = (
                 "You do NOT know: current weather, recent news, current "
