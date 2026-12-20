@@ -835,10 +835,20 @@ class _ChatBackend:
         # baseline sends `low`, the smallest value the route accepts. A
         # cloud model with no baseline is left alone: it may not accept
         # the field at all. (Bruce, 2026-09-07.)
-        if effective is not None and effective != 'none':
-            body['reasoning_effort'] = effective
-        elif effective == 'none' and self.is_cloud and self.reasoning_effort:
+        #
+        # A caller declines in one of two ways: reasoning_effort 'none', or
+        # the older enable_thinking=False with no effort named (assess,
+        # filter-semantic, the voice address check). Both are sent `low` on
+        # such a route. Before 2026-12-20 the second kind was sent the
+        # baseline; at `medium` with an 8-token limit, 1 of 5 probes on GLM
+        # at Fireworks came back empty, and those callers fail open on an
+        # empty result. Agreed with Jill, 2026-12-20.
+        declined = (reasoning_effort == 'none'
+                    or (reasoning_effort is None and enable_thinking is False))
+        if declined and self.is_cloud and self.reasoning_effort:
             body['reasoning_effort'] = 'low'
+        elif effective is not None and effective != 'none':
+            body['reasoning_effort'] = effective
 
         # Skip grammar / chat_template_kwargs when going to a cloud endpoint
         # (signaled by api_key being set). Cloud providers reject those

@@ -148,6 +148,9 @@ def test_declining_on_a_cloud_route_with_a_baseline_sends_low(captured):
                          base_url='https://api.openai.com/v1',
                          api_key='OPENAI_API_KEY', reasoning_effort='medium')
     assert _effort_sent(captured, cloud, reasoning_effort='none') == ('low', None)
+    # enable_thinking=False is the older way to decline (assess,
+    # filter-semantic, the voice address check); it gets the same value.
+    assert _effort_sent(captured, cloud, enable_thinking=False) == ('low', None)
     assert _effort_sent(captured, cloud) == ('medium', None)
     # no baseline: the field is not sent at all
     bare = _cloud()
