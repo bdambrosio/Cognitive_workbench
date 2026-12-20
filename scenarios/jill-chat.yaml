@@ -39,10 +39,19 @@ characters:
     # chat server (vLLM chat API, externally-launched SGLang, llama-server,
     # SGLangAPIServer on port 5000, lmstudio, etc.). For cloud, use
     # 'openrouter' or 'openai' (model name then required).
+    #
+    # Hosted since 2026-12-20 (Bruce): GLM-5.3-Flash on Fireworks. Every
+    # prompt, including memories, mail, vault and calendar text, is sent to
+    # api.fireworks.ai. `api_key` is the NAME of the env var holding the
+    # key. Temperature resolves from the key `glm-5p3-flash` in
+    # src/chat/model_params.py. To return to the local server: model "",
+    # vllm_url http://127.0.0.1:5000, no api_key, and `reasoning_levels:
+    # model` in place of `reasoning_effort`.
     llm_config:
       server: local
-      model: ""
-      vllm_url: http://127.0.0.1:5000
+      model: "accounts/fireworks/models/glm-5p3-flash"
+      vllm_url: https://api.fireworks.ai/inference/v1
+      api_key: FIREWORKS_API_KEY
       # Structured-CoT gate. Tested with Qwen3.6-27B and judged a failure:
       # any byte-budget constraint forced premature </think> closure that
       # leaked thinking into the answer channel and degraded reply
@@ -50,11 +59,12 @@ characters:
       # grammar attach) is kept for possible future use with different
       # models, but `false` here makes resolve_profile() unreachable.
       is_reasoning_model: false
-      # Reasoning effort per call comes from the served model's entry in
-      # src/chat/model_params.py REASONING_LEVELS (GLM: low/high; Qwen:
-      # thinking off/medium), so swapping the port-5000 server needs no
-      # edit here. Bruce, 2026-11-13.
-      reasoning_levels: model
+      # A hosted route cannot use `reasoning_levels: model` (the backend
+      # raises), so the effort is set here. `high` is what the local GLM
+      # entry in REASONING_LEVELS uses for main calls; a call that asks for
+      # no thinking is sent `low`, the same as that entry's reduced level.
+      # Fireworks accepted both values on 2026-12-20.
+      reasoning_effort: high
 
     # On by default per project decision.
     discourse:
