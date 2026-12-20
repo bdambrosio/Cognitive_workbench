@@ -66,10 +66,8 @@ characters:
       # A hosted route cannot use `reasoning_levels: model` (the backend
       # raises), so the effort is set here. `medium` is the value probed on
       # this route on 2026-09-02 (measure/models/fw_glm53flash.yaml). A call
-      # that passes reasoning_effort 'none' is sent `low` by the backend. A
-      # call that passes only enable_thinking=False (assess, filter-semantic,
-      # the voice address check) is sent `medium`; with an 8-token limit one
-      # such probe in five came back empty on 2026-12-20.
+      # that asks for no thinking, by reasoning_effort 'none' or by
+      # enable_thinking=False, is sent `low` by the backend.
       reasoning_effort: medium
 
     # On by default per project decision.
