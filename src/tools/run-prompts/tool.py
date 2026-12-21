@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 _MODELS_DIR = Path(__file__).resolve().parents[3] / "measure" / "models"
 _MAX_PROMPTS = 10
-_MAX_TOKENS = 1000
+_MAX_TOKENS = 4000
 _ARGS = ("prompts", "model", "max_tokens", "stop")
 
 

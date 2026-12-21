@@ -4,7 +4,7 @@ description: A restricted tool for one uncommon job, comparing models or checkin
 args:
   prompts: required list of strings — the prompts, at most 10 per call. Each is sent separately as one user message; the model sees no other prompt, no system prompt and no conversation history.
   model: optional string — `main` (default) is the model answering your own turns. Any other value is the name of a hosted model's file under measure/models/, without `.yaml`, for example `fw_glm53flash_low` or `tg_inkling2small_low`. An unknown name returns the list of names.
-  max_tokens: optional whole number — the most tokens one completion may use, 1 to 1000 (default 1000). On a model that reasons, the reasoning counts toward it.
+  max_tokens: optional whole number — the most tokens one completion may use, 1 to 4000 (default 4000). On a model that reasons, the reasoning counts toward it.
   stop: optional list of strings — generation stops at the first of these.
 ---
 
@@ -75,7 +75,7 @@ apply there.)
 - **Two files for one model are two settings.** Names ending `_low` and
   `_medium` are the same model at different reasoning effort. Say which
   file you used when you report a comparison.
-- **10 prompts and 1000 tokens per completion, per call.** Every completion
+- **10 prompts and 4000 tokens per completion, per call.** Every completion
   lands in your working log. For a longer list, make several calls. In
   later turns your record of this turn shows each observation cut to about
   4,000 characters, so report or save what you need in the turn that ran
