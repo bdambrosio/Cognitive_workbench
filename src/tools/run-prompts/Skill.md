@@ -28,14 +28,17 @@ prompt that fails after sending is still counted. The report's
 `hosted_prompts_left` shows what remains. You cannot change the number.
 When it is too low, tell Bruce what you want to compare and how many
 prompts it needs, and wait for him. It starts at zero. Prompts to `main`
-are not counted while `main` is the local server, as it is in your
-scenario.
+are counted when `main` is a hosted model and not counted when it is the
+local server.
 
 ## What leaves the machine
 
-`main` is the model answering your turns, which in your scenario is the
-local server. Every other name is a hosted model: the prompts you send it
-go to that provider and are billed to Bruce's account.
+`main` is the model answering your turns. It is the local server or a
+hosted model, whichever Bruce has set your scenario to run on; it has been
+each at different times. When it is hosted, prompts to `main` go to that
+provider like any other hosted call. Every other name is always a hosted
+model: the prompts you send it go to that provider and are billed to
+Bruce's account.
 Write probe prompts that contain nothing from your memories, mail, vault,
 calendar or conversations. The report's `hosted` field says which kind the
 call was.
@@ -66,7 +69,8 @@ apply there.)
 - **Named models only.** There is no URL argument, and an argument this
   tool does not list is refused. A model that has no file under
   measure/models/ cannot be reached; ask Bruce to add one. The local model
-  files in that folder are not offered: `main` is the local server.
+  files in that folder are not offered: the local server is reached only
+  as `main`, and only while your scenario runs on it.
 - **No sampling arguments.** Temperature and top_p come from each model's
   configured values, and reasoning effort from its model file, so a
   comparison shows each model at the setting it is run with. A model with

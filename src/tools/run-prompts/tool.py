@@ -23,7 +23,7 @@ Three limits, each deliberate:
 A hosted model is also behind an allowance that Bruce sets from the CLI
 (`/prompts N`, utils/prompt_allowance.py): each prompt sent to one takes
 one from it, and with none left the call is refused. `main` is counted
-only if the turn's own backend is hosted; in Jill's scenario it is local.
+only if the turn's own backend is hosted.
 """
 
 import json
