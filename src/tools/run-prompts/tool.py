@@ -41,6 +41,7 @@ logger = logging.getLogger(__name__)
 _MODELS_DIR = Path(__file__).resolve().parents[3] / "measure" / "models"
 _MAX_PROMPTS = 10
 _MAX_TOKENS = 4000
+_DEFAULT_MAX_TOKENS = 1000
 _ARGS = ("prompts", "model", "max_tokens", "stop")
 
 
@@ -101,7 +102,7 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
         return {"status": "error",
                 "text": f"run-prompts: unknown model {name!r}; use one of "
                         f"{', '.join(names)}"}
-    max_tokens = args.get("max_tokens", _MAX_TOKENS)
+    max_tokens = args.get("max_tokens", _DEFAULT_MAX_TOKENS)
     if (isinstance(max_tokens, bool) or not isinstance(max_tokens, int)
             or not 1 <= max_tokens <= _MAX_TOKENS):
         return {"status": "error",
