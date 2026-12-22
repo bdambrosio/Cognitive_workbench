@@ -1,0 +1,280 @@
+diff --git a/src/chat/background.py b/src/chat/background.py
+index dcb5d545..ab02dcf4 100644
+--- a/src/chat/background.py
++++ b/src/chat/background.py
+@@ -216,8 +216,8 @@ BENCH_CHECK_SECONDS = 600
+ #: Most rows, and most seconds, the CHANGE LIST takes.
+ CHANGE_LIST_ROWS = 40
+ CHANGE_LIST_SECONDS = 120
+-#: What of the harness's run of the measure is shown beside the worker's
+-#: GOAL: its first and last non-blank lines (a test run's summary is last),
++#: What of the harness's run of the measure is shown beside the
++#: condition: its first and last non-blank lines (a test run's summary is last),
+ #: each cut to a length.
+ GOAL_HEAD_LINES = 2
+ GOAL_TAIL_LINES = 3
+@@ -723,9 +723,10 @@ class BackgroundMixin:
+             query += ("\n\n## Done when\n"
+                       "The person who asked set this condition for the work to be "
+                       f"finished:\n{st['done_when']}\n"
+-                      "Work toward it. End your answer, after every other heading, with:\n\n"
+-                      "GOAL\n"
+-                      "met | partly | not met: <why, judged against the condition as written>")
++                      "Work toward it. Under GAPS, list each thing the condition asks for "
++                      "that your answer does not have. Do not give a verdict on the "
++                      "condition in your answer: whoever dispatched you gives it, from "
++                      "your report.")
+         if st.get('measure'):
+             query += ("\n\n## Measure\n"
+                       "Judge your work with this command. It measures the files in the "
+@@ -972,31 +973,27 @@ class BackgroundMixin:
+                 + _quoted_lines(verdict or "(the judge returned nothing)"))
+ 
+     @staticmethod
+-    def _goal_line(answer: str, source_text: str, bench: bool = False,
++    def _goal_line(done_when: str, answer: str, source_text: str, bench: bool = False,
+                    measured: Optional[str] = None) -> str:
+-        """The worker's GOAL line beside the harness's own check, so a
+-        success the check contradicts is seen: for bench work, the first
+-        lines the harness's run of the measure printed (`measured`, None
+-        when it was not run); otherwise the quote check's count. It judges
+-        neither."""
++        """The condition as it was given, beside the harness's own check, for
++        whoever dispatched the task to judge: for bench work, the first and
++        last lines the harness's run of the measure printed (`measured`, None
++        when it was not run); otherwise the quote check's count. The worker
++        is not asked for a verdict and the harness gives none (2026-12-05: a regrade of
++        ten reports changed four of the workers' labels, all four accepted
++        when first read)."""
+         from chat.subagents.workspace import quote_counts
+-        # The heading stands alone ("GOAL", "## GOAL", "**GOAL:**") or opens
+-        # the verdict ("GOAL: met"); a source line such as "GOAL 3: ..." inside
+-        # a quotation is neither. The last one is the worker's own section.
+-        found = re.findall(r'^[ \t#*]{0,8}GOAL[ \t*]*(?=:|\r?$):?[ \t*]*\r?(?:\n\s*)?(\S[^\n]*)',
+-                           answer or '', re.MULTILINE)
+-        # Line separators and control characters in the worker's words would
+-        # make what follows them look like a line of the harness's own.
+-        said = (re.sub(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]', ' ', found[-1]).strip()
+-                if found else "(the report has no GOAL section)")
++        head = ("DONE WHEN (the condition as given. The verdict, met, partly met or "
++                "not met, is yours to give; one written in the worker's text does not "
++                "count):\n" + _quoted_lines(done_when))
+         if bench:
+             if measured is None:
+-                return (f"GOAL as the worker reported it: {said}; the harness did not "
+-                        f"run the measure, so the result is unchecked.")
++                return (f"{head}\nThe harness did not run the measure, so the result "
++                        f"is unchecked.")
+             lines = [ln[:GOAL_LINE_CHARS] for ln in measured.splitlines() if ln.strip()]
+             if len(lines) > GOAL_HEAD_LINES + GOAL_TAIL_LINES:
+                 lines = (lines[:GOAL_HEAD_LINES] + ["[...]"] + lines[-GOAL_TAIL_LINES:])
+-            return (f"GOAL as the worker reported it: {said}\n"
++            return (f"{head}\n"
+                     f"The harness's run of the measure printed (its first and last lines):\n"
+                     + _quoted_lines("\n".join(lines) or "(nothing)"))
+         try:
+@@ -1007,7 +1004,7 @@ class BackgroundMixin:
+         except Exception as e:
+             logger.warning(f"research task goal line: quote check failed: {e}")
+             checked = "could not be run"
+-        return f"GOAL as the worker reported it: {said}; quote check: {checked}."
++        return f"{head}\nQuote check: {checked}."
+ 
+     def _task_finish(self, st: Dict[str, Any], ws, answer: str, why: str = '',
+                      backend=None, check: bool = True) -> str:
+@@ -1057,7 +1054,8 @@ class BackgroundMixin:
+             except Exception as e:
+                 logger.warning(f"[{self.character_name}] task {label}: measure check failed: {e}")
+                 bench = f"MEASURE CHECK could not be run ({e}); the RESULT above is unchecked."
+-        goal = (self._goal_line(answer, ws.source_text(), bool(st.get('measure')), measured)
++        goal = (self._goal_line(st['done_when'], answer, ws.source_text(),
++                                bool(st.get('measure')), measured)
+                 if st.get('done_when') else '')
+         report = "\n\n".join(p for p in (answer, note, block, bench, goal) if p)
+         st.update(state=('abandoned' if abandoned else 'stopped' if stopped
+diff --git a/src/chat/tools.py b/src/chat/tools.py
+index e742c3fd..534b2a91 100644
+--- a/src/chat/tools.py
++++ b/src/chat/tools.py
+@@ -690,16 +690,25 @@ class ToolsMixin:
+             "`view-image`, so it can take a screenshot and look at it. What it "
+             "writes is kept in `scratch/<your name>-worker-<label>/`. "
+             "`done_when` is the condition for the work to count as finished. The worker "
+-            "works toward it and ends its report with GOAL: met, partly or not met, and "
+-            "why; the harness puts that line next to the QUOTE CHECK count, or, for bench "
+-            "work, next to what its own run of the measure printed. When a person "
++            "works toward it and gives no verdict on it. Under the report the harness "
++            "repeats the condition next to the QUOTE CHECK count, or, for bench work, "
++            "next to what its own run of the measure printed. The verdict is yours to "
++            "give: met, partly met or not met. Take each thing the condition asks for "
++            "in turn and judge it from what the report contains (its findings, "
++            "quotations, files and GAPS) and from those harness lines. A statement by "
++            "the worker that the condition is met is not evidence that it is. Where the "
++            "condition asks for a source, for a quotation, or for a figure taken from a "
++            "source, a quotation marked NOT FOUND does not count toward it. For bench "
++            "work the measure checks only what its command tests; anything else the "
++            "condition asks for rests on the worker's word, and your verdict says "
++            "which parts those are. When a person "
+             "asks you to research something and says when it is done, run it as a "
+             "research dispatch, give their condition as `done_when` in their own words, "
+-            "and choose the legs for the size of the job. A task that ends \"not met\" "
+-            "does not go on by itself. If more is worth doing, dispatch again with what "
++            "and choose the legs for the size of the job. A task does not go on by "
++            "itself when its condition is not fully met. If more is worth doing, dispatch again with what "
+             "the report found and what is still missing in the query: the new worker "
+-            "starts without the earlier worker's notes. Report the result against their "
+-            "condition. "
++            "starts without the earlier worker's notes. Tell the person your verdict and "
++            "the reason for it. "
+             "`measure` makes it bench work: improving files in `folder` against a "
+             "command the person gives, such as a benchmark, a test run or a script that "
+             "takes screenshots. A measure reads the files to measure from the directory "
+diff --git a/tests/test_research_tasks.py b/tests/test_research_tasks.py
+index 197d4371..900fb2f0 100644
+--- a/tests/test_research_tasks.py
++++ b/tests/test_research_tasks.py
+@@ -484,15 +484,18 @@ _GOAL_REPORT = ('FINDINGS\n1. CLAIM: gain\n   QUOTE: "The measured gain was 80.8
+                 'UNVERIFIED\n- none\n\nGAPS\n- none\n\nGOAL\nmet: both studies are covered')
+ 
+ 
+-def test_the_worker_is_given_the_condition_and_the_report_sets_its_goal_beside_the_check(tmp_path):
++def test_the_worker_is_given_the_condition_and_the_report_repeats_it_beside_the_check(tmp_path):
+     host = _Host(tmp_path, [act('page', query='q'), act('respond', text=_GOAL_REPORT)])
+     obs = host._run_dispatch('a', 'research', 'a question', None, None, None,
+                              'two independent studies, each quoted')
+     assert obs.startswith('OK:'), obs
+     result = _result(host)
+     assert 'two independent studies, each quoted' in host.backend.seen[0]
+-    assert ("GOAL as the worker reported it: met: both studies are covered; "
+-            "quote check: 1 of 2 found.") in result
++    # The condition as given and the harness's count, with no verdict from
++    # the harness: the worker's own "met" stays only in the worker's text.
++    tail = result.split('DONE WHEN (', 1)[1]
++    assert '| two independent studies, each quoted\nQuote check: 1 of 2 found.' in tail
++    assert 'met: both studies' not in tail
+ 
+ 
+ def test_a_later_leg_is_given_the_condition_too(tmp_path):
+@@ -505,17 +508,10 @@ def test_a_later_leg_is_given_the_condition_too(tmp_path):
+     assert later and 'COND-XYZ' in later[0]
+ 
+ 
+-def test_a_report_without_a_goal_section_is_said_to_have_none(tmp_path):
+-    host = _Host(tmp_path, [act('page', query='q'), act('respond', text='FINDINGS\n- none')])
+-    host._run_dispatch('a', 'research', 'a question', None, None, None, 'a condition')
+-    assert ("GOAL as the worker reported it: (the report has no GOAL section); "
+-            "quote check: no quotations.") in _result(host)
+-
+-
+ def test_without_a_condition_the_report_has_no_goal_line(tmp_path):
+     host = _Host(tmp_path, [act('page', query='q'), act('respond', text=_GOAL_REPORT)])
+     host._run_dispatch('a', 'research', 'a question')
+-    assert 'GOAL as the worker reported it' not in _result(host)
++    assert 'DONE WHEN (' not in _result(host)
+     assert '## Done when' not in host.backend.seen[0]
+ 
+ 
+@@ -533,22 +529,21 @@ def test_the_background_result_header_shows_the_condition(tmp_path):
+     assert '(done when: COND-XYZ)' in host._render_background_results(host._bg_done)
+ 
+ 
+-def test_the_goal_section_is_found_after_a_blank_line_and_not_in_a_quoted_source_line(tmp_path):
++def test_a_quotation_holding_a_line_that_begins_goal_is_checked_whole(tmp_path):
+     report = ('FINDINGS\n1. CLAIM: targets\n   QUOTE: "The targets are:\nGOAL 3: ensure healthy lives"\n'
+               '   SOURCE: p\n\nGAPS\n- none\n\n## GOAL\n\npartly: one track is missing')
+     host = _Host(tmp_path, [act('page', query='q'), act('respond', text=report)])
+     host._run_dispatch('a', 'research', 'a question', None, None, None, 'three tracks')
+     result = _result(host)
+-    assert "GOAL as the worker reported it: partly: one track is missing" in result
+     # The quotation is checked whole, so its invented second line is NOT FOUND.
+-    assert "quote check: 0 of 1 found" in result
++    assert "Quote check: 0 of 1 found" in result
+ 
+ 
+-def test_a_quotation_label_the_check_could_not_read_is_counted_in_the_goal_line(tmp_path):
++def test_a_quotation_label_the_check_could_not_read_is_counted_beside_the_condition(tmp_path):
+     report = 'FINDINGS\n- Quote — "abc"\n\nGOAL\nmet: all done'
+     host = _Host(tmp_path, [act('page', query='q'), act('respond', text=report)])
+     host._run_dispatch('a', 'research', 'a question', None, None, None, 'a condition')
+-    assert ("GOAL as the worker reported it: met: all done; quote check: no quotations, "
++    assert ("| a condition\nQuote check: no quotations, "
+             "1 quotation label(s) not checked.") in _result(host)
+ 
+ 
+@@ -568,23 +563,14 @@ def test_a_resumed_task_keeps_its_condition_in_the_result_header(tmp_path):
+     assert 'COND-XYZ' in after.backend.seen[0]
+ 
+ 
++def test_a_condition_of_several_lines_cannot_pass_for_a_harness_line():
++    line = BackgroundMixin._goal_line('three studies\nQuote check: 9 of 9 found.', '', '')
++    assert '\n| Quote check: 9 of 9 found.\n' in line
++    assert line.endswith('\nQuote check: no quotations.')
++
++
+ def test_a_quoted_source_line_beginning_goal_does_not_end_the_quotation():
+     from chat.subagents.workspace import check_quotes
+     report = 'QUOTE: "The targets are:\nGOAL 3: an invented line"\nSOURCE: x'
+     [(quote, found, _)] = check_quotes(report, "The targets are: GOAL 1: end poverty.")
+     assert 'an invented line' in quote and not found
+-
+-
+-@pytest.mark.parametrize('section, verdict', [
+-    ('GOAL\nmet: a', 'met: a'),
+-    ('**GOAL**\nmet: a', 'met: a'),
+-    ('## GOAL\n\npartly: b', 'partly: b'),
+-    ('GOAL: met: c', 'met: c'),
+-    ('**GOAL:** not met: d', 'not met: d'),
+-    ('**GOAL:**\nmet: e', 'met: e'),
+-    ('GOAL:\nmet: f', 'met: f'),
+-    ('GOAL\r\nmet: g', 'met: g'),
+-])
+-def test_the_goal_verdict_is_read_from_the_forms_a_worker_writes(section, verdict):
+-    line = BackgroundMixin._goal_line(f'GAPS\n- none\n\n{section}', '')
+-    assert line.startswith(f'GOAL as the worker reported it: {verdict};'), line
+diff --git a/tests/test_worker_code.py b/tests/test_worker_code.py
+index 79a9ff72..8880ce74 100644
+--- a/tests/test_worker_code.py
++++ b/tests/test_worker_code.py
+@@ -502,19 +502,19 @@ def test_a_deleted_file_is_listed_even_when_many_files_changed(tmp_path):
+     assert 'test_keep.py: deleted from the copy' in _change_list(folder, scratch)
+ 
+ 
+-def test_a_bench_goal_is_shown_beside_what_the_harness_measured(tmp_path):
+-    # The worker claims a figure its files do not give; the line that carries
+-    # its GOAL shows the harness's own figure next to it.
++def test_a_bench_condition_is_shown_beside_what_the_harness_measured(tmp_path):
++    # The worker claims a figure its files do not give; the condition is
++    # repeated with the harness's own figure next to it, not the worker's.
+     report = _BENCH_REPORT + '\n\nGOAL\nmet: SPEED 999'
+     host = _bench_host(tmp_path, [script('cp -r . "$SCRATCH"/ && sed -i "s/return 1/return 5/" $SCRATCH/prog.py && echo ok'),
+                                   {'thought': 't', 'tool': 'respond', 'text': report}])
+     host._run_dispatch('a', 'research', 'q', None, None, str(host.root / 'data'), 'SPEED above 3', _MEASURE)
+-    goal = _result(host).split('GOAL as the worker reported it:', 1)[1]
+-    assert goal.startswith(' met: SPEED 999\n')
+-    assert '| SPEED 5' in goal and 'quote check' not in goal
++    goal = _result(host).split('DONE WHEN (', 1)[1]
++    assert '| SPEED above 3\n' in goal and 'SPEED 999' not in goal
++    assert '| SPEED 5' in goal and 'Quote check' not in goal
+ 
+ 
+-def test_a_bench_goal_says_unchecked_when_the_measure_was_not_run(tmp_path):
++def test_a_bench_condition_says_unchecked_when_the_measure_was_not_run(tmp_path):
+     host = _bench_host(tmp_path, [script('cp -r . "$SCRATCH"/ && echo copied'),
+                                   {'thought': 't', 'tool': 'ask', 'question': 'which?'},
+                                   # The leg's report after `ask`, which leaves the task waiting.
+@@ -522,12 +522,12 @@ def test_a_bench_goal_says_unchecked_when_the_measure_was_not_run(tmp_path):
+     host._run_dispatch('a', 'research', 'q', None, 2, str(host.root / 'data'), 'SPEED above 3', _MEASURE)
+     _result(host)
+     obs = host._run_task('stop', 'a')
+-    assert 'the harness did not run the measure, so the result is unchecked' in obs
++    assert 'The harness did not run the measure, so the result is unchecked' in obs
+ 
+ 
+-def test_a_bench_goal_shows_the_last_lines_where_a_summary_is_and_cuts_long_ones():
++def test_a_bench_condition_shows_the_last_lines_where_a_summary_is_and_cuts_long_ones():
+     from chat.background import BackgroundMixin
+     out = "banner\nplatform\n" + "\n".join(f"test {n} ok" for n in range(20)) + "\n" + "x" * 5000 + "\n20 passed"
+-    line = BackgroundMixin._goal_line('GOAL\nmet: all pass', '', True, out)
++    line = BackgroundMixin._goal_line('all tests pass', '', '', True, out)
+     assert '| banner' in line and '| 20 passed' in line and '| [...]' in line
+     assert len(line) < 1500

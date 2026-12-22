@@ -1,0 +1,339 @@
+diff --git a/docs/proposals/2026-12-06-no-arrival-memories.md b/docs/proposals/2026-12-06-no-arrival-memories.md
+new file mode 100644
+index 00000000..7a9c4759
+--- /dev/null
++++ b/docs/proposals/2026-12-06-no-arrival-memories.md
+@@ -0,0 +1,110 @@
++# A sensor turn Jill says nothing on writes no memories
++
++Written 2026-12-06. Level 3: reflection is level 2, and the change is to
++what she stores, which is reviewed one level higher. Branch
++`no-arrival-memories`. Companion proposal: `2026-12-06-recall-person-turns.md`
++on branch `recall-person-turns`.
++
++## Fault
++
++Reflection runs after every sensor turn and stores what it extracts as
++memories. From 2026-11-06 to 2026-12-06 sensor turns wrote 147 memories.
++111 of them came from turns on which Jill said nothing. In a random 16 of
++those 111 (feed lists excluded), 12 recorded only that an email had arrived,
++3 restated a headline and 1 held content from an email.
++
++35 of the 111 are lists that begin "New RSS items in watched feeds on
++<date>". Those lists are 10% of recent memory writes and were 32 of the 90
++memories recalled on a graded sample of 30 sensor and peer turns, where 68
++of the 90 were unrelated to the turn.
++
++Jill, 2026-12-06 17:35 UTC: these are a sensor log, not memory; what should
++persist is content she read or a decision she made, not the arrival.
++
++## Change
++
++When a sensor turn ends with no reply from her, reflection still runs, and
++its concern stages are unchanged, but the memories it returns are not
++written. Each is recorded as a row in `memories.jsonl` with the event
++`withheld_silent_sensor_turn` and its text, category and polarity. Her
++`recall` tool can read that file, so a withheld row can reach her if she
++searches there; it is never recalled automatically.
++
++Sensor turns on which she speaks, and all other turns, are unchanged.
++
++## What was tried first and dropped
++
++A line in the reflection prompt telling the model to skip arrival records.
++Replayed on 12 stored sensor turns, twice each, on her local model: the
++prompt with the line still wrote arrival records (5 in one mail turn). The
++same replay showed where the feed lists come from: the prompt on main wrote
++none in 32 runs until earlier feed lists were shown to it under "Existing
++memories", then wrote 6 in 24 runs. The replay is a simplified copy of the
++live prompt, so these counts show direction only.
++
++## Not in this change
++
++- The memories already stored. About 50 feed lists and a larger number of
++  mail-arrival records remain, are still recalled, and by the replay above
++  still prompt new ones on sensor turns she speaks on (10 feed lists in the
++  30 days). Retiring them is a separate decision, hers first.
++- A decision she makes silently on a sensor turn ("shipment mail is noise")
++  is no longer stored from that turn.
++- Reflection reads the last four entries of the sensor's thread. On a turn
++  she speaks on, earlier silent reports are still in view and can still be
++  written as memories. This is read from the code, not observed.
++
++## Review
++
++Fresh-context review, 2026-12-06: no broken code path. Five defects, all
++addressed: the withheld texts went to a rotating log without category or
++polarity (now rows in `memories.jsonl`); the tests did not reach the
++turn-level rule (now run through the post-turn job, with a peer-turn case);
++measures 1 and 4 rested on a join that can misattribute (stated below); the
++four-entry reading above was not listed; one comment overstated the sample.
++The three call sites in the turn handler that pass "she said nothing" are
++not covered by a test.
++
++Jill, 2026-12-06 18:02 UTC (`conversation.txt`, "Claude <- Jill"): accepted
++with no change to the diff. She asks that:
++- the memories already stored be handled by a one-time pass that lists
++  candidates for her to confirm before they are retired, landing close to
++  this change, because each leaves open a path the other closes;
++- measure 3 be done once, at the end of the trial.
++She accepts losing decisions made on silent turns, and notes that she has no
++tool to store a memory during a turn, so the way to keep one is to say
++something on that turn.
++
++## Before the restart
++
++Snapshot: copy `scenarios/jill_chat/Jill/` and
++`scenarios/jill_chat/resources/Jill/`.
++
++Rollback: revert the merge and restart. Nothing written during the trial
++needs undoing, because the change only withholds memories. A withheld memory
++she wants can be stored from its row in `memories.jsonl`. The withheld rows
++stay in that file after a revert. The snapshot is needed only if something
++else goes wrong.
++
++## Trial
++
++14 days from the restart.
++
++Measures, from `memories.jsonl` and `reasoning_trace.jsonl`:
++1. Memories written from silent sensor turns. Expected 0. Baseline 111 in
++   30 days.
++2. Memories written from sensor turns she spoke on. Baseline 36 in 30 days;
++   reported, no threshold.
++3. The withheld rows. At the end of the trial Jill is shown the list and
++   marks the ones she would have kept.
++4. Contamination check: no memory written after the restart has a silent
++   sensor turn as its `source_turn_seq`.
++
++A memory's `source_turn_seq` is the turn that was current when it was
++written, and reflection runs after its turn, so a memory from an earlier
++turn can carry a silent sensor turn's number. A non-zero count in measure 1
++or 4 is checked by hand against the trace before it counts. The baseline of
++111 was counted by the same join.
++
++Revert if measure 1 is not 0 after that check, if she marks 10% or more of
++the withheld list, or if she asks at any time.
+diff --git a/src/chat/chat_loop.py b/src/chat/chat_loop.py
+index 00fdbe06..448ec435 100644
+--- a/src/chat/chat_loop.py
++++ b/src/chat/chat_loop.py
+@@ -2170,7 +2170,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+ 
+     def _post_turn_work_tracked(self, source: str, close: bool,
+                                 turn_seq: Optional[int] = None,
+-                                from_sensor: bool = False) -> None:
++                                from_sensor: bool = False,
++                                silent: bool = False) -> None:
+         """Wrapper around _post_turn_work that toggles _post_turn_busy
+         for /status visibility. Always clears the flag on exit, success
+         or failure. _post_turn_busy is set EITHER here at entry OR by
+@@ -2179,13 +2180,15 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+         can't get stuck if _post_turn_work raises."""
+         self._post_turn_busy = True
+         try:
+-            self._post_turn_work(source, close, turn_seq, from_sensor)
++            self._post_turn_work(source, close, turn_seq, from_sensor,
++                                 silent)
+         finally:
+             self._post_turn_busy = False
+ 
+     def _post_turn_work(self, source: str, close: bool,
+                         turn_seq: Optional[int] = None,
+-                        from_sensor: bool = False) -> None:
++                        from_sensor: bool = False,
++                        silent: bool = False) -> None:
+         """Background side-effect job for one turn: claim attribution,
+         discourse update, reflection (memory writes), thread centroids,
+         optional dialog close, autosave.
+@@ -2243,9 +2246,17 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+             # stage here is wrapped in a try/except that logs and moves on,
+             # so an arity change on the common path would turn any stale
+             # caller into a silently skipped reflection.
++            #
++            # A sensor turn on which she said nothing writes no memories;
++            # the other reflection stages still run. Of 147 memories
++            # written on sensor turns from 2026-11-06 to 2026-12-06, 111
++            # came from such turns: 35 were lists of feed items, and in a
++            # sample of 16 of the other 76, 12 recorded only that an email
++            # had arrived. `silent` is passed in because this job runs
++            # after the turn, when a later turn may have begun.
+             if from_sensor:
+                 _stage('reflection', self._reflect_and_remember, source,
+-                       HUMAN_COUNTERPART)
++                       HUMAN_COUNTERPART, not silent)
+             else:
+                 _stage('reflection', self._reflect_and_remember, source)
+             # Stage 5: drift active thread centroids toward the
+@@ -2706,18 +2717,18 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
+             # state immediately after the call returns and see fully-resolved
+             # memory/concern writes from this turn.
+             self._post_turn_work_tracked(source, close, claims_turn_seq,
+-                                         from_sensor)
++                                         from_sensor, intentionally_silent)
+         else:
+             try:
+                 self._post_turn_busy = True
+                 self._post_turn_executor.submit(
+                     self._post_turn_work_tracked, source, close,
+-                    claims_turn_seq, from_sensor)
++                    claims_turn_seq, from_sensor, intentionally_silent)
+             except RuntimeError:
+                 # Executor already shut down (process tearing down).
+                 # Fall back to synchronous so nothing is silently dropped.
+                 self._post_turn_work_tracked(source, close, claims_turn_seq,
+-                                             from_sensor)
++                                             from_sensor, intentionally_silent)
+ 
+     # ------------------------------------------------------------------
+     # Tick handler — Phase C autonomy entry point.
+diff --git a/src/chat/reflection.py b/src/chat/reflection.py
+index ce8613d4..4ec95d4b 100644
+--- a/src/chat/reflection.py
++++ b/src/chat/reflection.py
+@@ -484,7 +484,8 @@ class ReflectionMixin:
+             text = "[earlier thoughts omitted]\n" + text[-self._THOUGHTS_CAP:]
+         return text
+ 
+-    def _reflect_and_remember(self, source: str, entity: Optional[str] = None
++    def _reflect_and_remember(self, source: str, entity: Optional[str] = None,
++                              memories: bool = True
+                               ) -> Tuple[List[str], List[str], List[str]]:
+         """Run a single reflection LLM call over the latest exchange; persist
+         memories, user_concerns, agent_concerns. Returns the three written-text
+@@ -498,6 +499,10 @@ class ReflectionMixin:
+         pushed the text (live: 21 memories and 2 user_concerns filed under
+         `sensor:factorio-telemetry`, among them standing instructions the
+         user had given).
++
++        `memories=False` writes none of the memories the call returns; the
++        concern stages are unaffected. The caller sets it for a sensor turn
++        on which the character said nothing.
+         """
+         # Off in workflow mode (src/chat/workflow.py). An engagement runs in
+         # a world that is retired unread when it ends, so nothing this call
+@@ -731,6 +736,20 @@ class ReflectionMixin:
+                             logger.warning(f"[{self.character_name}] expectation log failed: {e}")
+ 
+             mems_written: List[str] = []
++            if not memories and raw_memories:
++                # One row per withheld memory in memories.jsonl, so the
++                # trial can grade what was lost and a wanted one can be
++                # stored later with its category and polarity.
++                for text, category, polarity in raw_memories:
++                    self._write_memory_event({
++                        'event': 'withheld_silent_sensor_turn',
++                        'text': text, 'category': category,
++                        'polarity': polarity, 'entity': entity,
++                        'source': source, 'trigger': 'reflection'})
++                logger.info(f"[{self.character_name}] reflection: "
++                            f"{len(raw_memories)} memories not written "
++                            f"(silent sensor turn)")
++                raw_memories = []
+             for text, category, polarity in raw_memories:
+                 text = self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory')
+                 if self._remember(text, entity=entity, category=category,
+diff --git a/tests/test_sensor_turns.py b/tests/test_sensor_turns.py
+index ae0fb9a1..5f014c67 100644
+--- a/tests/test_sensor_turns.py
++++ b/tests/test_sensor_turns.py
+@@ -107,3 +107,99 @@ def test_entity_defaults_to_source_for_human_channels():
+             return []
+ 
+     assert _Loop()._reflect_and_remember('User') == ([], [], [])
++
++
++def _reflecting_loop(written):
++    """A loop that runs the real post-turn job and the real reflection, with
++    a reflection model that returns one memory and one user concern.
++    `written` collects what reaches the store or the memory event log."""
++    from types import SimpleNamespace
++    from chat.chat_loop import ChatLoop
++    from chat.reflection import ReflectionMixin
++
++    class _Loop(ReflectionMixin):
++        _memories_collection_id = 'Collection_1'
++        _companion_state = {}
++        character_name = 'Jill'
++        attribution_enabled = False
++        _post_turn_work = ChatLoop._post_turn_work
++
++        def _update_discourse_async(self, source):
++            pass
++
++        def _update_thread_centroids(self):
++            pass
++
++        def _persist_to_disk(self):
++            pass
++
++        def _build_dialog(self, source, limit=4):
++            return [{'source': source, 'text': '1 new message arrived'}]
++
++        def _top_active_agent_concerns(self, n=10):
++            return []
++
++        def _top_active_user_concerns(self, n=10):
++            return []
++
++        def _recall(self, q, k=3, threshold=0.5):
++            return []
++
++        def _load_pending_fire_outcomes(self):
++            return []
++
++        def _turn_thoughts(self, source):
++            return ''
++
++        def _near_miss_recurrent(self):
++            return []
++
++        def _llm_generate(self, *a, **k):
++            return SimpleNamespace(success=True, text={
++                'frame': 'none',
++                'memories': [{'text': 'An email from a shop arrived.',
++                              'category': 'fact', 'polarity': 'positive'}],
++                'user_concerns': [{'text': 'the shop order',
++                                   'context': 'Bruce is waiting on it.'}],
++                'user_concerns_updated': [], 'user_concerns_closed': [],
++                'agent_concerns': []})
++
++        def _remember(self, text, **kw):
++            written.append(('memory', text))
++            return True
++
++        def _add_user_concern(self, text, **kw):
++            written.append(('user_concern', text))
++            return True
++
++        def _write_memory_event(self, event):
++            written.append((event['event'], event['text']))
++
++    return _Loop()
++
++
++def test_silent_sensor_turn_writes_no_memory_but_keeps_its_concerns():
++    """Said nothing about a sensor report: what reflection extracted is
++    recorded as withheld, not stored as a memory. The concern stages are
++    not part of this rule."""
++    written = []
++    _reflecting_loop(written)._post_turn_work(
++        'sensor:mail-watcher', False, None, True, True)
++    assert written == [
++        ('withheld_silent_sensor_turn', 'An email from a shop arrived.'),
++        ('user_concern', 'the shop order')]
++
++
++def test_sensor_turn_she_spoke_on_still_writes_its_memory():
++    written = []
++    _reflecting_loop(written)._post_turn_work(
++        'sensor:mail-watcher', False, None, True, False)
++    assert ('memory', 'An email from a shop arrived.') in written
++
++
++def test_silent_turn_from_a_peer_still_writes_its_memory():
++    """The rule is for sensor reports. A peer's turn she does not answer
++    is an exchange with someone, and is reflected on as before."""
++    written = []
++    _reflecting_loop(written)._post_turn_work('Jack', False, None, False, True)
++    assert ('memory', 'An email from a shop arrived.') in written
