@@ -99,7 +99,8 @@ def test_new_agreements_survive_a_long_decisions_section():
 
 
 def test_a_long_agreements_section_does_not_remove_the_decisions():
-    """Neither section can empty the other: the larger one is cut."""
+    """At normal entry sizes neither section empties the other: the larger
+    one is cut."""
     s = ("DISCOURSE STATE (segment 0-19):\n\nCURRENT AGREEMENTS:\n"
          + "\n".join(f"- agreement {i:02d} " + "a" * 330 for i in range(40))
          + "\n\nKEY DECISIONS MADE:\n- decision 0 " + "d" * 330)
@@ -107,3 +108,16 @@ def test_a_long_agreements_section_does_not_remove_the_decisions():
     assert len(out) <= 10000
     assert "- decision 0 " in out
     assert "- agreement 39 " in out and "- agreement 00 " not in out
+
+
+def test_the_larger_section_is_measured_in_characters_not_entries():
+    """Many short agreements and a few long decisions: the decisions take up
+    the space, so the oldest decision goes and every agreement stays."""
+    s = ("DISCOURSE STATE (segment 0-19):\n\nCURRENT AGREEMENTS:\n"
+         + "\n".join(f"- agreement {i:02d}" for i in range(30))
+         + "\n\nKEY DECISIONS MADE:\n"
+         + "\n".join(f"- decision {i} " + "d" * 1500 for i in range(8)))
+    out = cap_discourse_state(s, limit=10000)
+    assert len(out) <= 10000
+    assert all(f"- agreement {i:02d}" in out for i in range(30))
+    assert "- decision 0 " not in out and "- decision 7 " in out

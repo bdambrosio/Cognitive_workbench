@@ -36,9 +36,10 @@ happened in 28 of the 37 logged update passes that contained an UPDATE.
 ## Change
 
 Each entry removed is now the oldest entry of whichever list takes up more
-characters at that point. Neither list can empty the other. The limit, the
+characters at that point. At normal entry sizes neither list can empty the other; an
+entry larger than the whole other list would still be removed. The limit, the
 notice, the prompts and the parser are unchanged. The diff is one function
-in `src/chat/chat_loop.py` and two tests. The first test fails on the
+in `src/chat/chat_loop.py` and three tests. The first test fails on the
 current code because no agreement survives.
 
 ## Replay
@@ -62,6 +63,7 @@ replaced was not logged.
 
 - The decisions list keeps about half as many entries, so older decisions
   leave her prompt sooner.
+- Jack and Sentinel run the same code, so their states are cut the same way.
 - The two lists overlap: several items in the replay appear in both.
 
 The alternative is to delete the agreements list, since it has been empty
@@ -69,14 +71,30 @@ for most of four months. That is simpler and keeps the longer decisions
 list. It is not proposed first because the agreements hold standing facts
 that some decisions only mention as events.
 
+## Review
+
+Fresh-context review, 2026-12-21, before this reached Jill. No blocking
+defect. Fixed: the rollback left out the companion model and the snapshot
+left out Jack; a stray line inside a list was treated as a new list; a
+wrong date in a comment; no test showed that size is counted in characters.
+Left, already on main: an agreement whose date stamp is missing or is not at
+its end is split or dropped by the parser. 4 of 598 agreements since August
+have that form.
+
+The replay above was run before these fixes. Its saved states contain only
+headers and entries, so the changed header rule does not affect them.
+
 ## Before the restart
 
-- **Snapshot.** Copy `scenarios/jill_chat/Jill/` and
-  `scenarios/jill_chat/resources/Jill/`.
+- **Snapshot.** Copy `scenarios/jill_chat/` for Jill, Jack and Sentinel:
+  each one's directory and its directory under `resources/`.
 - **Rollback.** Revert the merge, stop Jill, and restore only the
   `chat:discourse_state:*` Notes and the `discourse_state_*.txt` files from
   the snapshot. Decisions recorded after the snapshot would be lost from
-  this section. Memories and the conversation record are not affected.
+  this section. The companion model is written from this state, so companion
+  text written during the trial can carry its effect. Restore
+  `chat:companion_state:*` and `companion_state_*.txt` too if measure 3 finds
+  wrong agreements; companion changes since the snapshot are then lost.
 
 ## Trial
 

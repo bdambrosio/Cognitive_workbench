@@ -232,7 +232,7 @@ def cap_discourse_state(text: str,
     its oldest. Each drop comes from the section whose bullets take up the
     most characters at that point. Dropping from the top of the whole text
     instead removes every agreement before any decision, because the
-    agreements section comes first: from 2026-11-05 to 2026-12-21 the User
+    agreements section comes first: from 2026-10-23 to 2026-12-21 the User
     state reached almost every turn with no agreements in it. What was
     dropped is stated in the text
     rather than silently removed — a state that has quietly lost half its
@@ -251,13 +251,14 @@ def cap_discourse_state(text: str,
         return text
     lines = text.split("\n")
     bullets = [i for i, ln in enumerate(lines) if ln.lstrip().startswith("- ")]
-    # The bullets of each section, oldest first. A non-bullet line that is
-    # not blank (a header) starts the next section.
+    # The bullets of each section, oldest first. Same header pattern as the
+    # code that parses this text back into sections.
+    from discourse import _SECTION_HEADER_RE
     sections: List[List[int]] = [[]]
     for i, ln in enumerate(lines):
         if ln.lstrip().startswith("- "):
             sections[-1].append(i)
-        elif ln.strip() and sections[-1]:
+        elif _SECTION_HEADER_RE.match(ln.strip()):
             sections.append([])
     dropped = 0
     keep = set(bullets)
