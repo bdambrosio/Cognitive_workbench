@@ -39,23 +39,10 @@ characters:
     # chat server (vLLM chat API, externally-launched SGLang, llama-server,
     # SGLangAPIServer on port 5000, lmstudio, etc.). For cloud, use
     # 'openrouter' or 'openai' (model name then required).
-    #
-    # Hosted since 2026-12-20 (Bruce): GLM-5.3-Flash on Fireworks, for
-    # periods when the local server on port 5000 is unavailable. Every
-    # prompt, including memories, mail, vault and calendar text, is sent to
-    # api.fireworks.ai. `api_key` is the NAME of the env var holding the
-    # key. Temperature resolves from the key `glm-5p3-flash` in
-    # src/chat/model_params.py. To return to the local server: model "",
-    # vllm_url http://127.0.0.1:5000, no api_key, and `reasoning_levels:
-    # model` in place of `reasoning_effort`.
-    #
-    # Sentinel and Jack use this same block through the YAML alias
-    # `*hosted_llm`, so an edit here changes all three characters.
-    llm_config: &hosted_llm
+    llm_config:
       server: local
-      model: "accounts/fireworks/models/glm-5p3-flash"
-      vllm_url: https://api.fireworks.ai/inference/v1
-      api_key: FIREWORKS_API_KEY
+      model: ""
+      vllm_url: http://127.0.0.1:5000
       # Structured-CoT gate. Tested with Qwen3.6-27B and judged a failure:
       # any byte-budget constraint forced premature </think> closure that
       # leaked thinking into the answer channel and degraded reply
@@ -63,12 +50,11 @@ characters:
       # grammar attach) is kept for possible future use with different
       # models, but `false` here makes resolve_profile() unreachable.
       is_reasoning_model: false
-      # A hosted route cannot use `reasoning_levels: model` (the backend
-      # raises), so the effort is set here. `medium` is the value probed on
-      # this route on 2026-09-02 (measure/models/fw_glm53flash.yaml). A call
-      # that asks for no thinking, by reasoning_effort 'none' or by
-      # enable_thinking=False, is sent `low` by the backend.
-      reasoning_effort: medium
+      # Reasoning effort per call comes from the served model's entry in
+      # src/chat/model_params.py REASONING_LEVELS (GLM: low/high; Qwen:
+      # thinking off/medium), so swapping the port-5000 server needs no
+      # edit here. Bruce, 2026-11-13.
+      reasoning_levels: model
 
     # On by default per project decision.
     discourse:
@@ -740,7 +726,12 @@ characters:
   Sentinel:
     mode: chat
 
-    llm_config: *hosted_llm
+    llm_config:
+      server: local
+      model: ""
+      vllm_url: http://127.0.0.1:5000
+      is_reasoning_model: false
+      reasoning_levels: model
 
     # Patrol turns are mostly autonomous; skip the per-turn discourse/
     # orientation passes to keep them lean.
@@ -1040,7 +1031,12 @@ characters:
   Jack:
     mode: chat
 
-    llm_config: *hosted_llm
+    llm_config:
+      server: local
+      model: ""
+      vllm_url: http://127.0.0.1:5000
+      is_reasoning_model: false
+      reasoning_levels: model
 
     character: |
       Jack is direct, practical, and plain-spoken. He reasons out loud
