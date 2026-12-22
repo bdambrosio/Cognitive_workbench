@@ -78,3 +78,32 @@ def test_a_copied_notice_in_a_short_state_is_removed():
          "they are not lost from memory, only from this summary.]")
     assert cap_discourse_state(s, limit=10000) == (
         "DISCOURSE STATE (segment 0-1):\n\nCURRENT AGREEMENTS:\n- one")
+
+
+def test_new_agreements_survive_a_long_decisions_section():
+    """Regression, 2026-12-21: bullets were dropped from the top of the whole
+    text, and the agreements section comes first, so every agreement was
+    removed before any decision. Once decisions alone filled the limit, a
+    newly written agreement never reached the next turn."""
+    s = ("DISCOURSE STATE (segment 0-19):\n\nCURRENT AGREEMENTS:\n"
+         + "\n".join(f"- agreement {i} " + "a" * 200 for i in range(3))
+         + "\n\nKEY DECISIONS MADE:\n"
+         + "\n".join(f"- decision {i:02d} " + "d" * 330 for i in range(40)))
+    out = cap_discourse_state(s, limit=10000)
+    assert len(out) <= 10000
+    agreements, decisions = out.split("KEY DECISIONS MADE:")
+    assert [i for i in range(3) if f"- agreement {i} " in agreements] == [0, 1, 2]
+    # The decisions give way, oldest first.
+    assert "- decision 39 " in decisions
+    assert "- decision 00 " not in decisions
+
+
+def test_a_long_agreements_section_does_not_remove_the_decisions():
+    """Neither section can empty the other: the larger one is cut."""
+    s = ("DISCOURSE STATE (segment 0-19):\n\nCURRENT AGREEMENTS:\n"
+         + "\n".join(f"- agreement {i:02d} " + "a" * 330 for i in range(40))
+         + "\n\nKEY DECISIONS MADE:\n- decision 0 " + "d" * 330)
+    out = cap_discourse_state(s, limit=10000)
+    assert len(out) <= 10000
+    assert "- decision 0 " in out
+    assert "- agreement 39 " in out and "- agreement 00 " not in out
