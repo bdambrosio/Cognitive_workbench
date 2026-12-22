@@ -78,3 +78,46 @@ def test_a_copied_notice_in_a_short_state_is_removed():
          "they are not lost from memory, only from this summary.]")
     assert cap_discourse_state(s, limit=10000) == (
         "DISCOURSE STATE (segment 0-1):\n\nCURRENT AGREEMENTS:\n- one")
+
+
+def test_new_agreements_survive_a_long_decisions_section():
+    """Regression, 2026-12-21: bullets were dropped from the top of the whole
+    text, and the agreements section comes first, so every agreement was
+    removed before any decision. Once decisions alone filled the limit, a
+    newly written agreement never reached the next turn."""
+    s = ("DISCOURSE STATE (segment 0-19):\n\nCURRENT AGREEMENTS:\n"
+         + "\n".join(f"- agreement {i} " + "a" * 200 for i in range(3))
+         + "\n\nKEY DECISIONS MADE:\n"
+         + "\n".join(f"- decision {i:02d} " + "d" * 330 for i in range(40)))
+    out = cap_discourse_state(s, limit=10000)
+    assert len(out) <= 10000
+    agreements, decisions = out.split("KEY DECISIONS MADE:")
+    assert [i for i in range(3) if f"- agreement {i} " in agreements] == [0, 1, 2]
+    # The decisions give way, oldest first.
+    assert "- decision 39 " in decisions
+    assert "- decision 00 " not in decisions
+
+
+def test_a_long_agreements_section_does_not_remove_the_decisions():
+    """At normal entry sizes neither section empties the other: the larger
+    one is cut."""
+    s = ("DISCOURSE STATE (segment 0-19):\n\nCURRENT AGREEMENTS:\n"
+         + "\n".join(f"- agreement {i:02d} " + "a" * 330 for i in range(40))
+         + "\n\nKEY DECISIONS MADE:\n- decision 0 " + "d" * 330)
+    out = cap_discourse_state(s, limit=10000)
+    assert len(out) <= 10000
+    assert "- decision 0 " in out
+    assert "- agreement 39 " in out and "- agreement 00 " not in out
+
+
+def test_the_larger_section_is_measured_in_characters_not_entries():
+    """Many short agreements and a few long decisions: the decisions take up
+    the space, so the oldest decision goes and every agreement stays."""
+    s = ("DISCOURSE STATE (segment 0-19):\n\nCURRENT AGREEMENTS:\n"
+         + "\n".join(f"- agreement {i:02d}" for i in range(30))
+         + "\n\nKEY DECISIONS MADE:\n"
+         + "\n".join(f"- decision {i} " + "d" * 1500 for i in range(8)))
+    out = cap_discourse_state(s, limit=10000)
+    assert len(out) <= 10000
+    assert all(f"- agreement {i:02d}" in out for i in range(30))
+    assert "- decision 0 " not in out and "- decision 7 " in out

@@ -224,11 +224,17 @@ _PRUNE_NOTICE = re.compile(
 
 def cap_discourse_state(text: str,
                         limit: int = _DISCOURSE_STATE_MAX_CHARS) -> str:
-    """Trim a discourse state to `limit` characters, oldest entries first.
+    """Trim a discourse state to `limit` characters, oldest entries first
+    within each section.
 
     Section headers and any preamble are kept; only the bullet lines are
-    dropped, from the top, because the file is written in append order and
-    the top is therefore the oldest. What was dropped is stated in the text
+    dropped. Each section is written in append order, so its first bullet is
+    its oldest. Each drop comes from the section whose bullets take up the
+    most characters at that point. Dropping from the top of the whole text
+    instead removes every agreement before any decision, because the
+    agreements section comes first: from 2026-10-23 to 2026-12-21 the User
+    state reached almost every turn with no agreements in it. What was
+    dropped is stated in the text
     rather than silently removed — a state that has quietly lost half its
     agreements should say so, or the next reader will treat what remains as
     the whole record.
@@ -245,15 +251,25 @@ def cap_discourse_state(text: str,
         return text
     lines = text.split("\n")
     bullets = [i for i, ln in enumerate(lines) if ln.lstrip().startswith("- ")]
+    # The bullets of each section, oldest first. Same header pattern as the
+    # code that parses this text back into sections.
+    from discourse import _SECTION_HEADER_RE
+    sections: List[List[int]] = [[]]
+    for i, ln in enumerate(lines):
+        if ln.lstrip().startswith("- "):
+            sections[-1].append(i)
+        elif _SECTION_HEADER_RE.match(ln.strip()):
+            sections.append([])
     dropped = 0
     keep = set(bullets)
-    for i in bullets:
+    while keep:
         rendered = "\n".join(
             ln for j, ln in enumerate(lines) if j not in bullets or j in keep)
         # +120 leaves room for the notice line appended below.
         if len(rendered) + 120 <= limit:
             break
-        keep.discard(i)
+        largest = max(sections, key=lambda sec: sum(len(lines[j]) for j in sec))
+        keep.discard(largest.pop(0))
         dropped += 1
     out = [ln for j, ln in enumerate(lines) if j not in bullets or j in keep]
     if dropped:
