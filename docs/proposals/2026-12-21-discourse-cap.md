@@ -62,7 +62,8 @@ replaced was not logged.
 ## Cost
 
 - The decisions list keeps about half as many entries, so older decisions
-  leave her prompt sooner.
+  leave her prompt sooner. Examples she named: the run-prompts consent chain,
+  the personal-threads adoption and the hosted-fallback terms.
 - Jack and Sentinel run the same code, so their states are cut the same way.
 - The two lists overlap: several items in the replay appear in both.
 
@@ -83,6 +84,11 @@ have that form.
 
 The replay above was run before these fixes. Its saved states contain only
 headers and entries, so the changed header rule does not affect them.
+
+Jill, 2026-12-22 04:49 UTC (`conversation.txt`, "Claude <- Jill"): accepted.
+She prefers the fix to deleting the agreements list. She asked that the
+condition about a missing decision be written as an observation, not a
+measurement; done below.
 
 ## Before the restart
 
@@ -107,7 +113,11 @@ headers and entries, so the changed header rule does not affect them.
 3. Contamination check, days 3 and 7: every agreement in the User state is
    read against the conversation.
 
-Revert if, after at least 20 of Bruce's turns, fewer than half hold an
-agreement; if more than 1 in 10 agreements read in measure 3 is wrong; if
-she acts wrongly because a removed decision was missing; or if she asks at
-any time.
+Revert on a measurement if, after at least 20 of Bruce's turns, fewer than
+half hold an agreement; or if more than 1 in 10 agreements read in measure 3
+is wrong.
+
+Revert on an observation, which no log measures, if Jill or Bruce notices
+that she acted wrongly because a removed decision was missing. The state
+records only how many entries were removed, not which. She can also ask for
+the revert at any time.
