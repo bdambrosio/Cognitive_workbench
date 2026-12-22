@@ -1,6 +1,14 @@
 # Reaching the practice and client pages away from the desk
 
-## The client site (since 2026-09-05)
+## The client site (2026-09-05 to 2026-12-19, removed)
+
+**Removed 2026-12-19 for security.** The tunnel "client", the DNS record
+`client.tuuyi.com` and the Access application "Tuuyi client site" were
+deleted at Cloudflare, and the `tuuyi-site` user unit is stopped and
+disabled. Nothing on the internet reaches the desk machine. The rest of
+this section describes the arrangement as it was; restoring it means
+creating a new tunnel, DNS record and Access application, and putting the
+new application's audience tag in `CF_ACCESS_AUD`.
 
 `https://client.tuuyi.com` is the client site, `src/client_ui/site.py`,
 running on the desk machine as the systemd user unit `tuuyi-site` on
