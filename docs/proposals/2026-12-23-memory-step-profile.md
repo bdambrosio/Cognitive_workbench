@@ -122,3 +122,12 @@ the copied text, the share of little use, the missing results for Claude's
 turns, the wrong turn matching and gaps in the snapshot and rollback. This
 version answers those points. The new wording is close to the reviewer's own
 suggestion, and has not had a second review.
+
+Jill, 2026-12-23 20:03 UTC: accepted, with one condition: the model behind each
+turn before the restart must be recorded, so that the trial can compare models.
+It is: `substrate_line` in `reasoning_trace.jsonl` names the model of each turn,
+and turns from 2026-11-20 on were copied to
+`scratch/claude_handoff_20261223/turn_models_before.jsonl` (not in git). Turns
+whose line names no model are left out of per-model results. She notes that the
+false memory on GLM and most of those on Qwen are one fault: a statement of hers
+recorded as Bruce's or as agreed. This change does not fix it.
