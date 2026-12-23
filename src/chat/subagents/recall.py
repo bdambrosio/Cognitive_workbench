@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -94,14 +95,23 @@ def _build_system_prompt(memory_dir: Path, thread_context: str = "") -> str:
         "log → grep the id in `memories.jsonl`: the write record carries "
         "the memory's text, and a later `retired`/`supersedes` record says "
         "it was withdrawn. Memories older than the event log have no row.\n"
-        "4. If no file has it → respond \"I don't see that in memory\" "
-        "— DO NOT fabricate.\n"
+        "4. If you searched the files that could hold it and none has it → "
+        "respond \"I don't see that in memory\" "
+        "— DO NOT fabricate. Name the files you searched. Text "
+        "the character wrote in a tool call is only in "
+        "`reasoning_trace.jsonl`; search it before saying such text is "
+        "absent.\n"
         "\n"
         "## Tools\n"
         '- `{"thought":"...","tool":"list"}`\n'
         '- `{"thought":"...","tool":"read","file":"<name>","start_line":<int?>,"end_line":<int?>}`\n'
         '- `{"thought":"...","tool":"read","file":"<name>","tail":<int>}` — the last <int> lines\n'
-        '- `{"thought":"...","tool":"grep","pattern":"<regex>","file":"<name>?"}`\n'
+        '- `{"thought":"...","tool":"grep","pattern":"<regex>","file":"<name>?","oldest":<true?>}`'
+        " — matches in each file are listed from the END of the file "
+        "backwards, at most 50 matches or 10K chars in all. In "
+        "`conversation.txt` and the `.jsonl` logs that is newest first. "
+        "`oldest` true lists them from the start of the file, for a "
+        "question about the first time something came up\n"
         '- `{"thought":"...","tool":"respond","text":"<answer>"}`\n'
         "\n"
         "## Rules\n"
@@ -368,7 +378,10 @@ def _tool_read(memory_dir: Path, name: str,
 
 
 def _tool_grep(memory_dir: Path, pattern: str,
-               file: Optional[str]) -> str:
+               file: Optional[str], oldest: bool = False) -> str:
+    """Matches in each file, from the end of the file backwards: the logs
+    are written oldest first, and most questions are about recent turns.
+    `oldest` lists them from the start instead."""
     if not pattern:
         return "(grep: empty pattern)"
     try:
@@ -398,40 +411,54 @@ def _tool_grep(memory_dir: Path, pattern: str,
             (skipped if too_big else targets).append(p)
 
     hits: List[str] = []
+    cut: List[str] = []
     out_chars = 0
-    for path in targets:
+    for n_path, path in enumerate(targets):
         is_jsonl = (path.suffix == '.jsonl')
         records = _load_jsonl(path) if is_jsonl else None
+        # No more than the hit cap is held, from whichever end is wanted.
+        found: deque = deque(maxlen=_MAX_GREP_HITS)
+        n_found = 0
         try:
             with open(path, 'r', encoding='utf-8', errors='replace') as f:
                 for i, ln in enumerate(f, start=1):
                     if rgx.search(ln):
-                        if is_jsonl and records and i <= len(records) and records[i - 1]:
-                            # Structured render with one-level deref so
-                            # the caller doesn't have to re-read the
-                            # matched record to use it.
-                            hit = (f"{path.name}:{i}\n"
-                                   + _format_jsonl_record(records[i - 1], records))
-                        else:
-                            hit = f"{path.name}:{i}|{ln.rstrip()}"
-                        if len(hit) > _MAX_GREP_HIT_CHARS:
-                            hit = (hit[:_MAX_GREP_HIT_CHARS]
-                                   + f"…(hit truncated at "
-                                   f"{_MAX_GREP_HIT_CHARS} chars)")
-                        hits.append(hit)
-                        out_chars += len(hit) + 2
-                        if (len(hits) >= _MAX_GREP_HITS
-                                or out_chars >= _MAX_GREP_OUT_CHARS):
-                            break
+                        n_found += 1
+                        if not oldest or len(found) < _MAX_GREP_HITS:
+                            found.append((i, ln))
         except Exception as e:
             hits.append(f"{path.name}:0|(read error: {e})")
+        shown = 0
+        for i, ln in (found if oldest else reversed(found)):
+            if len(hits) >= _MAX_GREP_HITS or out_chars >= _MAX_GREP_OUT_CHARS:
+                break
+            if is_jsonl and records and i <= len(records) and records[i - 1]:
+                # Structured render with one-level deref so the caller
+                # doesn't have to re-read the matched record to use it.
+                hit = (f"{path.name}:{i}\n"
+                       + _format_jsonl_record(records[i - 1], records))
+            else:
+                hit = f"{path.name}:{i}|{ln.rstrip()}"
+            if len(hit) > _MAX_GREP_HIT_CHARS:
+                hit = (hit[:_MAX_GREP_HIT_CHARS]
+                       + f"…(hit truncated at {_MAX_GREP_HIT_CHARS} chars)")
+            hits.append(hit)
+            out_chars += len(hit) + 2
+            shown += 1
+        if shown < n_found:
+            cut.append(f"({path.name}: the {'first' if oldest else 'last'} "
+                       f"{shown} of {n_found} matches in the file are shown)")
         if len(hits) >= _MAX_GREP_HITS or out_chars >= _MAX_GREP_OUT_CHARS:
+            if targets[n_path + 1:]:
+                cut.append("(not searched, output limit reached: "
+                           + ', '.join(p.name for p in targets[n_path + 1:])
+                           + ")")
             break
 
     # Report the skip even on a miss: "(no matches)" on its own would let
     # the caller conclude the memory dir lacks something that simply was
     # not searched.
-    notes: List[str] = []
+    notes: List[str] = list(cut)
     if len(hits) >= _MAX_GREP_HITS:
         notes.append(f"(grep capped at {_MAX_GREP_HITS} hits)")
     if out_chars >= _MAX_GREP_OUT_CHARS:
@@ -464,6 +491,8 @@ class RecallSubagent(Subagent):
 
     label = 'recall'
     max_iters = _MAX_ITERS
+    # At the step limit, one more emission that can only be an answer.
+    last_word = True
 
     def __init__(self, memory_dir: Path, llm_backend, trace_dir: Path, *,
                  system_prompt_builder: Optional[Callable[[Path], str]] = None,
@@ -474,6 +503,13 @@ class RecallSubagent(Subagent):
         self.memory_dir = Path(memory_dir)
         self._prompt_builder = system_prompt_builder
         self._thread_context = thread_context
+
+    def last_word_note(self) -> str:
+        return ("NOTE: you are out of steps and no further tool will run. "
+                "Emit a respond action now. Answer from what the log above "
+                "shows, with line numbers, and say which part of the query "
+                "you did not find. Say something is absent only from files a "
+                "search above covered completely, and name those files.")
 
     def precheck(self, query: str) -> Optional[str]:
         if not query or not query.strip():
@@ -494,7 +530,8 @@ class RecallSubagent(Subagent):
                                          a.get('end_line'),
                                          a.get('tail')),
             'grep': lambda a: _tool_grep(self.memory_dir,
-                                         a.get('pattern', ''), a.get('file')),
+                                         a.get('pattern', ''), a.get('file'),
+                                         a.get('oldest') is True),
         }
 
 

@@ -100,3 +100,57 @@ def test_hit_cap_still_applies(tmp_path):
     d = _mem(tmp_path, {'many.txt': 'needle\n' * 200})
     out = rec._tool_grep(d, 'needle', None)
     assert 'capped at' in out
+
+
+def test_when_matches_are_cut_the_newest_are_the_ones_shown(tmp_path):
+    """Until 2026-12 the oldest 50 were returned, so a search for something
+    said this week answered with hits from May."""
+    d = _mem(tmp_path, {'conversation.txt':
+                        ''.join(f'needle {i}\n' for i in range(1, 201))})
+    out = rec._tool_grep(d, 'needle', 'conversation.txt')
+    assert out.startswith('conversation.txt:200|needle 200')
+    assert 'needle 151' in out and 'needle 150' not in out
+    assert 'last 50 of 200' in out
+
+
+def test_the_subagent_can_ask_for_the_first_mention(tmp_path):
+    class Backend:
+        seen = ''
+
+        def chat(self, messages, **kw):
+            self.seen = messages[-1]['content']
+            if 'needle' not in self.seen:
+                return ('{"thought": "t", "tool": "grep", "pattern": "needle", '
+                        '"file": "conversation.txt", "oldest": true}')
+            return '{"thought": "t", "tool": "respond", "text": "done"}'
+    d = _mem(tmp_path, {'conversation.txt':
+                        ''.join(f'needle {i}\n' for i in range(1, 201))})
+    b = Backend()
+    rec.recall('when first?', d, b, tmp_path / 'traces')
+    assert 'conversation.txt:1|needle 1\n' in b.seen
+    assert 'needle 51' not in b.seen
+
+
+def test_files_a_full_result_never_reached_are_named(tmp_path):
+    """Otherwise a sweep that filled up on the first file reads as if the
+    later files held nothing."""
+    d = _mem(tmp_path, {'a.txt': 'needle\n' * 60, 'b.txt': 'needle in b\n'})
+    out = rec._tool_grep(d, 'needle', None)
+    assert 'needle in b' not in out
+    assert 'not searched' in out and 'b.txt' in out
+
+
+def test_out_of_steps_the_caller_gets_an_answer(tmp_path):
+    """At the step limit the caller used to get trimmed raw search output."""
+    class Backend:
+        n = 0
+
+        def chat(self, messages, **kw):
+            self.n += 1
+            if self.n <= rec._MAX_ITERS:
+                return '{"thought": "t", "tool": "grep", "pattern": "needle"}'
+            return '{"thought": "t", "tool": "respond", "text": "It was line 1."}'
+    d = _mem(tmp_path, {'notes.txt': 'needle\n'})
+    out = rec.recall('where?', d, Backend(), tmp_path / 'traces')
+    assert 'It was line 1.' in out
+    assert 'hit the step cap' in out
