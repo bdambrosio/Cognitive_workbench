@@ -2263,8 +2263,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # agreements actually made with the user.
             if not from_sensor:
                 _stage('discourse', self._update_discourse_async, source)
-            # Reflection runs after discourse so it can see the latest
-            # companion state and avoid duplicating it.
+            # Reflection runs after discourse, so the companion state it is
+            # shown already covers this turn.
             #
             # It still runs for sensor turns — what a sensor turn teaches
             # is often worth keeping (a tool's real limits, a standing
