@@ -60,10 +60,24 @@ logger = logging.getLogger('launcher')
 # ---------------------------------------------------------------------------
 
 def load_scenario(config_file: str) -> dict:
-    """Load and return the full scenario dict from a YAML file."""
+    """Load and return the full scenario dict from a YAML file.
+
+    A file with a `base` key is that other scenario with one change: every
+    character's llm_config is replaced by `characters_llm_config`.
+    """
     config_path = os.path.join('../scenarios', config_file)
     with open(config_path, 'r') as f:
-        return yaml.safe_load(f)
+        data = yaml.safe_load(f)
+    if 'base' not in data:
+        return data
+    unknown = set(data) - {'base', 'characters_llm_config'}
+    if unknown:
+        raise ValueError(f"{config_file}: a scenario with `base` may only set "
+                         f"`characters_llm_config`; found {sorted(unknown)}")
+    scenario = load_scenario(data['base'])
+    for character in scenario['characters'].values():
+        character['llm_config'] = dict(data['characters_llm_config'])
+    return scenario
 
 
 def parse_characters(config_data: dict, llm_config: dict, world_config: dict, setting, alt_llm_config: dict = None) -> List[Dict[str, Any]]:

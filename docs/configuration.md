@@ -30,6 +30,11 @@ characters:
 The **per-character** `llm_config` (not the top-level one) selects the
 actual chat backend.
 
+A file may instead contain only `base` (another scenario file) and
+`characters_llm_config`. It runs the base scenario with every character's
+`llm_config` replaced. `scenarios/jill-chat-hosted.yaml` does this: start
+`jill-chat.yaml` for the local server, `jill-chat-hosted.yaml` for Fireworks.
+
 ## Per-character keys
 
 | Key | Purpose |

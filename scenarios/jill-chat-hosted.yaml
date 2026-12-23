@@ -1,0 +1,28 @@
+# Jill, Jack and Sentinel on a hosted model, for periods when the local
+# server on port 5000 is unavailable.
+#
+#   local:   python launcher.py jill-chat.yaml ...
+#   hosted:  python launcher.py jill-chat-hosted.yaml ...
+#
+# Everything except the backend comes from jill-chat.yaml, including the
+# world name, so both files run the same characters with the same memories.
+# Run only one at a time. Edit the characters in jill-chat.yaml, not here.
+
+base: jill-chat.yaml
+
+# Replaces the whole llm_config of every character in the base file.
+#
+# GLM-5.3-Flash on Fireworks. Every prompt, including memories, mail, vault
+# and calendar text, is sent to api.fireworks.ai.
+characters_llm_config:
+  server: local                 # any OpenAI-compatible endpoint, see vllm_url
+  model: "accounts/fireworks/models/glm-5p3-flash"
+  vllm_url: https://api.fireworks.ai/inference/v1
+  api_key: FIREWORKS_API_KEY    # the NAME of the env var holding the key
+  is_reasoning_model: false
+  # A hosted route cannot use `reasoning_levels: model` (the backend raises),
+  # so the effort is set here. `medium` is the value probed on this route on
+  # 2026-09-02 (measure/models/fw_glm53flash.yaml). A call that asks for no
+  # thinking is sent `low` by the backend. Temperature resolves from the key
+  # `glm-5p3-flash` in src/chat/model_params.py.
+  reasoning_effort: medium
