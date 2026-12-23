@@ -25,32 +25,48 @@ Two causes in the code:
 ## Change
 
 - `grep` lists the matches in each file from the end of the file backwards.
-  When some are left out it says so: "conversation.txt: the newest 50 of 212
-  matches are shown".
+  When some are left out it says so: "conversation.txt: the last 50 of 212
+  matches in the file are shown". When the output fills up before every file
+  is searched, it names the files it did not search.
 - A new optional argument, `oldest: true`, lists them from the start, for a
   question about the first time something came up.
 - At the step limit the subagent gets one more model call that can only be an
-  answer. It is told to say what it did not find. If that call fails, she gets
+  answer. It is told to say what it did not find, and to call something absent
+  only from files a search covered completely. If that call fails, she gets
   the raw results as now. The code and research subagents already do this.
+- The instruction for saying "I don't see that in memory" now applies only when
+  the files that could hold the answer were searched.
+
+A research worker that calls `recall` gets the same changes.
 
 Not changed: the 10-step limit, the 50-match and 10,000-character limits, and
 the order in which files are searched when no file is named. With no file
 named, a file with many matches can still fill the output before later files
-are searched.
+are searched. The result now names those files.
+
+## Review
+
+Fresh-context review, 2026-12-23: no crash and no wrong order. It found that
+unsearched files were not named, that "newest" is wrong for files that are
+overwritten, that the last-answer note allowed a false "absent", and that the
+`oldest` argument was not tested through the tool. All are fixed. The change has
+not been run with a live model.
 
 ## Trial
 
 14 days from the restart.
 
 1. The share of calls that end at the step limit (`exit=max_iters`), given per
-   model. The last answer does not change how such a call is counted.
+   model. The traces do not record the model; it is taken from the substrate
+   line of the turn the call belongs to. The last answer does not change how such a call is counted.
 2. Every call that ends at the limit is read: did the last answer state
    anything the search results do not support, or say something is absent that
    no search looked for?
 3. Calls that ask about a first mention: did they use `oldest`?
 
-Revert if, after at least 15 calls, the share in measure 1 is higher than 47%,
-or higher than 28% on Qwen alone with at least 15 Qwen calls; if measure 2
-finds two or more such answers; or if Jill or Bruce asks.
+Revert if, after at least 15 calls, the share in measure 1 is higher than 17
+of 36, or higher than 9 of 32 on Qwen alone with at least 15 Qwen calls; if measure 2
+finds two or more such answers; or if Jill or Bruce asks. If fewer than 5 calls end at the limit, measure 2 is reported as
+not settled.
 
 Rollback: revert the merge and restart. No snapshot is needed.

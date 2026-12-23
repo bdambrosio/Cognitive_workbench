@@ -110,15 +110,34 @@ def test_when_matches_are_cut_the_newest_are_the_ones_shown(tmp_path):
     out = rec._tool_grep(d, 'needle', 'conversation.txt')
     assert out.startswith('conversation.txt:200|needle 200')
     assert 'needle 151' in out and 'needle 150' not in out
-    assert 'newest 50 of 200' in out
+    assert 'last 50 of 200' in out
 
 
-def test_the_first_mention_is_still_reachable(tmp_path):
+def test_the_subagent_can_ask_for_the_first_mention(tmp_path):
+    class Backend:
+        seen = ''
+
+        def chat(self, messages, **kw):
+            self.seen = messages[-1]['content']
+            if 'needle' not in self.seen:
+                return ('{"thought": "t", "tool": "grep", "pattern": "needle", '
+                        '"file": "conversation.txt", "oldest": true}')
+            return '{"thought": "t", "tool": "respond", "text": "done"}'
     d = _mem(tmp_path, {'conversation.txt':
                         ''.join(f'needle {i}\n' for i in range(1, 201))})
-    out = rec._tool_grep(d, 'needle', 'conversation.txt', oldest=True)
-    assert out.startswith('conversation.txt:1|needle 1\n')
-    assert 'oldest 50 of 200' in out
+    b = Backend()
+    rec.recall('when first?', d, b, tmp_path / 'traces')
+    assert 'conversation.txt:1|needle 1\n' in b.seen
+    assert 'needle 51' not in b.seen
+
+
+def test_files_a_full_result_never_reached_are_named(tmp_path):
+    """Otherwise a sweep that filled up on the first file reads as if the
+    later files held nothing."""
+    d = _mem(tmp_path, {'a.txt': 'needle\n' * 60, 'b.txt': 'needle in b\n'})
+    out = rec._tool_grep(d, 'needle', None)
+    assert 'needle in b' not in out
+    assert 'not searched' in out and 'b.txt' in out
 
 
 def test_out_of_steps_the_caller_gets_an_answer(tmp_path):

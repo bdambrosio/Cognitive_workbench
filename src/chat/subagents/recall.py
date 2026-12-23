@@ -95,7 +95,8 @@ def _build_system_prompt(memory_dir: Path, thread_context: str = "") -> str:
         "log → grep the id in `memories.jsonl`: the write record carries "
         "the memory's text, and a later `retired`/`supersedes` record says "
         "it was withdrawn. Memories older than the event log have no row.\n"
-        "4. If no file has it → respond \"I don't see that in memory\" "
+        "4. If you searched the files that could hold it and none has it → "
+        "respond \"I don't see that in memory\" "
         "— DO NOT fabricate.\n"
         "\n"
         "## Tools\n"
@@ -103,9 +104,11 @@ def _build_system_prompt(memory_dir: Path, thread_context: str = "") -> str:
         '- `{"thought":"...","tool":"read","file":"<name>","start_line":<int?>,"end_line":<int?>}`\n'
         '- `{"thought":"...","tool":"read","file":"<name>","tail":<int>}` — the last <int> lines\n'
         '- `{"thought":"...","tool":"grep","pattern":"<regex>","file":"<name>?","oldest":<true?>}`'
-        " — matches in each file are listed newest (end of file) first, at "
-        "most 50 in all; `oldest` true lists them from the start of the "
-        "file, for a question about the first time something came up\n"
+        " — matches in each file are listed from the END of the file "
+        "backwards, at most 50 matches or 10K chars in all. In "
+        "`conversation.txt` and the `.jsonl` logs that is newest first. "
+        "`oldest` true lists them from the start of the file, for a "
+        "question about the first time something came up\n"
         '- `{"thought":"...","tool":"respond","text":"<answer>"}`\n'
         "\n"
         "## Rules\n"
@@ -373,7 +376,7 @@ def _tool_read(memory_dir: Path, name: str,
 
 def _tool_grep(memory_dir: Path, pattern: str,
                file: Optional[str], oldest: bool = False) -> str:
-    """Matches in each file, from the end of the file backwards: the files
+    """Matches in each file, from the end of the file backwards: the logs
     are written oldest first, and most questions are about recent turns.
     `oldest` lists them from the start instead."""
     if not pattern:
@@ -407,7 +410,7 @@ def _tool_grep(memory_dir: Path, pattern: str,
     hits: List[str] = []
     cut: List[str] = []
     out_chars = 0
-    for path in targets:
+    for n_path, path in enumerate(targets):
         is_jsonl = (path.suffix == '.jsonl')
         records = _load_jsonl(path) if is_jsonl else None
         # No more than the hit cap is held, from whichever end is wanted.
@@ -440,9 +443,13 @@ def _tool_grep(memory_dir: Path, pattern: str,
             out_chars += len(hit) + 2
             shown += 1
         if shown < n_found:
-            cut.append(f"({path.name}: the {'oldest' if oldest else 'newest'} "
-                       f"{shown} of {n_found} matches are shown)")
+            cut.append(f"({path.name}: the {'first' if oldest else 'last'} "
+                       f"{shown} of {n_found} matches in the file are shown)")
         if len(hits) >= _MAX_GREP_HITS or out_chars >= _MAX_GREP_OUT_CHARS:
+            if targets[n_path + 1:]:
+                cut.append("(not searched, output limit reached: "
+                           + ', '.join(p.name for p in targets[n_path + 1:])
+                           + ")")
             break
 
     # Report the skip even on a miss: "(no matches)" on its own would let
@@ -498,8 +505,8 @@ class RecallSubagent(Subagent):
         return ("NOTE: you are out of steps and no further tool will run. "
                 "Emit a respond action now. Answer from what the log above "
                 "shows, with line numbers, and say which part of the query "
-                "you did not find. Do not say something is absent from "
-                "memory unless a search above looked for it.")
+                "you did not find. Say something is absent only from files a "
+                "search above covered completely, and name those files.")
 
     def precheck(self, query: str) -> Optional[str]:
         if not query or not query.strip():
