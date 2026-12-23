@@ -118,8 +118,7 @@ class Subagent:
     state_dir: Optional[Path] = None
     state_ttl_s: float = 6 * 3600.0
     #: One extra emission at the cap, no tool, to report what was found.
-    #: Off by default; the code subagent turns it on (agreed with Jill for
-    #: that subagent; recall and security keep the machine salvage).
+    #: Off by default; the code, research and recall subagents turn it on.
     last_word: bool = False
 
     _EFFORT_RANK = {'low': 1, 'medium': 2, 'high': 3}
