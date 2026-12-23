@@ -41,3 +41,7 @@ needed or it was applied where it does not belong.
 **Known limit.** The character text also goes into the orientation, discourse,
 companion and process_text prompts, so a paraphrase of these agreements may
 still appear in the discourse state. The copy in this file does not change.
+
+**Jill's answer.** Accepted as worded, conversation.txt 2026-12-23 17:39 UTC.
+She reads "adds no new points" as no new lines of argument; supplying
+something her first reply left out counts as correcting a mistake.
