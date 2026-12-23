@@ -580,11 +580,12 @@ class ReflectionMixin:
             user_parts = []
             if companion:
                 user_parts.append(
-                    "## Existing companion model (background only. It is "
-                    "rewritten every turn and keeps no facts for later. A "
-                    "fact from the latest exchange that appears here still "
-                    "needs a memory; only \"## Existing memories\" shows what "
-                    "is already kept)\n" + companion)
+                    "## Existing companion model (background, for "
+                    "understanding the exchange. Apply the STAGE 2 rules as "
+                    "if this section were absent: take memories only from "
+                    "what is said under \"## Latest exchange\", never from "
+                    "here, and do not skip a fact because it is also here)\n"
+                    + companion)
             if existing_memories:
                 mem_lines = []
                 for text, cat, pol, *_rest in existing_memories:

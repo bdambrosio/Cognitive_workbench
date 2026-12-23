@@ -4,7 +4,7 @@ Level 3: it changes what Jill stores. Branch `memory-step-profile`.
 
 ## Fault
 
-From 2026-11-20 to 2026-12-23, Jill stored at least one memory on 38% of
+From 2026-11-20 to 2026-12-23, Jill stored at least one memory on 43% of
 Bruce's turns on local Qwen (381 turns) and on 8% on GLM-5.3-Flash at Fireworks
 (37 turns). The write itself works: GLM returns an empty list. Facts Bruce told
 her on 12-20 and 12-21 are in `conversation.txt` and not in her memories.
@@ -21,78 +21,104 @@ companion model is rewritten every turn, so the fact can later disappear.
 
 In `src/chat/reflection.py`:
 
-- The heading over the companion model now says it is background, that it keeps
-  no facts for later, that a fact from the latest exchange still needs a memory
-  even if it appears there, and that only "Existing memories" shows what is
-  kept.
+- The heading over the companion model now reads: "background, for understanding
+  the exchange. Apply the STAGE 2 rules as if this section were absent: take
+  memories only from what is said under "## Latest exchange", never from here,
+  and do not skip a fact because it is also here".
 - The line "Anything already in the companion model verbatim" is removed from
   the list of things to skip.
-- Three code comments that described the old intent are corrected.
+- Comments there and in `chat_loop.py` that described the old intent are
+  corrected.
 
-Not changed: the list of existing memories, the check for a repeat when a memory
-is saved, the rule for silent sensor turns, and the model's effort level.
-Autonomous turns are shown no companion model, so this does not change them.
-Jack and Sentinel run the same code, so the change applies to them too.
+Not changed: the list of existing memories (the closest 8), the check for a
+repeat when a memory is saved, the rule for silent sensor turns, and the model's
+effort level. Autonomous turns do not run the memory step. Jack and Sentinel run
+the same code, so the change applies to them too.
 
 ## Tests on GLM-5.3-Flash
 
-All on turns GLM had already handled, 12-20 to 12-23. Each version built up its
-own memories as it went. The save-time repeat check was not run; "close" counts
-memories at or above its 0.80 similarity threshold, which it would examine.
+Turns GLM had already handled, 12-20 to 12-23, with active concerns and the
+save-time repeat check. Each version built up its own memories as it went. The
+live prompt often also carries this turn's thoughts, near-misses and expectation
+checks; the test did not.
 
-Bruce's 37 turns, active concerns included:
-
-| | now | reworded |
+| | now | changed |
 |---|---|---|
-| Turns that stored a memory | 13 | 27 |
-| Memories | 18 | 45 |
-| of those, close to a stored one | 5 | 12 |
-| New user concerns | 3 | 10 |
-| New agent concerns | 3 | 1 |
+| Bruce's 37 turns: stored a memory | 13 | 23 |
+| memories kept | 18 (no repeat check) | 36 |
+| new user concerns | 3 | 10 |
+| new agent concerns | 3 | 4 |
+| Claude's turns: stored a memory | 4 of 11 (no concerns shown) | 9 of 10 |
+| memories kept | 14 (no repeat check) | 21 |
 
-An earlier run without active concerns, on 53 turns (37 Bruce, 11 Claude, 5
-sensor), compared a third version with the companion model left out. Turns of
-Bruce's that stored a memory: now 7, reworded 23 (of 34 readable replies),
-left out 28. Left out was not chosen: it stored more, and it placed one fact at
-the wrong school, which the reworded version got right. All four facts known to
-be lost were stored by both new versions. More model effort did not help in a
-smaller test (1 of 10 turns).
+One of Claude's 11 turns gave a reply that could not be parsed.
 
-Costs and limits:
+Two readers graded the 36 memories without being told their source, mixed with
+36 that Qwen stored live on Bruce's turns up to 12-17 and 33 from another
+wording. They agreed on 100 of 105.
 
-- 45 memories on 37 turns is 1.2 per turn. Qwen's live rate is 0.59. Some are
-  of little use: paths of image files, and the state of a task that ends the
-  same day.
-- 3 of 53 replies to the reworded version could not be parsed, against 0 for
-  the other two. The same three turns, four more times each, gave 12 readable
-  replies.
-- Not tested on Qwen, because the local server was down. Qwen may store more
-  than it does now.
+| | worth keeping | little use | repeat | false |
+|---|---|---|---|---|
+| changed, GLM | 24 | 9 | 2 | 1 |
+| Qwen, live, old wording | 16 to 18 | 6 to 8 | 3 | 9 |
+
+The two sets come from different conversations, so this shows that the changed
+wording on GLM is not worse than what is stored today, not that GLM is better.
+The one false memory records a proposal of Jill's as agreed.
+
+Other versions tried: leaving the companion model out (stored more, and placed
+one fact at the wrong school); a first rewording that said "still needs a memory"
+(19 of 45 of little use or repeats, and it copied text from the companion
+model); and this wording plus a rule to skip passing task states (33 kept, two
+false, and it missed one known fact).
+
+**Not tested on Qwen**, because the local server was down. Qwen does not show
+the fault, and may store more than it does now.
+
+## Side effects
+
+- More memories means more save-time checks. A memory at 0.80 similarity or more
+  to the closest live one with the same entity is judged a restatement (not
+  stored), a revision (replaces it) or distinct (both kept). A new memory close to
+  others can also flag them as possibly corrected, and the flag is shown in later
+  prompts.
+- User concerns rise. They do not fire; they appear in her prompt and decay.
 
 ## Stored state
 
-- **Snapshot.** Immediately before the restart, with Jill stopped, copy
-  `scenarios/jill_chat/Jill/` and `scenarios/jill_chat/resources/Jill/`.
+- **Snapshot.** Immediately before the restart, with the agents stopped, copy
+  `scenarios/jill_chat/` folders `Jill/`, `Jack/`, `Sentinel/` and `resources/`.
 - **Rollback.** Revert the merge and restart. That stops the extra memories; it
-  does not remove them. To remove unwanted ones, retire them by id: every
-  write is a row in `memories.jsonl` with its time. Restoring the snapshot is
-  the last resort, because it loses everything she stored since.
+  does not remove them. Unwanted ones are retired by id from the rows in
+  `memories.jsonl`. Where a retired one had replaced an older memory, the older
+  one has to be restored as well. Restoring the snapshot is the last resort,
+  because it loses everything stored since.
 
 ## Trial
 
-14 days from the restart, results given per model.
+14 days from the restart, results given per model. A write is matched to its turn
+by time and entity, because `source_turn_seq` can name a later turn.
 
-1. The share of Bruce's turns that store a memory, and memories per turn.
-2. A sample of 30 memories written on Bruce's turns, or all if fewer, read by
-   hand: worth keeping, of little use, a repeat, or false.
-3. Bruce's turns that stored nothing, up to 20: did they hold a fact worth
+1. The share of Bruce's turns that store a memory, and memories per turn. The
+   same for turns of Claude and Jack, and for sensor turns.
+2. 30 memories from Bruce's turns and 15 from the others, graded as above by two
+   readers who are not told the model.
+3. Up to 20 of Bruce's turns that stored nothing: did they hold a fact worth
    keeping?
 4. New user concerns and agent concerns per day, against the 14 days before.
-5. Contamination: of the memories measure 2 finds false, how many were later
-   shown in her prompt (`recall_hits` in `reasoning_trace.jsonl`)? Each false
-   one is retired by id when found.
+5. Contamination: for each memory graded false, whether it reached a later prompt
+   (arrival recall, the recall tool, or this step's own list). It is retired when
+   found.
 
-Revert or reword if, in measure 2, more than a third are of little use or
-repeats, or two or more are false; if agent concerns per day more than double;
-or if Jill or Bruce asks. If fewer than 20 of Bruce's turns ran on a model, its
-result is reported as not settled.
+Revert or reword if, among the 30, fewer than half are worth keeping or more than
+4 are false; if agent concerns per day more than double, or user concerns per
+day more than quadruple; or if Jill or Bruce asks. A model with fewer than 20 of
+Bruce's turns is reported as not settled.
+
+## Review
+
+Fresh-context review, 2026-12-23, of the first rewording: not ready. It found
+the copied text, the share of little use, the missing results for Claude's
+turns, the wrong turn matching and gaps in the snapshot and rollback. This
+version answers those points. The new wording is close to the reviewer's own
+suggestion, and has not had a second review.
