@@ -157,9 +157,9 @@ class ReflectionMixin:
     #       a missed real fact just gets re-asserted next time.
     #   (b) For real exchanges, extract memories AND tag each with a
     #       category: fact (default) / preference / commitment.
-    # Companion already absorbs personality/style/mood, so the bar for
-    # memory is "would NOT be recoverable from the companion model on a
-    # fresh re-read" — names, places, commitments, stable preferences.
+    # Companion absorbs personality/style/mood; memories are for names,
+    # places, commitments, stable preferences. A fact in the companion model
+    # still needs a memory: the companion is rewritten every turn.
     _REFLECT_SYS = (
         "You watch chats between {character} and {entity}. Your job has "
         "five stages, labelled STAGE 1 through STAGE 5 below. Work through "
@@ -201,7 +201,6 @@ class ReflectionMixin:
         f"{_MEMORY_TEXT_LIMIT} characters.\n"
         "SKIP from memories:\n"
         "- Pleasantries, mood, conversational tone (companion handles these).\n"
-        "- Anything already in the companion model verbatim.\n"
         "- Anything semantically equivalent to an item shown in "
         "\"## Existing memories\" below — do not re-emit a memory we "
         "already hold. Emit only what is genuinely new or refines a prior "
@@ -526,6 +525,9 @@ class ReflectionMixin:
             if not dialog:
                 return ([], [], [])
             convo = "\n".join(f"{t['source']}: {t['text']}" for t in dialog)
+            # Already updated with this exchange (discourse runs first), so
+            # it must not be offered as a list of what is stored: GLM then
+            # stored almost nothing (2026-12-23).
             companion = self._companion_state.get(entity, '').strip()
             # Show the LLM the existing concerns from BOTH collections so it
             # doesn't re-derive ones we already track. Two compact sections,
@@ -578,8 +580,12 @@ class ReflectionMixin:
             user_parts = []
             if companion:
                 user_parts.append(
-                    "## Existing companion model (do NOT re-extract from this; "
-                    "use only to avoid duplicates)\n" + companion)
+                    "## Existing companion model (background, for "
+                    "understanding the exchange. Apply the STAGE 2 rules as "
+                    "if this section were absent: take memories only from "
+                    "what is said under \"## Latest exchange\", never from "
+                    "here, and do not skip a fact because it is also here)\n"
+                    + companion)
             if existing_memories:
                 mem_lines = []
                 for text, cat, pol, *_rest in existing_memories:
