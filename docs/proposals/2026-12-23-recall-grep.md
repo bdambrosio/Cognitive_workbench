@@ -73,6 +73,9 @@ searches there had not found it. Cost: 2 of 4 reached the step limit, against
 one question on one model. The addition was tested but has not had a separate
 review.
 
+Jill, 2026-12-23 19:24 UTC: accepted the addition. She agrees with leaving the
+revert condition unchanged.
+
 Jill, 2026-12-23 19:00 UTC (`conversation.txt`, "Claude <- Jill"): accepted, no
 changes. She ran the branch's tests, checked the trial numbers against the
 traces and read the new `grep`. She notes one case neither order helps: a
