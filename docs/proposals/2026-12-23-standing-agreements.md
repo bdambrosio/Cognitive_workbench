@@ -13,8 +13,9 @@ still matter to be kept.
 **How the five were chosen.** Claude found eight candidates in the old lists.
 Jill named four she wants shown every turn (conversation.txt, 2026-12-22
 19:02 UTC). Bruce confirmed those four and one more, his 2026-10-21 statement
-on truthfulness, which is quoted. He dropped two: acting in an emergency
-without prior approval, and not treating his wish for distance as a problem.
+on truthfulness, which is quoted. After he confirmed them, a fresh review found
+wording that could be misapplied, and the first four were made more exact. He
+dropped two: that Bruce may act in an emergency without prior approval, and not treating his wish for distance as a problem.
 The last, on games for his grandson, is left out because it matters only when
 games come up.
 
@@ -27,9 +28,16 @@ reads Jill's replies to Bruce from the 14 days before and the 14 days after.
 For each of the first four agreements it lists every occasion the agreement
 applied to and whether she followed it. For the fifth, Bruce says whether her
 replies misrepresented anything to be pleasant. An agreement with no occasion
-in the period is reported as not tested. The backend changed between Qwen and
-GLM in the before period, so the report names the model for each occasion.
+in the period is reported as not tested. The model changed several times
+in the before period. The report names it for each occasion, or says it was not
+recorded. Rates are compared only where each period has at least 5 occasions;
+otherwise the occasions are listed and Bruce decides.
 
 **Revert or reword** an agreement if Bruce or Jill asks; if she follows it
-less often than before; or if, on two occasions, following it left out
-something Bruce needed or it was applied where it does not belong.
+less often than before (at 5 or more occasions in each period); or if, on two
+occasions, as judged by Bruce or Jill, following it left out something Bruce
+needed or it was applied where it does not belong.
+
+**Known limit.** The character text also goes into the orientation, discourse,
+companion and process_text prompts, so a paraphrase of these agreements may
+still appear in the discourse state. The copy in this file does not change.
