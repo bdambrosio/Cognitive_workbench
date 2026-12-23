@@ -97,7 +97,10 @@ def _build_system_prompt(memory_dir: Path, thread_context: str = "") -> str:
         "it was withdrawn. Memories older than the event log have no row.\n"
         "4. If you searched the files that could hold it and none has it → "
         "respond \"I don't see that in memory\" "
-        "— DO NOT fabricate.\n"
+        "— DO NOT fabricate. Name the files you searched. Text "
+        "the character wrote in a tool call is only in "
+        "`reasoning_trace.jsonl`; search it before saying such text is "
+        "absent.\n"
         "\n"
         "## Tools\n"
         '- `{"thought":"...","tool":"list"}`\n'

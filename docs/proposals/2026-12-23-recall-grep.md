@@ -49,8 +49,29 @@ are searched. The result now names those files.
 Fresh-context review, 2026-12-23: no crash and no wrong order. It found that
 unsearched files were not named, that "newest" is wrong for files that are
 overwritten, that the last-answer note allowed a false "absent", and that the
-`oldest` argument was not tested through the tool. All are fixed. The change has
-not been run with a live model.
+`oldest` argument was not tested through the tool. All are fixed.
+
+## Live test (2026-12-23, after Jill's first acceptance)
+
+Five calls from the trial period were run again on GLM-5.3-Flash with the old
+and the new code, on the record as it stood when each was first asked. The new
+code gave a usable answer to 5 of 5, the old code to 2 of 5. Calls that reached
+the step limit: 3 of 5 in both. The change does not lower measure 1 by itself;
+the gain is the last answer.
+
+One new answer said that text was "not present in memory". The text was in
+`reasoning_trace.jsonl`, which that call had not searched. Rule 4 of the
+subagent's instructions now also says: "Name the files you searched. Text the
+character wrote in a tool call is only in `reasoning_trace.jsonl`; search it
+before saying such text is absent."
+
+The same question, four runs with each wording: without the addition, 0 of 4
+searched that file and all 4 said the text was not in the memory files. With it,
+4 of 4 searched the file, 3 of 4 said the text is there, and 1 said its
+searches there had not found it. Cost: 2 of 4 reached the step limit, against
+0 of 4, and the runs took about a minute, against about half a minute. This is
+one question on one model. The addition was tested but has not had a separate
+review.
 
 Jill, 2026-12-23 19:00 UTC (`conversation.txt`, "Claude <- Jill"): accepted, no
 changes. She ran the branch's tests, checked the trial numbers against the
