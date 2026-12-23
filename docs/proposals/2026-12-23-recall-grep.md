@@ -52,6 +52,12 @@ overwritten, that the last-answer note allowed a false "absent", and that the
 `oldest` argument was not tested through the tool. All are fixed. The change has
 not been run with a live model.
 
+Jill, 2026-12-23 19:00 UTC (`conversation.txt`, "Claude <- Jill"): accepted, no
+changes. She ran the branch's tests, checked the trial numbers against the
+traces and read the new `grep`. She notes one case neither order helps: a
+question about the middle of a long record, where the pattern has to be
+narrowed.
+
 ## Trial
 
 14 days from the restart.
