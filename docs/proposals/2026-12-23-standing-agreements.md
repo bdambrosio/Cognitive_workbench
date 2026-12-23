@@ -1,0 +1,35 @@
+# Standing agreements in Jill's character text (2026-12-23)
+
+**Change.** A list of five agreements is added to Jill's `character` text in
+`scenarios/jill-chat.yaml`. No code changes. Level 2: scenario text.
+
+**Fault.** Agreements are kept in the discourse state, which a reflection pass
+rewrites. From September to December 2026 the size cap removed nearly all of
+them (see `2026-12-21-discourse-cap.md`). That fault is fixed, but an
+agreement not reaffirmed for 30 days is still removed, and the reflection
+pass can still reword one. Bruce asked on 2026-12-22 for old agreements that
+still matter to be kept.
+
+**How the five were chosen.** Claude found eight candidates in the old lists.
+Jill named four she wants shown every turn (conversation.txt, 2026-12-22
+19:02 UTC). Bruce confirmed those four and one more, his 2026-10-21 statement
+on truthfulness, which is quoted. He dropped two: acting in an emergency
+without prior approval, and not treating his wish for distance as a problem.
+The last, on games for his grandson, is left out because it matters only when
+games come up.
+
+**Not in this change.** A log of what the cap and the 30-day sweep remove.
+Neither removal rule changes during the discourse-cap trial, which ends
+2026-12-29.
+
+**Trial.** 14 days from the restart that makes it live. At the end Claude
+reads Jill's replies to Bruce from the 14 days before and the 14 days after.
+For each of the first four agreements it lists every occasion the agreement
+applied to and whether she followed it. For the fifth, Bruce says whether her
+replies misrepresented anything to be pleasant. An agreement with no occasion
+in the period is reported as not tested. The backend changed between Qwen and
+GLM in the before period, so the report names the model for each occasion.
+
+**Revert or reword** an agreement if Bruce or Jill asks; if she follows it
+less often than before; or if, on two occasions, following it left out
+something Bruce needed or it was applied where it does not belong.
