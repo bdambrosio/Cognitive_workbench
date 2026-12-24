@@ -388,7 +388,7 @@ def _llm_evaluate(
         event_type=event_type,
         source=source,
         disposition=disposition or "(none)",
-        content=content[:800],
+        content=content,
         recent_context=(recent_context or "(none)")[:1200],
         activity_state=(activity_state or "(none)")[:600],
         companion_section=companion_section,

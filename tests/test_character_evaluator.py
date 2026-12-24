@@ -308,3 +308,20 @@ def test_orientation_summary_uses_llm_posture_when_present():
     summary = build_orientation_summary(assessment, "What's the weather like?")
     assert "answer plainly with current conditions" in summary
     assert "ORIENTATION" in summary
+
+
+def test_orientation_model_is_given_the_whole_message():
+    """A long message is not cut before the orientation model reads it. When
+    it was, the orientation told Jill that whole messages were cut off, and
+    never saw the end of a scheduled item's instructions."""
+    prompts = []
+
+    def stand_in(messages, **_):
+        prompts.append(messages[-1])
+        return None
+
+    last = "The battery is healthy between 51.5 V and 57.5 V."
+    message = "Check the battery. " * 100 + last
+    evaluate(build_event_dict("user_text", message, "User"),
+             DEFAULT_CHARACTER_CONCERNS, [], [], "", "", llm_generate=stand_in)
+    assert last in prompts[0]
