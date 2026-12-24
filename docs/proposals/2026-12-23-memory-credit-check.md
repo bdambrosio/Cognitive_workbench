@@ -14,14 +14,20 @@ wrong and 3 were borderline. The cause of the rise is not known.
 
 **Change.** When a turn of Bruce's has produced memories, a second call shows the
 model the exchange and the memories. For each memory it copies the words Bruce
-wrote that bear on it, then answers `keep`, `rewrite` (with the corrected text) or
-`drop`. The result is what gets stored. Each rewrite or drop writes one
-`credit_check` row to `memories.jsonl`, with the original text, the new text and
-the quoted basis. If the call fails, or a memory gets no usable verdict, the
-memory is stored as first written and a warning is logged.
+wrote that bear on it, then answers `keep`, `rewrite` or `drop`. A rewrite comes
+with its own category and polarity, because a memory marked negative is shown to
+Jill as `[avoid]`. The result is what gets stored. If the call fails, or a memory
+gets no usable verdict, the memory is stored as first written and a warning is
+logged.
+
+Each changed memory writes one row to `Jill/credit_checks.jsonl`: before, after,
+the model's stated basis (not always an exact quotation) and the turn number. The
+file is beside the `memory/` folder, not in it, because the recall worker searches
+that folder and would find the wrong wording.
 
 The check runs only when the source is `User`. It does not run on turns of Claude,
-Jack or Sentinel, or on sensor turns (see the results).
+Jack or Sentinel, on sensor turns, or on Bruce's voice and Telegram channels (last
+used for memories in September and May).
 
 ## Fault 2: an unreadable reply loses the whole turn, silently
 
@@ -43,40 +49,38 @@ full as a warning.
 
 Past turns, replayed with the profile, the closest existing memories and (second
 set) the active concerns. Not in the test prompt: this turn's thoughts,
-near-misses, expectation checks and fire outcomes. Memories were graded by readers
-who were not told which version wrote them, one reader per memory.
+near-misses, expectation checks and fire outcomes. Graders were not told which
+version wrote a memory. Each memory had one grader; 340 texts were graded a second
+time by another, and the two agreed on 94% about whether it held an error.
 
-First set: 57 of Bruce's turns, twice each. This set was used to choose between
-the check, a quote field and thinking.
+**The check.** The final version was run on the memories the memory step had
+written for Bruce's turns: 57 turns used while choosing the design, and 84 turns
+not used for that. Each turn was replayed twice.
 
-| | live | with check |
-|---|---|---|
-| memories | 147 | 140 |
-| credited to Bruce, wrongly | 34 (23%) | 13 (9%) |
-| correct and worth keeping | 78 | 84 |
+| | first set, before | after | second set, before | after |
+|---|---|---|---|---|
+| memories | 147 | 137 | 195 | 194 |
+| credited to Bruce, wrongly | 35 (24%) | 13 (9%) | 59 (30%) | 32 (16%) |
+| any error (wrong credit or false) | 43 (29%) | 19 (14%) | 70 (36%) | 39 (20%) |
+| correct and worth keeping | 79 | 82 | 74 | 90 |
 
-Second set: 110 turns not used before, twice each, on this branch's code.
-
-| | live | branch |
-|---|---|---|
-| Bruce's 84 turns: memories | 156 | 193 |
-| credited to Bruce, wrongly | 52 (33%) | 39 (20%) |
-| any error (wrong credit or false) | 65 (42%) | 57 (30%) |
-| correct and worth keeping | 65 | 93 |
-| unreadable replies, all turns | 10 of 220 | 1 of 220 |
-
-- The drop in wrong credit on Bruce's turns is 5 to 21 points (95% interval).
-- **One in five is still wrong.** The check reduces the fault; it does not
-  remove it.
-- The check sometimes does harm. It also ran on other agents' turns in this
-  test. Of 72 changes on all turns, 28 turned a wrong credit into a correct
-  memory or removed it, and 6 turned a correct memory into a wrong one. Many of
-  the rest reworded a memory that was already correct.
-- On 26 turns of Claude and Jack, wrong credits went from 5 to 7 of 126, so the
-  check is left out there.
-- It adds about 3 seconds after the reply on turns that produced memories.
+- In the second set wrong credit falls by 8 to 20 points (95% interval).
+- **One memory in five still holds an error.** The check reduces the fault; it
+  does not remove it.
+- It changed 118 of 342 memories: 56 errors corrected or removed, 13 still wrong
+  after the change, 1 correct memory made wrong, 3 correct memories dropped, and
+  45 with no clear gain or loss, mostly rewordings.
+- An earlier version of the check was changed after review, partly because of
+  what the second set showed, so the second set is not fully independent of the
+  final wording.
+- On 26 turns of Claude and Jack the earlier version left wrong credits at 7 of
+  126, against 5 before it ran, so the check is left out there.
+- It runs after the reply. Median 3 seconds, slowest one in twenty 8 or more.
 - A rule in the memory prompt was tried first and had no effect (20% and 21%).
 - Not tested on GLM. On the hosted scenario the check would also run on GLM.
+
+**The `EXPECT:` wording.** 110 turns, twice each: 10 of 220 replies unreadable on
+the live version, 1 of 220 with the change.
 
 ## Side effects
 
@@ -89,38 +93,63 @@ Second set: 110 turns not used before, twice each, on this branch's code.
   this change most turns will show such lines, so the prompt gets longer, checks
   will be frequent, and some concerns will be strengthened. User concerns do not
   fire.
-- More memories are stored, partly because fewer replies are lost.
+- More memories may be stored: 321 against 286 on the 110 turns, partly because
+  fewer replies are lost.
+- The memory step sees the last four dialogue entries, so a memory dropped on one
+  turn can be written again on the next and checked again.
 
 ## Stored state
 
 - **Snapshot.** Immediately before the restart, with the agents stopped, copy
   `scenarios/jill_chat/` folders `Jill/`, `Jack/`, `Sentinel/` and `resources/`.
-- **Rollback.** Revert the merge and restart. Memories written meanwhile stay. The
-  `credit_check` rows give the original text of each changed one, so a wrong
-  rewrite can be retired by id and the original stored again by hand. Restoring
-  the snapshot is the last resort, because it loses everything stored since.
+- **Rollback.** Revert the merge and restart. What was written meanwhile stays:
+  - *Memories.* A row in `credit_checks.jsonl` gives the exact text stored and the
+    turn. Find that text in `memories.jsonl` to get its id, and retire it. If the
+    text is not there, the save step judged it a repeat and stored nothing. If the
+    row there says it replaced an older memory, restore the older one. The first
+    wording is in the row if it is wanted.
+  - *User concerns.* Contexts keep their `EXPECT:` lines, and these are still
+    checked until they are 7 days old. Strength already added decays as usual.
+  - Restoring the snapshot is the last resort, because it loses everything stored
+    since.
 
 ## Trial
 
-14 days from the restart. It overlaps the memory-step trial that ends 2027-01-06;
-that trial's memory grading is reported separately for before and after this
-restart.
+14 days from the restart, per model. Two readers grade each item without seeing
+the other's answer; a third settles a difference. Error means that a view,
+request, decision or argument is credited to someone who did not give or accept
+it, or that nobody said it.
 
-1. 40 memories from Bruce's turns, or all if fewer, graded by two readers against
-   the conversation: wrong credit, false, worth keeping.
-2. Every `credit_check` row, or 40 at random if there are more: did the change
-   make the memory better, worse or neither?
-3. Unreadable replies logged, as a share of all memory-step replies.
-4. Expectation checks on user concerns: how many violated, and for each, was the
-   verdict right?
-5. Contamination: for each memory graded wrong, whether it reached a later prompt
-   (arrival recall, the recall tool, or this step's own list). It is retired when
-   found.
+1. **The check, main test.** Every row of `credit_checks.jsonl`, or 60 at random if
+   there are more: was an error corrected, was one introduced, was a correct memory
+   dropped, or neither? *Revert the check* if errors introduced plus correct
+   memories dropped are more than half of errors corrected (in the test: 4 against
+   56). With fewer than 20 rows, the trial runs on until there are 20, for at most
+   28 days, and is then reported as not settled.
+2. **What is stored.** 40 memories from Bruce's turns. *Revert or reword* if 14 or
+   more hold an error (35%; the test gave 36% without the check, 20% with it).
+3. **Expectation checks on user concerns.** Every violated verdict: was it right?
+   *Revert the `EXPECT:` wording* if at least 8 were given and more than a quarter
+   were wrong. With fewer than 8, reported only.
+4. Reported only: the share of memory-step replies that cannot be read.
+5. **Contamination.** For each memory found wrong, whether it reached a later
+   prompt (arrival recall, the recall tool, or this step's own list). It is retired
+   when found.
 
-Revert the check if wrong credit in item 1 is 25% or more, or if in item 2 the
-changes that made a memory worse are at least half as many as those that made it
-better. Revert the `EXPECT:` wording if more than a quarter of at least 8 violated
-verdicts are wrong. Revert either if Jill or Bruce asks.
+Either change is also reverted if Jill or Bruce asks.
+
+## Effect on the memory-step trial that ends 2027-01-06
+
+That trial (`2026-12-23-memory-step-profile.md`) says to revert or reword if more
+than 4 of 30 memories are false, and it counts a proposal of Jill's recorded as
+agreed as false. Qwen's error rate is far above that with or without that change:
+on the first set, 40% with the old wording and 30% with the new one. The condition
+would therefore be met because of the older fault described here.
+
+Proposed: in that trial, count wrong credit separately, and apply the limit of 4 to
+memories that are false for another reason. This needs the agreement of Jill and
+Bruce, because it changes a revert condition after the trial began. If either
+declines, the condition stands as written.
 
 ## Not in this change
 

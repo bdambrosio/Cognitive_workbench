@@ -144,16 +144,26 @@ _MEMORY_CREDIT_CHECK = (
     "{entity} wrote none. Then give a `verdict`:\n"
     "- `keep`: what the memory says of {entity} is something {entity} said or "
     "accepted, or the memory says nothing of {entity}.\n"
-    "- `rewrite`: the memory credits {entity} with a view, argument, decision "
-    "or rejection that only {character} gave, and it is still worth keeping "
-    "once credited correctly. Put the corrected memory in `text`, at most "
-    f"{_MEMORY_TEXT_LIMIT} characters.\n"
+    "- `rewrite`: the memory credits {entity} with a view, argument, "
+    "preference, decision or rejection that {entity} did not say or accept "
+    "(often one that only {character} gave), and it is still worth keeping "
+    "once corrected. Put the corrected memory in `text`, at most "
+    f"{_MEMORY_TEXT_LIMIT} characters. Give its `category`: `preference` or "
+    "`commitment` only if the corrected memory is one, otherwise `fact`. Give "
+    "its `polarity`: `negative` only if the corrected memory says that "
+    "something was rejected or is not wanted, otherwise `positive`.\n"
     "- `drop`: the same fault, and nothing worth keeping remains.\n"
-    "A question from {entity} is not a view. Judge only who said it, not "
-    "whether it is true.\n"
+    "A question from {entity} is not a view. Judge only whether {entity} said "
+    "or accepted it, not whether it is true.\n"
     "Output ONLY JSON: {{\"checks\": [{{\"n\": 1, \"basis\": \"...\", "
-    "\"verdict\": \"keep|rewrite|drop\", \"text\": \"...\"}}, ...]}}"
+    "\"verdict\": \"keep|rewrite|drop\", \"text\": \"...\", "
+    "\"category\": \"fact|preference|commitment\", "
+    "\"polarity\": \"positive|negative\"}}, ...]}}"
 )
+
+# One row per memory the check changed. Kept beside the memory folder, not in
+# it: the recall worker searches that folder, and would find the wrong wording.
+_CREDIT_CHECKS_FILE = 'credit_checks.jsonl'
 
 
 class ReflectionMixin:
@@ -508,13 +518,14 @@ class ReflectionMixin:
             text = "[earlier thoughts omitted]\n" + text[-self._THOUGHTS_CAP:]
         return text
 
-    def _check_memory_credit(self, convo: str, entity: str, source: str,
+    def _check_memory_credit(self, convo: str, entity: str,
                              memories: List[Tuple[str, str, str]]
                              ) -> List[Tuple[str, str, str]]:
         """Ask who said it: return `memories` with those that credit `entity`
-        with something only the character said corrected or left out. Each
-        change is one row in memories.jsonl, with the text as first written.
-        A memory with no usable verdict is returned unchanged, and logged."""
+        with something `entity` did not say corrected or left out. Each change
+        is one row in _CREDIT_CHECKS_FILE. A memory with no usable verdict is
+        returned unchanged, and logged."""
+        from utils.file_utils import append_jsonl
         result = self._llm_generate(
             [{'role': 'system', 'content': _MEMORY_CREDIT_CHECK.format(
                 character=self.character_name, entity=entity)},
@@ -530,24 +541,30 @@ class ReflectionMixin:
                   } if isinstance(rows, list) else {}
         out: List[Tuple[str, str, str]] = []
         unchecked = 0
-        for n, (text, category, polarity) in enumerate(memories, 1):
+        for n, old in enumerate(memories, 1):
             check = checks.get(str(n)) or {}
             verdict = check.get('verdict')
-            new = str(check.get('text') or '').strip()
+            # The reflection parser reads a bare list as memories, and settles
+            # a missing or unknown category and polarity.
+            new = self._parse_reflection_payload([check])[1]
             if verdict == 'drop':
-                new = ''
+                new = []
             elif verdict == 'rewrite' and new:
-                out.append((new, category, polarity))
+                text, category, polarity = new[0]
+                new = [(self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory'),
+                        category, polarity)]
             else:
                 unchecked += verdict != 'keep'
-                out.append((text, category, polarity))
+                new = [old]
+            out += new
+            if new == [old]:
                 continue
-            self._write_memory_event({
-                'event': 'credit_check', 'verdict': verdict,
-                'text': text, 'new_text': new,
-                'basis': str(check.get('basis') or ''),
-                'category': category, 'polarity': polarity,
-                'entity': entity, 'source': source, 'trigger': 'reflection'})
+            append_jsonl(self._memory_dir().parent / _CREDIT_CHECKS_FILE, {
+                'verdict': verdict, 'before': old,
+                'after': new[0] if new else None,
+                'basis': str(check.get('basis') or ''), 'entity': entity,
+                'turn_seq': getattr(self, '_last_turn_seq', None)},
+                character=self.character_name)
         if unchecked:
             logger.warning(f"[{self.character_name}] memory credit check gave "
                            f"no usable verdict for {unchecked} of "
@@ -836,7 +853,7 @@ class ReflectionMixin:
             # words of the human's to check against.
             if raw_memories and source == 'User':
                 raw_memories = self._check_memory_credit(
-                    convo, entity, source, raw_memories)
+                    convo, entity, raw_memories)
             for text, category, polarity in raw_memories:
                 text = self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory')
                 if self._remember(text, entity=entity, category=category,
