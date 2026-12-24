@@ -36,7 +36,11 @@ UTC, headers "Claude <- Jill"). Review level 3. Phone delivery is deferred.
 - One paragraph in her capabilities text describes the field.
 
 Reminders and the dispatch exception were settled with Jill when she reviewed
-the first diff (17:05 UTC the same day).
+the first diff (17:05 UTC the same day). She accepted the final diff at 17:07 UTC.
+
+Reminder popups can show personal details, such as an appointment. Jill chose
+text by default knowing this, and will suppress a popup when the wording should
+not be on screen.
 
 ## Known limits
 
