@@ -132,13 +132,15 @@ it, or that nobody said it.
    because it compares the same memory before and after. *Revert the check* if errors introduced plus correct
    memories dropped are more than half of errors corrected (in the test: 4 against
    56). With fewer than 20 rows, the trial runs on until there are 20, for at most
-   28 days, and is then reported as not settled.
+   28 days, and is then reported as not settled. Results on GLM are first data, not
+   a confirmation of the Qwen test.
 2. **What is stored.** 40 memories from Bruce's turns. *Revert or reword* if 14 or
    more hold an error (35%; the test gave 36% without the check, 20% with it). With
    fewer than 40 memories, reported only.
 3. **Expectation checks on user concerns.** Every violated verdict: was it right?
    *Revert the `EXPECT:` wording* if at least 8 were given and more than a quarter
-   were wrong. With fewer than 8, reported only.
+   were wrong. With fewer than 8, reported only. First readout on day 7, at Jill's
+   request, and the condition applies from then.
 4. Reported only: the share of memory-step replies that cannot be read.
 5. **Contamination.** For each memory found wrong, whether it reached a later
    prompt (arrival recall, the recall tool, or this step's own list). It is retired
@@ -161,7 +163,8 @@ Qwen because of the older fault described here, not because of the change on tri
 
 Proposed for that trial: count wrong credit separately, apply the limit of 4 to
 memories false for another reason, and judge "worth keeping" on content alone, with
-wrong credit set aside. This needs the agreement of Jill and Bruce, because it
+wrong credit set aside. Wrong credit is still reported there as its own figure. This
+needs the agreement of Jill and Bruce, because it
 changes revert conditions after the trial began. If either declines, the conditions
 stand as written.
 
@@ -170,3 +173,26 @@ stand as written.
 The memories already stored wrongly (roughly 65 to 90 of about 500 since October,
 estimated from the sample) are not touched. A clean-up would be a separate
 proposal.
+
+## Review and consent
+
+Fresh-context review, 2026-12-23: not ready at first. Its main points were a
+rewrite that kept the negative mark, the log being searchable by the recall worker,
+no verdict for something nobody said, the clash with the memory-step trial and
+unclear revert conditions. After the fixes and a rerun, a second pass by the same
+reviewer asked for three more corrections, which were made: the rollback steps, the
+second condition of the memory-step trial, and negative marks added by a rewrite.
+The last was a code change made after the graded run; it affects only the mark.
+
+Jill, 2026-12-24 02:59 UTC: accepted, including the expectation checks on user
+concerns and the change to the memory-step trial. Her conditions:
+- the check reduces the fault and does not remove it, so nothing may treat a stored
+  memory as verified because the check ran;
+- the `EXPECT:` placement, the log of unreadable replies and the guard on negative
+  marks stay in;
+- a readout on trial item 3 before the end of the trial;
+- in the memory-step trial, wrong credit stays a reported figure, and the change is
+  recorded as an amendment with its date and both consents. If Bruce declines, the
+  conditions stand, and she would attribute a tripped one to the older fault.
+
+Bruce: has not yet decided on the merge or on the change to the memory-step trial.
