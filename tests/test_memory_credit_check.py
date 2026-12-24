@@ -72,6 +72,15 @@ def test_a_wrong_credit_is_corrected_or_left_out_and_the_first_wording_is_logged
         ('drop', MEMORIES[2], None)]
 
 
+def test_a_rewrite_never_adds_the_negative_mark():
+    memory = {'text': 'User thinks the plan is broken.', 'category': 'fact',
+              'polarity': 'positive'}
+    stored, _rows = _run({'frame': 'none', 'memories': [memory]}, {'checks': [
+        {'n': 1, 'verdict': 'rewrite', 'text': 'Jill thinks the plan is broken.',
+         'category': 'fact', 'polarity': 'negative'}]})
+    assert stored == [('Jill thinks the plan is broken.', 'fact', 'positive')]
+
+
 def test_only_the_humans_own_turns_are_checked():
     drop_all = {'checks': [{'n': n, 'verdict': 'drop'} for n in (1, 2, 3)]}
     for source in ('Claude', 'sensor:mail-watcher'):

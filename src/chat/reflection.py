@@ -551,6 +551,11 @@ class ReflectionMixin:
                 new = []
             elif verdict == 'rewrite' and new:
                 text, category, polarity = new[0]
+                if old[2] == 'positive':
+                    # A rewrite may clear the negative mark, never add it: in
+                    # tests, marks it added were on Jill's criticisms, which
+                    # would then have been shown to her as [avoid].
+                    polarity = 'positive'
                 new = [(self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory'),
                         category, polarity)]
             else:

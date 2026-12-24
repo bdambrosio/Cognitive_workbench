@@ -15,8 +15,8 @@ wrong and 3 were borderline. The cause of the rise is not known.
 **Change.** When a turn of Bruce's has produced memories, a second call shows the
 model the exchange and the memories. For each memory it copies the words Bruce
 wrote that bear on it, then answers `keep`, `rewrite` or `drop`. A rewrite comes
-with its own category and polarity, because a memory marked negative is shown to
-Jill as `[avoid]`. The result is what gets stored. If the call fails, or a memory
+with its own category, and it can clear a negative mark but not add one, because a
+memory marked negative is shown to Jill as `[avoid]`. The result is what gets stored. If the call fails, or a memory
 gets no usable verdict, the memory is stored as first written and a warning is
 logged.
 
@@ -70,6 +70,11 @@ not used for that. Each turn was replayed twice.
 - It changed 118 of 342 memories: 56 errors corrected or removed, 13 still wrong
   after the change, 1 correct memory made wrong, 3 correct memories dropped, and
   45 with no clear gain or loss, mostly rewordings.
+- Category and polarity were not graded. In this run 8 rewrites cleared a negative
+  mark and 9 added one, mostly to criticisms of Jill's own. The code was then
+  changed so that a rewrite cannot add the mark.
+- These rates cannot be compared with the 9 of 67 in the sample of stored
+  memories: the readers, their instructions and the context shown were different.
 - An earlier version of the check was changed after review, partly because of
   what the second set showed, so the second set is not fully independent of the
   final wording.
@@ -104,10 +109,11 @@ the live version, 1 of 220 with the change.
   `scenarios/jill_chat/` folders `Jill/`, `Jack/`, `Sentinel/` and `resources/`.
 - **Rollback.** Revert the merge and restart. What was written meanwhile stays:
   - *Memories.* A row in `credit_checks.jsonl` gives the exact text stored and the
-    turn. Find that text in `memories.jsonl` to get its id, and retire it. If the
-    text is not there, the save step judged it a repeat and stored nothing. If the
-    row there says it replaced an older memory, restore the older one. The first
-    wording is in the row if it is wanted.
+    turn. Find the `write` row with that text in `memories.jsonl` and retire its
+    id. If that row says it replaced an older memory, restore the older one. If
+    there is only a `restatement_skipped` row, nothing was stored: the id in it
+    belongs to an older memory, so do not retire it. The first wording is in
+    `credit_checks.jsonl` if it is wanted.
   - *User concerns.* Contexts keep their `EXPECT:` lines, and these are still
     checked until they are 7 days old. Strength already added decays as usual.
   - Restoring the snapshot is the last resort, because it loses everything stored
@@ -122,12 +128,14 @@ it, or that nobody said it.
 
 1. **The check, main test.** Every row of `credit_checks.jsonl`, or 60 at random if
    there are more: was an error corrected, was one introduced, was a correct memory
-   dropped, or neither? *Revert the check* if errors introduced plus correct
+   dropped, or neither? Are the category and polarity right? This item decides,
+   because it compares the same memory before and after. *Revert the check* if errors introduced plus correct
    memories dropped are more than half of errors corrected (in the test: 4 against
    56). With fewer than 20 rows, the trial runs on until there are 20, for at most
    28 days, and is then reported as not settled.
 2. **What is stored.** 40 memories from Bruce's turns. *Revert or reword* if 14 or
-   more hold an error (35%; the test gave 36% without the check, 20% with it).
+   more hold an error (35%; the test gave 36% without the check, 20% with it). With
+   fewer than 40 memories, reported only.
 3. **Expectation checks on user concerns.** Every violated verdict: was it right?
    *Revert the `EXPECT:` wording* if at least 8 were given and more than a quarter
    were wrong. With fewer than 8, reported only.
@@ -140,16 +148,22 @@ Either change is also reverted if Jill or Bruce asks.
 
 ## Effect on the memory-step trial that ends 2027-01-06
 
-That trial (`2026-12-23-memory-step-profile.md`) says to revert or reword if more
-than 4 of 30 memories are false, and it counts a proposal of Jill's recorded as
-agreed as false. Qwen's error rate is far above that with or without that change:
-on the first set, 40% with the old wording and 30% with the new one. The condition
-would therefore be met because of the older fault described here.
+That trial (`2026-12-23-memory-step-profile.md`) grades 30 memories from Bruce's
+turns. Two of its conditions for reverting or rewording are likely to be met on
+Qwen because of the older fault described here, not because of the change on trial:
 
-Proposed: in that trial, count wrong credit separately, and apply the limit of 4 to
-memories that are false for another reason. This needs the agreement of Jill and
-Bruce, because it changes a revert condition after the trial began. If either
-declines, the condition stands as written.
+- *More than 4 false.* It counts a proposal of Jill's recorded as agreed as false.
+  In the first set, 40% of memories held an error with the old memory-step wording
+  and 30% with the new.
+- *Fewer than half worth keeping.* A wrongly credited memory does not count as worth
+  keeping. Correct and worth keeping, without the check and with it: 54% and 60% in
+  the first set, 38% and 46% in the second.
+
+Proposed for that trial: count wrong credit separately, apply the limit of 4 to
+memories false for another reason, and judge "worth keeping" on content alone, with
+wrong credit set aside. This needs the agreement of Jill and Bruce, because it
+changes revert conditions after the trial began. If either declines, the conditions
+stand as written.
 
 ## Not in this change
 
