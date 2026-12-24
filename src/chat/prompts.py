@@ -127,7 +127,8 @@ class PromptsMixin:
             return ''
         try:
             from character_evaluator import evaluate, build_orientation_summary
-            recent = self._build_dialog(source, limit=6)
+            # The new message is the last of the three and is dropped below.
+            recent = self._build_dialog(source, limit=3)
             recent_str = '\n'.join(f"{t['source']}: {t['text']}" for t in recent[:-1])
             event = {
                 'event_type': 'user_text',

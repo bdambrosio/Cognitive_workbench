@@ -389,7 +389,7 @@ def _llm_evaluate(
         source=source,
         disposition=disposition or "(none)",
         content=content,
-        recent_context=(recent_context or "(none)")[:1200],
+        recent_context=recent_context or "(none)",
         activity_state=(activity_state or "(none)")[:600],
         companion_section=companion_section,
     )
