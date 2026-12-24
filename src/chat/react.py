@@ -93,6 +93,9 @@ REACT_ACTION_SCHEMA: Dict[str, Any] = {
     "additionalProperties": True,
 }
 
+# What `respond` may carry in its optional `popup` field.
+POPUP_CHOICES = ('suppress', 'text')
+
 # Tools the model can emit. Validated structurally in _parse_react_action;
 # the dispatcher in _run_react_loop knows how to run each.
 _REACT_TOOLS = ('process_text', 'recall', 'inspect', 'inspect_external', 'security', 'justify', 'agent-say', 'mint', 'concern-state', 'retire', 'revise', 'note', 'collection', 'memory', 'dispatch', 'research', 'task', 'actions', 'display', 'respond', 'yield')
@@ -707,6 +710,14 @@ class ReactMixin:
             if tool == 'respond':
                 text = self._resolve_react_value(action.get('text', ''), log)
                 logger.info(f"[{self.character_name}] ReAct iter {i+1}: respond ({len(text)} chars)")
+                # Published beside the reply for the desktop popups
+                # (src/desktop_popups.py). Any other value counts as absent.
+                popup = action.get('popup')
+                if popup in POPUP_CHOICES:
+                    self._turn_popup = popup
+                elif popup is not None:
+                    logger.warning(f"[{self.character_name}] respond: popup={popup!r} "
+                                   f"is not one of {POPUP_CHOICES}; ignored")
                 # respond appends nothing to the log (loop exits); appended stays []
                 self._clear_status()
                 # Auto-mirror: when the agent didn't push richer content

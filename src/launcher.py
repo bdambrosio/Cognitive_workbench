@@ -10,6 +10,7 @@ Shared services (FastAPI UI, resource browser) remain subprocesses.
 import subprocess
 import threading
 import time
+import shutil
 import signal
 import sys
 import json
@@ -617,6 +618,21 @@ def launch_telegram_bridge(character: str) -> Optional[subprocess.Popen]:
         return None
 
 
+def launch_desktop_popups(character: str) -> Optional[subprocess.Popen]:
+    """Spawn desktop_popups.py as a sibling subprocess."""
+    if shutil.which('notify-send') is None:
+        logger.error("--popups requested but notify-send is not installed; skipping.")
+        return None
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, 'desktop_popups.py', '--character', character])
+        logger.info(f"Desktop popups launched (character={character})")
+        return proc
+    except Exception as e:
+        logger.error(f"Failed to launch desktop popups: {e}")
+        return None
+
+
 def launch_image_server() -> Optional[subprocess.Popen]:
     """Fire-and-forget prestart of the local Bonsai text-to-image backend so
     the generate-image tool is warm by first use.
@@ -755,6 +771,10 @@ def main():
                         help='Canvas window size WxH or W,H (default: 820x640).')
     parser.add_argument('--canvas-pos', default='540,60',
                         help='Canvas window position X,Y (default: 540,60).')
+    parser.add_argument('--popups', action='store_true',
+                        help='Show a desktop popup when the first launched '
+                             'character sends a message nobody asked for '
+                             '(src/desktop_popups.py has the rule).')
     parser.add_argument('--outputs', action='store_true',
                         help='Launch the outputs window: one line per reply '
                              'the first launched character sends, with the '
@@ -884,6 +904,11 @@ def main():
     if args.telegram:
         primary_character = characters[0][0] if characters else ""
         proc = launch_telegram_bridge(character=primary_character)
+        if proc:
+            service_procs.append(proc)
+    if args.popups:
+        primary_character = characters[0][0] if characters else ""
+        proc = launch_desktop_popups(character=primary_character)
         if proc:
             service_procs.append(proc)
     if args.image_server:
