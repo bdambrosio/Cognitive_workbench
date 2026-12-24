@@ -132,6 +132,40 @@ _REFLECT_STAGE8_RULE = (
 )
 
 
+# Who-said-it check (2026-12-23). A second call, made on the human's turns when
+# the memory step returned memories. Qwen credited the human with things only
+# the character had said in 23% to 33% of memories from past turns; a rule in
+# the memory prompt did not change that, and this separate question lowered it
+# (docs/proposals/2026-12-23-memory-credit-check.md).
+_MEMORY_CREDIT_CHECK = (
+    "You check memories that were written after a chat between {character} "
+    "and {entity}. For each numbered memory, first copy into `basis` the "
+    "words {entity} wrote in the exchange that bear on it, or \"nothing\" if "
+    "{entity} wrote none. Then give a `verdict`:\n"
+    "- `keep`: what the memory says of {entity} is something {entity} said or "
+    "accepted, or the memory says nothing of {entity}.\n"
+    "- `rewrite`: the memory credits {entity} with a view, argument, "
+    "preference, decision or rejection that {entity} did not say or accept "
+    "(often one that only {character} gave), and it is still worth keeping "
+    "once corrected. Put the corrected memory in `text`, at most "
+    f"{_MEMORY_TEXT_LIMIT} characters. Give its `category`: `preference` or "
+    "`commitment` only if the corrected memory is one, otherwise `fact`. Give "
+    "its `polarity`: `negative` only if the corrected memory says that "
+    "something was rejected or is not wanted, otherwise `positive`.\n"
+    "- `drop`: the same fault, and nothing worth keeping remains.\n"
+    "A question from {entity} is not a view. Judge only whether {entity} said "
+    "or accepted it, not whether it is true.\n"
+    "Output ONLY JSON: {{\"checks\": [{{\"n\": 1, \"basis\": \"...\", "
+    "\"verdict\": \"keep|rewrite|drop\", \"text\": \"...\", "
+    "\"category\": \"fact|preference|commitment\", "
+    "\"polarity\": \"positive|negative\"}}, ...]}}"
+)
+
+# One row per memory the check changed. Kept beside the memory folder, not in
+# it: the recall worker searches that folder, and would find the wrong wording.
+_CREDIT_CHECKS_FILE = 'credit_checks.jsonl'
+
+
 class ReflectionMixin:
     """Mixin for ChatLoop — moved verbatim from chat_loop.py."""
 
@@ -243,7 +277,8 @@ class ReflectionMixin:
         "witnessed, to have it tracked, to get hands-on help, to have it "
         "researched, to discuss it. State that stance in plain language "
         "grounded in the evidence; don't guess beyond it. End `context` "
-        "with one line starting exactly 'EXPECT: ' — one sentence saying "
+        "with one line starting exactly 'EXPECT: ', inside the same JSON "
+        "string — one sentence saying "
         "what {character} expects {entity}'s state on this concern to be "
         "the next time it comes up, so a later exchange can be read against "
         "it. Strength is set to 1.0 by the runtime — don't include strength "
@@ -352,8 +387,8 @@ class ReflectionMixin:
         "Output ONLY this JSON shape — nothing else, no prose:\n"
         "  {{\"frame\": \"<hypothetical|roleplay|counterfactual|none>\",\n"
         "   \"memories\": [{{\"text\": \"...\", \"category\": \"fact|preference|commitment\", \"polarity\": \"positive|negative\"}}, ...],\n"
-        "   \"user_concerns\": [{{\"text\": \"...\", \"context\": \"<2-3 sentences>\"}}, ...],\n"
-        "   \"user_concerns_updated\": [{{\"text\": \"<exact text of an existing user_concern>\", \"context\": \"<rewritten>\"}}, ...],\n"
+        "   \"user_concerns\": [{{\"text\": \"...\", \"context\": \"<2-3 sentences>\\nEXPECT: <one sentence>\"}}, ...],\n"
+        "   \"user_concerns_updated\": [{{\"text\": \"<exact text of an existing user_concern>\", \"context\": \"<rewritten>\\nEXPECT: <one sentence>\"}}, ...],\n"
         "   \"user_concerns_closed\": [\"<exact text of an existing user_concern>\", ...],\n"
         "   \"agent_concerns\": [{{\n"
         "     \"text\": \"...\",\n"
@@ -367,7 +402,7 @@ class ReflectionMixin:
         "Output:\n"
         "{{\"frame\": \"none\", \"memories\": [],\n"
         "  \"user_concerns\": [{{\"text\": \"S&P 500 daily performance\",\n"
-        "    \"context\": \"{entity} wants to follow the S&P 500's daily closes. Asked directly this exchange ('keep an eye on... every day'). Wants {character} to track it and report daily — not just be aware of it.\"}}],\n"
+        "    \"context\": \"{entity} wants to follow the S&P 500's daily closes. Asked directly this exchange ('keep an eye on... every day'). Wants {character} to track it and report daily — not just be aware of it.\\nEXPECT: {entity} still wants the daily report.\"}}],\n"
         "  \"user_concerns_updated\": [],\n"
         "  \"user_concerns_closed\": [],\n"
         "  \"agent_concerns\": [{{\n"
@@ -409,7 +444,7 @@ class ReflectionMixin:
         "Output (user_concern only; no agent_concern since no action):\n"
         "{{\"frame\": \"none\", \"memories\": [],\n"
         "  \"user_concerns\": [{{\"text\": \"concerns vs tasks distinction\",\n"
-        "    \"context\": \"{entity} is thinking through how concerns differ from tasks — an open conceptual question, not a request. Surfaced unprompted this exchange. Appears to want a thinking partner to discuss it with when it comes up, not solutions.\"}}],\n"
+        "    \"context\": \"{entity} is thinking through how concerns differ from tasks — an open conceptual question, not a request. Surfaced unprompted this exchange. Appears to want a thinking partner to discuss it with when it comes up, not solutions.\\nEXPECT: {entity} is still working out where the line falls.\"}}],\n"
         "  \"user_concerns_updated\": [],\n"
         "  \"user_concerns_closed\": [],\n"
         "  \"agent_concerns\": []}}\n\n"
@@ -431,7 +466,7 @@ class ReflectionMixin:
         "{{\"frame\": \"none\", \"memories\": [],\n"
         "  \"user_concerns\": [],\n"
         "  \"user_concerns_updated\": [{{\"text\": \"concerns vs tasks distinction\",\n"
-        "    \"context\": \"{entity} has settled the core distinction (concerns = persistent evaluative pressure; tasks = what emerges past threshold) and moved on to designing the triage step between them. Wants a thinking partner on triage design specifically.\"}}],\n"
+        "    \"context\": \"{entity} has settled the core distinction (concerns = persistent evaluative pressure; tasks = what emerges past threshold) and moved on to designing the triage step between them. Wants a thinking partner on triage design specifically.\\nEXPECT: {entity} has a first version of the triage step to discuss.\"}}],\n"
         "  \"user_concerns_closed\": [],\n"
         "  \"agent_concerns\": []}}\n\n"
         "WORKED EXAMPLE 5 (capability gap). {entity}: \"Can you convert 3pm "
@@ -482,6 +517,64 @@ class ReflectionMixin:
         if len(text) > self._THOUGHTS_CAP:
             text = "[earlier thoughts omitted]\n" + text[-self._THOUGHTS_CAP:]
         return text
+
+    def _check_memory_credit(self, convo: str, entity: str,
+                             memories: List[Tuple[str, str, str]]
+                             ) -> List[Tuple[str, str, str]]:
+        """Ask who said it: return `memories` with those that credit `entity`
+        with something `entity` did not say corrected or left out. Each change
+        is one row in _CREDIT_CHECKS_FILE. A memory with no usable verdict is
+        returned unchanged, and logged."""
+        from utils.file_utils import append_jsonl
+        result = self._llm_generate(
+            [{'role': 'system', 'content': _MEMORY_CREDIT_CHECK.format(
+                character=self.character_name, entity=entity)},
+             {'role': 'user', 'content':
+                "## Exchange\n" + convo + "\n\n## Memories\n"
+                + "\n".join(f"{n}. {text}" for n, (text, _c, _p)
+                            in enumerate(memories, 1))}],
+            max_tokens=8192, is_json=True,
+            cot_profile='none', reasoning_effort='none')
+        reply = result.text if result.success else None
+        rows = reply.get('checks') if isinstance(reply, dict) else None
+        checks = {str(r.get('n')): r for r in rows if isinstance(r, dict)
+                  } if isinstance(rows, list) else {}
+        out: List[Tuple[str, str, str]] = []
+        unchecked = 0
+        for n, old in enumerate(memories, 1):
+            check = checks.get(str(n)) or {}
+            verdict = check.get('verdict')
+            # The reflection parser reads a bare list as memories, and settles
+            # a missing or unknown category and polarity.
+            new = self._parse_reflection_payload([check])[1]
+            if verdict == 'drop':
+                new = []
+            elif verdict == 'rewrite' and new:
+                text, category, polarity = new[0]
+                if old[2] == 'positive':
+                    # A rewrite may clear the negative mark, never add it: in
+                    # tests, marks it added were on Jill's criticisms, which
+                    # would then have been shown to her as [avoid].
+                    polarity = 'positive'
+                new = [(self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory'),
+                        category, polarity)]
+            else:
+                unchecked += verdict != 'keep'
+                new = [old]
+            out += new
+            if new == [old]:
+                continue
+            append_jsonl(self._memory_dir().parent / _CREDIT_CHECKS_FILE, {
+                'verdict': verdict, 'before': old,
+                'after': new[0] if new else None,
+                'basis': str(check.get('basis') or ''), 'entity': entity,
+                'turn_seq': getattr(self, '_last_turn_seq', None)},
+                character=self.character_name)
+        if unchecked:
+            logger.warning(f"[{self.character_name}] memory credit check gave "
+                           f"no usable verdict for {unchecked} of "
+                           f"{len(memories)}; stored as written")
+        return out
 
     def _reflect_and_remember(self, source: str, entity: Optional[str] = None,
                               memories: bool = True
@@ -682,8 +775,12 @@ class ReflectionMixin:
                 _preview = repr(payload)
             logger.info(f"[{self.character_name}] reflection raw: {_preview[:800]}")
             if isinstance(payload, str):
-                payload = repair_json_string(payload)
+                raw_reply, payload = payload, repair_json_string(payload)
                 if payload is None:
+                    logger.warning(
+                        f"[{self.character_name}] reflection reply is not "
+                        f"readable JSON; nothing from this turn is stored: "
+                        f"{raw_reply!r}")
                     return ([], [], [])
 
             (frame, raw_memories, raw_user_concerns, raw_user_concerns_updated,
@@ -756,6 +853,12 @@ class ReflectionMixin:
                             f"{len(raw_memories)} memories not written "
                             f"(silent sensor turn)")
                 raw_memories = []
+            # The human's own turns only: on turns of other agents the check
+            # corrected nothing on balance, and a sensor report holds no
+            # words of the human's to check against.
+            if raw_memories and source == 'User':
+                raw_memories = self._check_memory_credit(
+                    convo, entity, raw_memories)
             for text, category, polarity in raw_memories:
                 text = self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory')
                 if self._remember(text, entity=entity, category=category,
