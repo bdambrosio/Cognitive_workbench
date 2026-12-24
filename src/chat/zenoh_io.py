@@ -248,7 +248,8 @@ class ZenohMixin:
 
     def _publish_say(self, text: str, *,
                      turn_seq: Optional[int] = None,
-                     trigger: Optional[str] = None) -> None:
+                     trigger: Optional[str] = None,
+                     popup: Optional[str] = None) -> None:
         if not self._action_pub:
             return
         payload = {
@@ -269,6 +270,10 @@ class ZenohMixin:
         # the outputs window (src/outputs/display).
         if trigger:
             payload['trigger'] = trigger
+        # Display-layer only: her choice for this message's desktop popup
+        # (src/desktop_popups.py).
+        if popup:
+            payload['popup'] = popup
         try:
             self._action_pub.put(json.dumps(payload).encode('utf-8'))
         except Exception as e:

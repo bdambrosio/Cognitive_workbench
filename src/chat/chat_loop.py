@@ -2356,6 +2356,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         self._affect.set_trigger('autonomous' if autonomous else 'user')
         self._affect.set_mode('thinking')
         self._minted_this_turn = False          # the `mint` action: one per turn
+        self._turn_popup: Optional[str] = None  # `respond`'s `popup` field
         # Background results finished since the last turn, delivered in this
         # one and no other (chat/background.py).
         self._background_turn_results = self._take_background_results()
@@ -2619,7 +2620,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # request, and putting one back is a change to tell her about.
             self._publish_say(
                 reply, turn_seq=turn_seq_for_reply,
-                trigger=(self._current_turn or {}).get('trigger') or source)
+                trigger=(self._current_turn or {}).get('trigger') or source,
+                popup=self._turn_popup)
             # Agent-exchange reply routing: a turn sourced by a co-resident
             # agent gets this reply delivered back to that agent's inbox
             # (hop-budgeted in _route_reply_to_peer). The /action publish

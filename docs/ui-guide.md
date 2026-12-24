@@ -12,6 +12,7 @@ The live interaction surfaces:
 | Resource Browser | `--resource-browser` | http://localhost:3001 |
 | Affect display | `--affect` | widget window (WS :8787) |
 | Canvas display | `--canvas` | widget window (WS :8788, image proxy :8789) |
+| Desktop popups | `--popups` | `notify-send`; rule in `src/desktop_popups.py` |
 | Telegram bridge | `--telegram` | Telegram DM |
 
 ---
