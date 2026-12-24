@@ -164,9 +164,9 @@ Qwen because of the older fault described here, not because of the change on tri
 Proposed for that trial: count wrong credit separately, apply the limit of 4 to
 memories false for another reason, and judge "worth keeping" on content alone, with
 wrong credit set aside. Wrong credit is still reported there as its own figure. This
-needs the agreement of Jill and Bruce, because it
-changes revert conditions after the trial began. If either declines, the conditions
-stand as written.
+needed the agreement of Jill and Bruce, because it
+changes revert conditions after the trial began. Both agreed; the amendment is in
+that trial's document.
 
 ## Not in this change
 
@@ -195,4 +195,4 @@ concerns and the change to the memory-step trial. Her conditions:
   recorded as an amendment with its date and both consents. If Bruce declines, the
   conditions stand, and she would attribute a tripped one to the older fault.
 
-Bruce: has not yet decided on the merge or on the change to the memory-step trial.
+Bruce, 2026-12-24 03:34 UTC: approved the merge and the change to the memory-step trial.

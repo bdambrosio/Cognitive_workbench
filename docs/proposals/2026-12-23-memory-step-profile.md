@@ -115,6 +115,19 @@ Revert or reword if, among the 30, fewer than half are worth keeping or more tha
 day more than quadruple; or if Jill or Bruce asks. A model with fewer than 20 of
 Bruce's turns is reported as not settled.
 
+### Amendment to the revert conditions, made after the trial began
+
+Agreed by Jill on 2026-12-24 02:59 UTC and by Bruce on 2026-12-24 03:34 UTC. The trial
+began at the restart of 2026-12-23 20:50 UTC.
+
+- A memory that credits Bruce with something only Jill said, or records her
+  proposal as agreed, is counted separately as wrong credit. It is reported, and
+  does not count toward the limit of 4 false memories.
+- "Worth keeping" is judged on content alone, with wrong credit set aside.
+
+Reason: this older fault would probably have met both conditions on Qwen whatever
+the effect of the change on trial. See `2026-12-23-memory-credit-check.md`.
+
 ## Review
 
 Fresh-context review, 2026-12-23, of the first rewording: not ready. It found
