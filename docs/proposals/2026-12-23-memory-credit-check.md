@@ -8,8 +8,9 @@ are in `src/chat/reflection.py`. Jack and Sentinel run the same code.
 After a turn, the memory step (`_reflect_and_remember`) sometimes credits Bruce
 with a view, argument or decision that only Jill gave. Typical case: Bruce asks a
 short question, and Jill's analysis is stored as his view. In a sample of 120
-stored memories from Bruce's turns, 1 of 53 from May to September was wrong in
-this way or otherwise false, and 12 of 67 from October to December.
+stored memories from Bruce's turns, 1 of 53 from May to September was clearly wrong
+in this way or otherwise false; from October to December, 9 of 67 were clearly
+wrong and 3 were borderline. The cause of the rise is not known.
 
 **Change.** When a turn of Bruce's has produced memories, a second call shows the
 model the exchange and the memories. For each memory it copies the words Bruce
