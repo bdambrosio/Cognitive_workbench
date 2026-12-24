@@ -11,13 +11,18 @@ UTC, headers "Claude <- Jill"). Review level 3. Phone delivery is deferred.
 |---|---|
 | PV battery check | Always, with the start of the message; stays until dismissed; her field is ignored |
 | Finished dispatch | Always, with the start of the message; her field is ignored |
-| Any other scheduled item, a concern, a reminder, a sensor | The label alone, unless her `popup` field is `suppress` (no popup) or `text` (the start of the message too) |
+| A reminder | The start of the message, unless her field is `suppress` (no popup) |
+| Any other scheduled item, a concern, a sensor | The label alone, unless her `popup` field is `suppress` (no popup) or `text` (the start of the message too) |
 | A person or another agent | Never |
 
 - A silent turn publishes no message, so it gets no popup.
 - A popup replaces the earlier one from the same source and no other.
 - The CLI shows every message in full in every case.
-- A missing or unreadable field gives the label alone, never silence.
+- A missing or unreadable field gives the turn's default, never silence.
+- A finished dispatch normally wakes her for a turn of its own. If another
+  turn is already waiting, that turn receives the result instead and keeps
+  its own row, except that `suppress` then shows the label alone. Since
+  October this happened in 4 of 37 deliveries.
 
 ## What changes
 
@@ -26,23 +31,19 @@ UTC, headers "Claude <- Jill"). Review level 3. Phone delivery is deferred.
 - `respond` may carry `popup`. It is published beside the reply and is not
   added to the reply text, the conversation record or memory. Like the rest
   of the raw action, it is kept in `reasoning_trace.jsonl`.
+- A message from a turn that was given a dispatch's result is published with
+  `dispatch_result: true`.
 - One paragraph in her capabilities text describes the field.
 
-Reminders were not named in the agreed design. They start turns too, and are
-placed under the label-only default.
+Reminders and the dispatch exception were settled with Jill when she reviewed
+the first diff (17:05 UTC the same day).
 
 ## Known limits
 
-- The PV item is recognised by its exact name. If the item is renamed in
-  `schedule.yaml`, its popups become label-only and can be suppressed until
-  `PV_TRIGGER` in `src/desktop_popups.py` is changed to match.
-- A finished dispatch normally wakes her for a turn of its own. If another
-  turn is already waiting, that turn receives the result instead, and its
-  popup follows that turn's row in the table. Since October this happened in
-  4 of 37 deliveries: 2 concern turns, 1 PV check and 1 turn from Bruce. She
-  stayed silent in the three that nobody had asked for.
-- A reminder's label gives only its number, such as "reminder: a5". Bruce is
-  emailed the reminder itself.
+- Symptom: PV popups show only the label. Cause: the PV item is recognised by
+  its exact name, and the name in `schedule.yaml` no longer matches
+  `PV_TRIGGER` in `src/desktop_popups.py`. Until they match, she can also
+  suppress these popups.
 - A dispatch popup can show mail text if the dispatched task found some, for
   example through `recall`.
 

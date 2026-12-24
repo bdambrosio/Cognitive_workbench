@@ -34,12 +34,17 @@ def test_pv_and_dispatch_results_cannot_be_silenced(trigger, urgent, choice):
 
 @pytest.mark.parametrize('trigger', [
     'schedule: Morning mail summary', 'sensor:mail-watcher',
-    'concern: watch the bank', 'reminder: a5'])
+    'concern: watch the bank'])
 def test_other_unprompted_messages_show_text_only_when_she_chooses(trigger):
     unset = popup_for(message(trigger))
     assert unset.label == trigger and unset.text == ''
     assert popup_for(message(trigger, 'text')).text == TEXT
     assert popup_for(message(trigger, 'suppress')) is None
+
+
+def test_a_reminder_shows_its_text_unless_she_suppresses_it():
+    assert popup_for(message('reminder: a5')).text == TEXT
+    assert popup_for(message('reminder: a5', 'suppress')) is None
 
 
 @pytest.mark.parametrize('sender', ['User', 'Claude', 'Jack', 'Voice',
@@ -58,6 +63,7 @@ def character(replies):
     her.sent = []
     her._action_pub.put = lambda raw: her.sent.append(json.loads(raw))
     her._assign_turn_seq.return_value = 1
+    her._take_background_results.return_value = []
 
     def react(source, text, orientation, **_):
         host._turn_popup = her._turn_popup
@@ -81,6 +87,16 @@ def test_her_choice_applies_to_its_own_message_only():
     assert [m['text'] for m in her.sent] == ['first', 'second', 'third']
     assert popup_for(her.sent[0]) is None
     assert popup_for(her.sent[1]) == popup_for(her.sent[2]) == ('concern: x', '', False)
+
+
+def test_a_dispatch_result_in_another_turn_always_leaves_a_label():
+    her = character([{'popup': 'suppress', 'text': 'the result'},
+                     {'text': 'the result'}])
+    her._take_background_results.return_value = [{'label': 'survey'}]
+    for _ in range(2):
+        her._process_user_turn('Jill', 'go', False, autonomous=True,
+                               trigger='concern: x')
+    assert [popup_for(m) for m in her.sent] == [('concern: x', '', False)] * 2
 
 
 def test_a_popup_replaces_only_the_earlier_one_from_its_source(tmp_path, monkeypatch):

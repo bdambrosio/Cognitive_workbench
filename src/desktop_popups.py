@@ -12,10 +12,16 @@ The rule, agreed between Jill and Claude on 2026-12-24 (docs/proposals/
   what started the turn          popup
   PV battery check, a finished   always, with the start of the message; the
     dispatch                     character's `popup` field is ignored
+  a reminder                     the start of the message, unless `popup` is
+                                   "suppress" (no popup)
   any other scheduled item, a    the label alone, unless `popup` is
-    concern, a reminder, a         "suppress" (no popup) or
-    sensor                         "text" (the start of the message too)
+    concern, a sensor              "suppress" (no popup) or
+                                   "text" (the start of the message too)
   a person or another agent      never
+
+A finished dispatch's result can reach the character in a turn something else
+started. That turn keeps its own row, except that "suppress" then shows the
+label alone.
 
 A silent turn publishes no message, so it gets no popup.
 """
@@ -80,8 +86,9 @@ def popup_for(message: Dict[str, Any]) -> Optional[Popup]:
         return Popup(label, text, urgent=False)
     choice = message.get("popup")
     if choice == "suppress":
-        return None
-    return Popup(label, text if choice == "text" else "", urgent=False)
+        return Popup(label, "", urgent=False) if message.get("dispatch_result") else None
+    show_text = choice == "text" or kind == "reminder"
+    return Popup(label, text if show_text else "", urgent=False)
 
 
 class Notifier:

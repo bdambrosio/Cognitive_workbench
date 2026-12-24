@@ -2621,7 +2621,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             self._publish_say(
                 reply, turn_seq=turn_seq_for_reply,
                 trigger=(self._current_turn or {}).get('trigger') or source,
-                popup=self._turn_popup)
+                popup=self._turn_popup,
+                dispatch_result=bool(self._background_turn_results))
             # Agent-exchange reply routing: a turn sourced by a co-resident
             # agent gets this reply delivered back to that agent's inbox
             # (hop-budgeted in _route_reply_to_peer). The /action publish
