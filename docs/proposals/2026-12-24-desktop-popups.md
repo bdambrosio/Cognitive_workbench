@@ -36,6 +36,13 @@ placed under the label-only default.
 - The PV item is recognised by its exact name. If the item is renamed in
   `schedule.yaml`, its popups become label-only and can be suppressed until
   `PV_TRIGGER` in `src/desktop_popups.py` is changed to match.
+- A finished dispatch normally wakes her for a turn of its own. If another
+  turn is already waiting, that turn receives the result instead, and its
+  popup follows that turn's row in the table. Since October this happened in
+  4 of 37 deliveries: 2 concern turns, 1 PV check and 1 turn from Bruce. She
+  stayed silent in the three that nobody had asked for.
+- A reminder's label gives only its number, such as "reminder: a5". Bruce is
+  emailed the reminder itself.
 - A dispatch popup can show mail text if the dispatched task found some, for
   example through `recall`.
 
@@ -47,8 +54,8 @@ Measures:
 - Her unprompted messages per day. The baseline is about 18 a day for concern,
   schedule and dispatch turns, 10 to 23 December, from `conversation.txt`
   (`act=auto_say` entries to User, "(no reply)" excluded).
-- How often she used `suppress`, `text` and neither, from `raw_response` in
-  `reasoning_trace.jsonl`.
+- How often she used `suppress`, `text` and neither, from the respond
+  action in `working_log` in `reasoning_trace.jsonl`.
 
 Revert if Bruce says they are more nuisance than use. If the daily count
 moves by more than half in either direction, find out why before continuing.
