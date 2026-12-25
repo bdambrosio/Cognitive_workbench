@@ -26,9 +26,7 @@ class ListStore(ConversationStore):
         return [t for t in self.turns if t['entity'] == entity]
 
 
-def test_orientation_model_is_shown_the_last_exchange_whole_and_nothing_older():
-    """It was shown the oldest 1,200 characters of five messages, so it took
-    an answer to Jill's question for a remark from nowhere."""
+def _loop_and_prompts():
     prompts = []
     her = object.__new__(ChatLoop)
     her.__dict__.update(
@@ -39,6 +37,13 @@ def test_orientation_model_is_shown_the_last_exchange_whole_and_nothing_older():
         _make_llm_callable=lambda *a, **k: lambda messages, **kw: (
             prompts.append(messages[-1])
             or SimpleNamespace(success=True, text={'posture': 'p'})))
+    return her, prompts
+
+
+def test_orientation_model_is_shown_the_last_exchange_whole_and_nothing_older():
+    """It was shown the oldest 1,200 characters of five messages, so it took
+    an answer to Jill's question for a remark from nowhere."""
+    her, prompts = _loop_and_prompts()
     padding = 'More about wrapping. ' * 100
     her.store.record_outgoing('User', 'An older reply. ' + padding)
     her.store.record_incoming('User', 'We have huge boxes of paper. ' + padding)
@@ -51,3 +56,16 @@ def test_orientation_model_is_shown_the_last_exchange_whole_and_nothing_older():
     assert 'Which boxes keep refilling?' in prompts[0]
     assert 'An older reply.' not in prompts[0]
     assert prompts[0].count('The plastic tub in the closet.') == 1
+
+
+def test_orientation_model_is_not_told_that_a_turn_jill_started_is_chat_only():
+    """It was told there was no autonomous activity on every turn, and advised
+    her not to run checks that Bruce had scheduled."""
+    her, prompts = _loop_and_prompts()
+
+    assert her._orientation_summary('Jill', 'A scheduled item has come due.')
+    assert her._orientation_summary('User', 'Good morning.')
+
+    assert 'no autonomous activity' not in prompts[0]
+    assert 'It can act and call tools on this turn.' in prompts[0]
+    assert 'It can act and call tools on this turn.' not in prompts[1]

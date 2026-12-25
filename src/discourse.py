@@ -508,6 +508,35 @@ RULES:
 End your response with:
 </end>
 """
+
+
+# Sections that describe the person as they are now. Shown the previous text,
+# the model repeated it word for word on most turns, so it is shown this
+# placeholder instead. The heading stays: without it, some replies put heading
+# and text on one line, which the section reader cannot parse.
+_COMPANION_HEADINGS = (
+    'CURRENT CHAPTER', 'STATE OF MIND', 'WHAT MATTERS TO THEM',
+    'HOW THEY THINK & WORK', 'RELIABILITY', 'SHARED GROUND',
+    'ON THEIR MIND', 'HOW TO BE USEFUL RIGHT NOW', 'OBSERVED DEFAULTS')
+_REWRITTEN_SECTIONS = ('STATE OF MIND', 'HOW TO BE USEFUL RIGHT NOW')
+_NOT_SHOWN = '[not shown: write this section from the conversation segment]'
+
+
+def _hide_rewritten_sections(model: str) -> str:
+    """`model` with the body of each rewritten section replaced."""
+    out, hiding = [], False
+    for line in str(model or '').splitlines():
+        head = line.strip()
+        if head.endswith(':') and head[:-1] in _COMPANION_HEADINGS:
+            hiding = head[:-1] in _REWRITTEN_SECTIONS
+            out.append(line)
+            if hiding:
+                out.extend([_NOT_SHOWN, ''])
+        elif not hiding:
+            out.append(line)
+    return '\n'.join(out)
+
+
 def _prepend_narrator_stance(prompt: str, narrator_persona: str,
                               narrator_self_model: str = "") -> str:
     """Prepend a stance block to a reflection prompt when a narrator persona
@@ -1109,7 +1138,8 @@ class DiscourseTracker:
         bindings = {
             'conversation_turns': segment,
             'current_discourse_state': discourse_state,
-            'previous_companion_model': previous_companion_state,
+            'previous_companion_model': _hide_rewritten_sections(
+                previous_companion_state),
             'other_person_name': character_name,
             'start_turn': start,
             'end_turn': end

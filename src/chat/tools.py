@@ -589,8 +589,11 @@ class ToolsMixin:
             "active concerns for good: it no longer fires or revives, and is deleted "
             "after a week. Take the id from `concern-state`, never from memory. A "
             "concern you made with `mint` (`self_minted: True` in concern-state by_id) "
-            "you may retire on your own judgement. Any other concern only after the user "
-            "has agreed to drop it: propose it in words first. Seed and system-spawned "
+            "you may retire on your own judgement. Any other concern you may retire on your "
+            "own judgement once everything it asks for has been done; the reason you give "
+            "says what was done. A watch that has found nothing yet is not done. "
+            "Otherwise retire it only after the user has agreed to drop it: propose it in "
+            "words first. Seed and system-spawned "
             "concerns are refused; user concerns are not yours to retire. The "
             "observation names the concern retired; check it is the one you meant. "
             "Non-terminal — the loop continues."))
