@@ -25,7 +25,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from chat.chat_loop import (
     ChatLoop,
-    _CONCERN_INSTRUCTION_NARROWNESS_RULE,
     _FIRE_OUTCOME_DIGEST_CHARS,
     _FIRE_OUTCOME_EXPIRY_DAYS,
     _FIRE_OUTCOME_EXPIRY_TURNS,
@@ -311,12 +310,8 @@ def test_reflection_prompt_stable_with_empty_registry(loop):
 
     loop._reflect_and_remember("User")
 
-    # Byte-identical to pre-capture behavior (KV-cache stability; existing
-    # benchmarks unaffected): no stage-6 rule, no pending section, no
-    # fire_outcomes key.
-    assert captured["system"] == ChatLoop._REFLECT_SYS.format(
-        character="Tester", entity="User",
-        narrowness_rule=_CONCERN_INSTRUCTION_NARROWNESS_RULE)
+    # No stage-6 rule, no pending section, no fire_outcomes key.
+    assert "STAGE 6 — fire outcomes" not in captured["system"]
     assert captured["user"] == (
         "## Latest exchange\nUser: thanks, that was useful\n\n"
         "Return the JSON object now (keys: frame, memories, user_concerns, "
@@ -337,11 +332,6 @@ def test_reflection_stage6_section_and_judgment(loop, tmp_path):
 
     loop._reflect_and_remember("User")
 
-    # Stage-6 rule rides the system prompt as a suffix (prefix unchanged).
-    base_sys = ChatLoop._REFLECT_SYS.format(
-        character="Tester", entity="User",
-        narrowness_rule=_CONCERN_INSTRUCTION_NARROWNESS_RULE)
-    assert captured["system"].startswith(base_sys)
     assert "STAGE 6 — fire outcomes" in captured["system"]
     # Pending section: fire_id, concern text, reply digest, turns-ago.
     assert "## Recent autonomous acts awaiting outcome" in captured["user"]

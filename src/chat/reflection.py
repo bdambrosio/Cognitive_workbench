@@ -145,7 +145,7 @@ _MEMORY_CREDIT_CHECK = (
     "- `keep`: what the memory says of {entity} is something {entity} said or "
     "accepted, or the memory says nothing of {entity}.\n"
     "- `rewrite`: the memory credits {entity} with a view, argument, "
-    "preference, decision or rejection that {entity} did not say or accept "
+    "preference, feeling, reason, decision or rejection that {entity} did not say or accept "
     "(often one that only {character} gave), and it is still worth keeping "
     "once corrected. Put the corrected memory in `text`, at most "
     f"{_MEMORY_TEXT_LIMIT} characters. Give its `category`: `preference` or "
@@ -164,6 +164,26 @@ _MEMORY_CREDIT_CHECK = (
 # One row per memory the check changed. Kept beside the memory folder, not in
 # it: the recall worker searches that folder, and would find the wrong wording.
 _CREDIT_CHECKS_FILE = 'credit_checks.jsonl'
+
+# Two lines of STAGE 2 depend on who is speaking. On the human's own turns a
+# stated feeling or reason is kept with the fact it is about: the companion
+# model covers only the present moment, and about two in three were lost
+# (docs/proposals/2026-12-25-keep-the-meaning.md). Not on other agents' or
+# sensor turns, where the who-said-it check above does not run.
+_MOOD_SKIP = "- Pleasantries, mood, conversational tone (companion handles these).\n"
+_MOOD_SKIP_HUMAN = (
+    "- Pleasantries, conversational tone, and a passing mood that is not "
+    "about a lasting fact.\n")
+_MEANING_RULE_HUMAN = (
+    "- What something means to {entity}: how {entity} feels about it, or why "
+    "it matters to {entity}, when {entity} said so. Put it in the same memory "
+    "as the fact it is about. If that fact is already under \"## Existing "
+    "memories\" without the feeling or reason, store the fact again with it: "
+    "that is a refinement, not a repeat. A lasting feeling with no separate "
+    "fact is a memory of its own. Use {entity}'s own words where they are "
+    "short. If space runs out, keep the fact and the feeling in plain words "
+    "and leave out the quotation. Record only what {entity} said, never a "
+    "feeling you infer. Choose the category as for any other memory.\n")
 
 
 class ReflectionMixin:
@@ -217,6 +237,7 @@ class ReflectionMixin:
         "that should survive into FUTURE conversations.\n"
         "CAPTURE as memories:\n"
         "- Personal facts the user shared (names, places, relationships) → category=`fact`\n"
+        "{meaning_rule}"
         "- Long-running project/work context → category=`fact`\n"
         "- Stable preferences expressed plainly (modifiers, not actions) → category=`preference`\n"
         "- Specific commitments or follow-ups agreed → category=`commitment`\n"
@@ -234,7 +255,7 @@ class ReflectionMixin:
         "Each memory's `text` is one self-contained statement of at most "
         f"{_MEMORY_TEXT_LIMIT} characters.\n"
         "SKIP from memories:\n"
-        "- Pleasantries, mood, conversational tone (companion handles these).\n"
+        "{mood_skip}"
         "- Anything semantically equivalent to an item shown in "
         "\"## Existing memories\" below — do not re-emit a memory we "
         "already hold. Emit only what is genuinely new or refines a prior "
@@ -661,7 +682,10 @@ class ReflectionMixin:
                     shown_expect[text] = (nid, 'user', p, ex[0], ex[1])
             sys_msg = self._REFLECT_SYS.format(
                 character=self.character_name, entity=entity,
-                narrowness_rule=_CONCERN_INSTRUCTION_NARROWNESS_RULE)
+                narrowness_rule=_CONCERN_INSTRUCTION_NARROWNESS_RULE,
+                meaning_rule=(_MEANING_RULE_HUMAN.format(entity=entity)
+                              if source == 'User' else ''),
+                mood_skip=_MOOD_SKIP_HUMAN if source == 'User' else _MOOD_SKIP)
             if thoughts or near:
                 sys_msg += "\n\n" + _REFLECT_STAGE7_RULE.format(
                     character=self.character_name, entity=entity)
@@ -761,27 +785,34 @@ class ReflectionMixin:
             logger.info(f"[{self.character_name}] reflection input: {len(user_text)} chars; "
                         f"thoughts {len(thoughts)} chars, near-misses {len(near)}, "
                         f"expectations shown {len(shown_expect)}")
-            result = self._llm_generate(
-                [{'role': 'system', 'content': sys_msg},
-                 {'role': 'user', 'content': user_text}],
-                max_tokens=8192, is_json=True,
-                cot_profile='none', reasoning_effort='none')
-            if not result.success:
-                return ([], [], [])
-            payload = result.text
-            try:
-                _preview = json.dumps(payload) if not isinstance(payload, str) else payload
-            except Exception:
-                _preview = repr(payload)
-            logger.info(f"[{self.character_name}] reflection raw: {_preview[:800]}")
-            if isinstance(payload, str):
-                raw_reply, payload = payload, repair_json_string(payload)
-                if payload is None:
-                    logger.warning(
-                        f"[{self.character_name}] reflection reply is not "
-                        f"readable JSON; nothing from this turn is stored: "
-                        f"{raw_reply!r}")
+            # An unreadable reply loses the whole turn, so it is asked for once
+            # more. In replay a second request was readable every time.
+            for attempt in (1, 2):
+                result = self._llm_generate(
+                    [{'role': 'system', 'content': sys_msg},
+                     {'role': 'user', 'content': user_text}],
+                    max_tokens=8192, is_json=True,
+                    cot_profile='none', reasoning_effort='none')
+                if not result.success:
                     return ([], [], [])
+                payload = result.text
+                try:
+                    _preview = json.dumps(payload) if not isinstance(payload, str) else payload
+                except Exception:
+                    _preview = repr(payload)
+                logger.info(f"[{self.character_name}] reflection raw: {_preview[:800]}")
+                if not isinstance(payload, str):
+                    break
+                raw_reply, payload = payload, repair_json_string(payload)
+                if payload is not None:
+                    break
+                logger.warning(
+                    f"[{self.character_name}] reflection reply {attempt} of 2 "
+                    f"is not readable JSON: {raw_reply!r}")
+            else:
+                logger.warning(f"[{self.character_name}] nothing from this "
+                               f"turn is stored")
+                return ([], [], [])
 
             (frame, raw_memories, raw_user_concerns, raw_user_concerns_updated,
              raw_user_concerns_closed, raw_agent_concerns) = (

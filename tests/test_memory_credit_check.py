@@ -16,7 +16,7 @@ MEMORIES = ['User has two dogs.', 'User thinks the plan is unsound.',
             'User rejects the second plan.']
 
 
-def _run(reflection, check=None, source='User'):
+def _run(reflection, check=None, source='User', prompts=None):
     """Reflect over one exchange. Returns what was stored, and the rows the
     check logged (outside the memory folder, which the recall worker reads)."""
     stored, replies = [], [reflection, check]
@@ -36,7 +36,9 @@ def _run(reflection, check=None, source='User'):
         _near_miss_recurrent = lambda self: []
         _memory_dir = lambda self: home / 'memory'
 
-        def _llm_generate(self, *a, **k):
+        def _llm_generate(self, messages, **k):
+            if prompts is not None:
+                prompts.append(messages[0]['content'])
             reply = replies.pop(0)
             return SimpleNamespace(success=reply is not None, text=reply)
 
@@ -108,3 +110,19 @@ def test_an_unreadable_reply_is_logged(caplog):
         stored, _rows = _run(reply)
     assert stored == []
     assert 'User has two dogs.' in caplog.text
+
+
+def test_an_unreadable_reply_is_asked_for_once_more():
+    stored, _rows = _run('{"frame": "none", "memories": [', _reflection(), 'Claude')
+    assert [t for t, _c, _p in stored] == MEMORIES
+
+
+def test_only_the_humans_own_turns_ask_for_stated_feelings():
+    """On other turns the who-said-it check does not run, and the feelings
+    would be another agent's (docs/proposals/2026-12-25-keep-the-meaning.md)."""
+    for source, asked in (('User', True), ('Claude', False),
+                          ('sensor:mail-watcher', False)):
+        prompts = []
+        _run(_reflection(), {'checks': []}, source, prompts)
+        assert ('What something means to User' in prompts[0]) == asked
+        assert 'What something means to Claude' not in prompts[0]
