@@ -2444,8 +2444,8 @@ class ConcernsMixin:
         return elapsed_h < _triage_defer_cooldown_hours(rhythm_h)
 
     def _triage_fire_candidate(self, nid: str, text: str, instruction: str) -> str:
-        """Triage one fire-eligible concern. Returns 'fire', 'defer', or
-        'reset'.
+        """Triage one fire-eligible concern. Returns 'fire', 'defer',
+        'reset' or 'finished'.
 
         defer — not worth acting on right now; verdict cached on the note
                 and re-asked only after the cooldown or new evidence. No
@@ -2453,6 +2453,8 @@ class ConcernsMixin:
         reset — nothing needed this cycle; activation decremented as if
                 serviced (resets the pressure clock) without running
                 ReAct. Triage cannot close or abandon a concern.
+        finished — the work is done; dispatched so the agent can retire
+                it. Offered only for a concern the agent may retire.
         fire  — dispatch as usual. Also the failure default: an LLM error
                 or unparseable verdict preserves pre-triage behavior.
         """
@@ -2505,6 +2507,13 @@ class ConcernsMixin:
             "  {\"verdict\": \"defer\", \"reason\": \"<short>\"}  ← not now; re-ask later or on new evidence\n"
             "  {\"verdict\": \"reset\", \"reason\": \"<short>\"}  ← nothing needed this cycle; reset the pressure clock"
         )
+        verdicts = ('fire', 'defer', 'reset')
+        if not (props.get('seed') or props.get('system_spawned')):
+            verdicts += ('finished',)
+            sys_msg += (
+                "\n  {\"verdict\": \"finished\", \"reason\": \"<short>\"}  ← everything the concern asks for has been done, "
+                "and it does not ask to keep watching; the agent is asked to close it. A watch that has found nothing yet "
+                "is not finished, and neither is work waiting on someone or on a date.")
         lines = [
             f"Concern: {text}",
             f"Instruction that would run: {instruction}",
@@ -2570,7 +2579,7 @@ class ConcernsMixin:
                 max_tokens=4096, cot_profile='none',
                 reasoning_effort='none')
             data = repair_json_string(raw or '')
-            if isinstance(data, dict) and data.get('verdict') in ('fire', 'defer', 'reset'):
+            if isinstance(data, dict) and data.get('verdict') in verdicts:
                 verdict = data['verdict']
                 reason = str(data.get('reason') or '').strip()
             else:

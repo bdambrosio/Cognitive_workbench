@@ -2845,9 +2845,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             return
         # Triage gate: per-candidate judgment (cached + aged) between
         # threshold crossing and ReAct dispatch. 'defer' and 'reset'
-        # candidates drop out here; only 'fire' verdicts proceed.
-        to_run = [c for c in fired
-                  if self._triage_fire_candidate(*c) == 'fire']
+        # candidates drop out here. A 'finished' one runs so that the agent
+        # can close it: the agent decides, not the check.
+        verdicts = {c[0]: self._triage_fire_candidate(*c) for c in fired}
+        to_run = [c for c in fired if verdicts[c[0]] in ('fire', 'finished')]
         if not to_run:
             return
         # Cap dispatch; the rest stay due (last_acted_at unchanged) and
@@ -2937,13 +2938,22 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # is, this says what has already gone out. See concerns.
             # _record_surfaced for why the two cannot be one field.
             surfaced_section = self._surfaced_block(nid)
+            finished = verdicts[nid] == 'finished'
+            finished_section = (
+                f"The check before this fire judged the work of this concern "
+                f"({nid}) finished. First compare the procedure below with the "
+                f"work-in-progress. If everything it asks for has been done, "
+                f"do not repeat it: retire the concern and tell the user in one "
+                f"plain sentence what was closed. If not, carry it out.\n\n"
+                if finished else ""
+            )
             wrapped_instruction = (
                 f"A concern of mine has fired: {text}\n"
                 f"Mode: autonomous\n\n"
                 f"Execute the following procedure now and produce the "
                 f"appropriate output. If the procedure specifies silence "
                 f"under some condition, stay silent.\n\n"
-                f"{instruction}{wip_section}{surfaced_section}"
+                f"{finished_section}{instruction}{wip_section}{surfaced_section}"
             )
             try:
                 # source=self.character_name marks this turn as agent-
@@ -2954,6 +2964,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 self._process_user_turn(
                     source=self.character_name, text=wrapped_instruction, close=False,
                     autonomous=True, autonomous_concern_id=nid, fire_id=fire_id,
+                    # A closure is told to the user, whoever the concern is with.
+                    counterpart=HUMAN_COUNTERPART if finished else None,
                     trigger=f'concern: {text}')
                 outcome['terminated'] = 'ok'
             except Exception as e:
