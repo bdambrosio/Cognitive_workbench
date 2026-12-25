@@ -162,7 +162,11 @@ class PromptsMixin:
                 user_concerns=self._user_concerns_for_evaluator(),
                 goals_compact=[],
                 recent_context=recent_str,
-                activity_state='chat-only (no autonomous activity)',
+                activity_state=(
+                    'the agent started this turn itself; nobody has just '
+                    'spoken to it. It can act and call tools on this turn.'
+                    if source == self.character_name
+                    else 'chat-only (no autonomous activity)'),
                 llm_generate=self._make_llm_callable(
                     'triage', reasoning_effort=self._reasoning_effort),
                 narrator_persona=self.persona,
