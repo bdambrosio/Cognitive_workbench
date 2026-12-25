@@ -179,6 +179,10 @@ The turn that follows was not tested, because running it would change her store.
 
 ## Trial: 14 days from the restart
 
+**Changed 2026-12-25:** Bruce decided to start this at the restart that day, together
+with the other two changes of the same date, and to end the two orientation trials of
+2026-12-24 early. The start condition below no longer applies.
+
 Start after 2027-01-07, not in the same week as another change to her prompts.
 
 Every concern retired without Bruce's prior agreement is listed for them at day 7

@@ -80,6 +80,10 @@ one of them after a dispatch. I read those results; they were not graded blind.
 
 ## Trial: 14 days from the restart
 
+**Changed 2026-12-25:** Bruce decided to start this at the restart that day, together
+with the other two changes of the same date, and to end the two orientation trials of
+2026-12-24 early. The start condition below no longer applies.
+
 **Start.** After both orientation trials that began on 2026-12-24 have ended
 (2027-01-07) and been decided. One of them grades 25 turns Jill starts herself,
 which this change would alter, and a revert of either would change the baseline.

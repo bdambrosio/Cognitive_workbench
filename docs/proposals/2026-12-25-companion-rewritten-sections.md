@@ -118,6 +118,10 @@ Claude. These were single steps, not a chain of updates each fed the last.
 
 ## Trial: 14 days from the restart
 
+**Changed 2026-12-25:** Bruce decided to start this at the restart that day, together
+with the other two changes of the same date, and to end the two orientation trials of
+2026-12-24 early. The start condition below no longer applies.
+
 **Start.** After the orientation trials of 2026-12-24 have ended (2027-01-07) and
 been decided, because the orientation reads STATE OF MIND.
 
