@@ -79,9 +79,10 @@ llm_config:
                               # reasoning_effort.
   reasoning_effort: low       # low | medium | high — a fixed effort, for
                               # a config without reasoning_levels
-  reduced_effort: low         # hosted model only: none | low, sent by a
-                              # call that asks for no thinking (default low)
-  reduced_headroom: 0         # hosted model only: tokens added to such a
+  reduced_effort: low         # hosted model with a reasoning_effort only:
+                              # none | low, sent by a call that asks for no
+                              # thinking (default low)
+  reduced_headroom: 0         # likewise: tokens added to such a
                               # call's limit, for a model that still thinks
   extra_body: {}              # extra fields sent with every request
 ```
@@ -180,7 +181,7 @@ via `--help`:
 
 | Flag | Purpose |
 |---|---|
-| `--model NAME` | run every character on a hosted model: a file in `measure/models/`, without `.yaml`. Default: the model the scenario file sets |
+| `--model NAME` | run every character on a hosted model: a file in `measure/models/`, without `.yaml`. Default: the model the scenario file sets. Cannot be combined with `--reasoning` |
 | `--cli` | interactive terminal chat |
 | `--autonomy` | enable autonomous concern firing (off by default) |
 | `--reasoning` | request `reasoning_effort=medium` on ReAct action selection and orientation/triage |

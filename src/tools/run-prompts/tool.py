@@ -59,9 +59,7 @@ def _backend_for(name, turn_backend):
             api_key=turn_backend._api_key_var,
             reasoning_effort=turn_backend.reasoning_effort,
             extra_body=turn_backend.extra_body,
-            reasoning_levels=turn_backend.reasoning_levels,
-            reduced_effort=turn_backend.reduced_effort,
-            reduced_headroom=turn_backend.reduced_headroom)
+            reasoning_levels=turn_backend.reasoning_levels)
     return backend_from_llm_config(hosted_models()[name])
 
 

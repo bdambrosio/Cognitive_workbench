@@ -996,7 +996,8 @@ class _ChatBackend:
                 time.monotonic() - _t0, _u.get('prompt_tokens'),
                 _pd.get('cached_tokens'), _u.get('completion_tokens'),
                 _cd.get('reasoning_tokens'), choice.get('finish_reason'),
-                self.model, body.get('temperature'), body.get('max_tokens'),
+                self.model, body.get('temperature'),
+                body.get('max_tokens') or body.get('max_completion_tokens'),
                 self.session_affinity)
         except Exception as e:                                   # noqa: BLE001
             logger.warning('usage line not written: %s', e)

@@ -838,7 +838,10 @@ def main():
         print(f"Error loading config: {e}")
         return
 
-    if args.model:
+    if args.model is not None:
+        if args.reasoning:
+            parser.error("--model and --reasoning cannot be combined: the model "
+                         "file sets the reasoning effort")
         try:
             hosted = use_hosted_model(config_data, args.model)
         except Exception as e:

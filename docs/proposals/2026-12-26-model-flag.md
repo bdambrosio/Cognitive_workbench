@@ -32,7 +32,8 @@ the folder the `run-prompts` tool reads.
 - With it, the model block of every character in the scenario is replaced, as
   `jill-chat-hosted.yaml` does now. Characters, memories and world are the same.
 - The launch stops with a message if the name is unknown, if the file is for a
-  local model, if it sets no reasoning effort, or if its API key is missing.
+  local model, if it sets no reasoning effort, or if its API key is missing. It
+  also stops if `--reasoning` is given, because the model file sets the effort.
 - At launch it prints the model id, the effort and the provider's address.
 - `jill-chat-hosted.yaml`, the launcher code for it and its paragraph in
   `docs/configuration.md` are removed. `--model fw_glm53flash` gives the same
@@ -44,7 +45,8 @@ any hosted model in the folder. She is asked before Bruce uses any other than
 `fw_glm53flash`. This is an agreement; the code does not enforce it.
 
 **A side effect.** Editing a model file for a measurement also changes what a
-later launch with that name runs.
+later launch with that name runs. The reverse also holds: the claims review uses
+the same GLM files, so part 2 gives its no-thinking calls 1,024 more tokens.
 
 ## Part 2: short answers on hosted models
 
@@ -110,6 +112,13 @@ baseline from the local server is taken first, because the log is overwritten.
 model other than the one named, or, with no flag, other than the scenario's own.
 Revert part 2 if any call on the local server changes, or if more than 1 in 20
 short calls on a hosted model reach their token limit.
+
+Part 2 changes which memories are kept on a hosted model, so before the restart
+that brings it in, all of `scenarios/jill_chat/` is copied. Going back to the copy
+loses everything stored after it. During the trial, duplicate memories written on
+a hosted model are counted, and Jill says whether a wrongly merged or duplicated
+memory has come back in a later prompt. On the local server part 2 changes
+nothing.
 
 **Part 3, only if she decides to run on it:** her first 50 turns or 14 days,
 whichever ends first. Stop if any of these happens:
