@@ -101,7 +101,9 @@ class _ChatBackend:
                  reasoning_effort: Optional[str] = None,
                  extra_body: Optional[Dict[str, Any]] = None,
                  session_affinity: Optional[str] = None,
-                 reasoning_levels: Optional[str] = None):
+                 reasoning_levels: Optional[str] = None,
+                 reduced_effort: Optional[str] = None,
+                 reduced_headroom: int = 0):
         # Sent as `x-session-affinity` on the OpenAI-compatible route. Fireworks
         # keeps its prompt cache per replica and routes a session to one
         # replica only when the request names it; without it, a ReAct turn's
@@ -148,6 +150,17 @@ class _ChatBackend:
                 "are both set; the levels come from the served model, so "
                 "remove reasoning_effort.")
         self.reasoning_levels = levels
+        # Hosted route only: what a call that asks for no thinking sends, and
+        # how many tokens are added to its limit. A local server takes both
+        # from REASONING_LEVELS. Unset, such a call is sent `low` with nothing
+        # added. Agreed with Jill, 2026-12-26.
+        reduced = (reduced_effort or '').strip().lower() or None
+        if reduced not in (None, 'none', 'low'):
+            raise RuntimeError(
+                f"_ChatBackend: reduced_effort must be none|low, "
+                f"got {reduced_effort!r}")
+        self.reduced_effort = reduced
+        self.reduced_headroom = int(reduced_headroom or 0)
         # Learned per-endpoint parameter adaptations (see _post_adapting).
         self._param_renames: Dict[str, str] = {}
         self._param_drops: set = set()
@@ -843,10 +856,14 @@ class _ChatBackend:
         # baseline; at `medium` with an 8-token limit, 1 of 5 probes on GLM
         # at Fireworks came back empty, and those callers fail open on an
         # empty result. Agreed with Jill, 2026-12-20.
+        #
+        # `low` still thinks, so a model file may name another value with
+        # `reduced_effort` and add room with `reduced_headroom`.
         declined = (reasoning_effort == 'none'
                     or (reasoning_effort is None and enable_thinking is False))
         if declined and self.is_cloud and self.reasoning_effort:
-            body['reasoning_effort'] = 'low'
+            body['reasoning_effort'] = self.reduced_effort or 'low'
+            body['max_tokens'] = max_tokens + self.reduced_headroom
         elif effective is not None and effective != 'none':
             body['reasoning_effort'] = effective
 
@@ -975,11 +992,12 @@ class _ChatBackend:
             _pd = _u.get('prompt_tokens_details') or {}
             usage_logger.info(
                 '<llm-usage> elapsed=%.1fs prompt=%s cached=%s completion=%s '
-                'reasoning=%s finish=%s model=%s temp=%s',
+                'reasoning=%s finish=%s model=%s temp=%s limit=%s session=%s',
                 time.monotonic() - _t0, _u.get('prompt_tokens'),
                 _pd.get('cached_tokens'), _u.get('completion_tokens'),
                 _cd.get('reasoning_tokens'), choice.get('finish_reason'),
-                self.model, body.get('temperature'))
+                self.model, body.get('temperature'), body.get('max_tokens'),
+                self.session_affinity)
         except Exception as e:                                   # noqa: BLE001
             logger.warning('usage line not written: %s', e)
         try:
@@ -1043,4 +1061,6 @@ def backend_from_llm_config(llm_cfg: Dict[str, Any],
         extra_body=llm_cfg.get('extra_body'),
         session_affinity=session_affinity,
         reasoning_levels=llm_cfg.get('reasoning_levels'),
+        reduced_effort=llm_cfg.get('reduced_effort'),
+        reduced_headroom=llm_cfg.get('reduced_headroom') or 0,
     )

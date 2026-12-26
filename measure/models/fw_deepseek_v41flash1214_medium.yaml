@@ -1,0 +1,17 @@
+# DeepSeek-V4.1-Flash, snapshot 1214, at medium effort. See
+# fw_deepseek_v41flash1214_low.yaml for the route, the prescreen and the
+# temperature. Added 2026-12-26 as a model Jill may be started on
+# (docs/proposals/2026-12-26-model-flag.md); whether she runs on it is her
+# decision.
+llm_config:
+  server: local
+  model: "accounts/fireworks/models/deepseek-v4p1-flash-1214"
+  vllm_url: https://api.fireworks.ai/inference/v1
+  # NAME of the env var holding the bearer token, not the token.
+  api_key: FIREWORKS_API_KEY
+  is_reasoning_model: true
+  reasoning_effort: medium
+  # What a call that asks for no thinking sends. This model can turn thinking
+  # off; at `low`, answers limited to 8-16 tokens came back empty 20 of 20
+  # times, at `none` 0 of 10 (2026-12-26).
+  reduced_effort: none

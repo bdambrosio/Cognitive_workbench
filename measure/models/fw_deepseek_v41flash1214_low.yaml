@@ -24,3 +24,7 @@ llm_config:
   api_key: FIREWORKS_API_KEY
   is_reasoning_model: true
   reasoning_effort: low
+  # What a call that asks for no thinking sends. This model can turn thinking
+  # off; at `low`, answers limited to 8-16 tokens came back empty 20 of 20
+  # times, at `none` 0 of 10 (2026-12-26).
+  reduced_effort: none

@@ -28,32 +28,18 @@ only if the turn's own backend is hosted.
 
 import json
 import logging
-from pathlib import Path
-
-import yaml
 
 from chat.backend import _ChatBackend, backend_from_llm_config
 from chat.model_params import TOP_P
 from utils import prompt_allowance
+from utils.hosted_models import hosted_models
 
 logger = logging.getLogger(__name__)
 
-_MODELS_DIR = Path(__file__).resolve().parents[3] / "measure" / "models"
 _MAX_PROMPTS = 10
 _MAX_TOKENS = 4000
 _DEFAULT_MAX_TOKENS = 1000
 _ARGS = ("prompts", "model", "max_tokens", "stop")
-
-
-def _hosted_models():
-    """name -> llm_config for every hosted model file under measure/models/.
-    A file is hosted when its llm_config names an api_key."""
-    found = {}
-    for path in sorted(_MODELS_DIR.glob("*.yaml")):
-        cfg = (yaml.safe_load(path.read_text()) or {}).get("llm_config") or {}
-        if cfg.get("api_key"):
-            found[path.stem] = cfg
-    return found
 
 
 def _backend_for(name, turn_backend):
@@ -73,8 +59,10 @@ def _backend_for(name, turn_backend):
             api_key=turn_backend._api_key_var,
             reasoning_effort=turn_backend.reasoning_effort,
             extra_body=turn_backend.extra_body,
-            reasoning_levels=turn_backend.reasoning_levels)
-    return backend_from_llm_config(_hosted_models()[name])
+            reasoning_levels=turn_backend.reasoning_levels,
+            reduced_effort=turn_backend.reduced_effort,
+            reduced_headroom=turn_backend.reduced_headroom)
+    return backend_from_llm_config(hosted_models()[name])
 
 
 def react_invoke(args, *, character_name=None, backend=None, logger=logger):
@@ -97,7 +85,7 @@ def react_invoke(args, *, character_name=None, backend=None, logger=logger):
                         f"limit is {_MAX_PROMPTS} per call. Send the rest in "
                         f"another call."}
     name = str(args.get("model") or "main").strip()
-    names = ["main"] + list(_hosted_models())
+    names = ["main"] + list(hosted_models())
     if name not in names:
         return {"status": "error",
                 "text": f"run-prompts: unknown model {name!r}; use one of "

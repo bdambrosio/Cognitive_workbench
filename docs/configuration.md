@@ -30,10 +30,15 @@ characters:
 The **per-character** `llm_config` (not the top-level one) selects the
 actual chat backend.
 
-A file may instead contain only `base` (another scenario file) and
-`characters_llm_config`. It runs the base scenario with every character's
-`llm_config` replaced. `scenarios/jill-chat-hosted.yaml` does this: start
-`jill-chat.yaml` for the local server, `jill-chat-hosted.yaml` for Fireworks.
+`python3 launcher.py jill-chat.yaml --model NAME` replaces every character's
+`llm_config` with the one in `measure/models/NAME.yaml`, which must be a hosted
+model. Without `--model`, the scenario file decides. Two things to know:
+
+- Editing a file in `measure/models/` for a measurement also changes what a
+  later launch with that name runs.
+- Jill has agreed to run on `fw_glm53flash` as a temporary fallback. She is asked
+  before she is started on any other hosted model. This is an agreement; the
+  code does not enforce it.
 
 ## Per-character keys
 
@@ -74,6 +79,10 @@ llm_config:
                               # reasoning_effort.
   reasoning_effort: low       # low | medium | high — a fixed effort, for
                               # a config without reasoning_levels
+  reduced_effort: low         # hosted model only: none | low, sent by a
+                              # call that asks for no thinking (default low)
+  reduced_headroom: 0         # hosted model only: tokens added to such a
+                              # call's limit, for a model that still thinks
   extra_body: {}              # extra fields sent with every request
 ```
 
@@ -171,6 +180,7 @@ via `--help`:
 
 | Flag | Purpose |
 |---|---|
+| `--model NAME` | run every character on a hosted model: a file in `measure/models/`, without `.yaml`. Default: the model the scenario file sets |
 | `--cli` | interactive terminal chat |
 | `--autonomy` | enable autonomous concern firing (off by default) |
 | `--reasoning` | request `reasoning_effort=medium` on ReAct action selection and orientation/triage |
