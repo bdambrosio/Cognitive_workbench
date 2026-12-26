@@ -2122,6 +2122,8 @@ class ConcernsMixin:
             return "ERROR: `collection` is one of agent, user, both"
         status = str(status or 'active').strip().lower()
         by_id = str(by_id).strip() if by_id else None
+        if by_id and by_id.isdigit():
+            by_id = f"Note_{by_id}"
 
         def _bool(v: Any) -> Optional[bool]:
             if v is None or v == '':
@@ -2141,6 +2143,11 @@ class ConcernsMixin:
             sets.append(('agent', self._iter_concern_notes(self._agent_concerns_collection_id)))
         if collection in ('user', 'both'):
             sets.append(('user', self._iter_concern_notes(self._user_concerns_collection_id)))
+
+        if by_id and not any(nid == by_id for _k, notes in sets for nid, _p in notes):
+            return (f"ERROR: no concern with id {by_id!r} in collection {collection!r}; "
+                    f"an id has the form Note_123, and `collection` is one of agent, "
+                    f"user, both")
 
         lines: List[str] = []
         for kind, notes in sets:
