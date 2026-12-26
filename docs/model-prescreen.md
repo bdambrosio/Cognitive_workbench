@@ -198,6 +198,7 @@ not compare.
 |---|---|---|
 | DeepSeek-V4.1-Flash (September snapshot) | low, medium | passed, three runs at each; then a chhoto audit at low held 53 of 58 |
 | DeepSeek-V4.1-Flash 1017 | low | passed; then a full chhoto run, see the next section |
+| DeepSeek-V4.1-Flash 1214 | low | not run; gates 1 and 2 passed 2026-12-26 |
 | MiMo-V2.6-Flash | medium | passed; a triple was run; dropped from the chhoto comparison for 300 s read timeouts on DeepInfra |
 | Ember-1 | low, medium | passed; three runs at medium all clean; not adopted on price ($3 / $15 per M) |
 | gpt-6-luna | medium | three findings with no evidence; not adopted |
@@ -218,15 +219,25 @@ through gate 3.
 The claims review's default route is GLM-5.3-Flash
 (`measure/models/fw_glm53flash.yaml`, `src/client_ui/jobs.py` `MODEL`).
 
-**DeepSeek-V4.1-Flash 1017 is admissible, and is the preferred step up from
-GLM-5.3-Flash**: the route to choose when a run needs more than GLM-5.3-Flash
-gives and the full GLM-5.3 (`measure/models/fw_glm53fast_medium.yaml`) is more
-than it needs. Bruce, 2026-10-22. Route
-`measure/models/fw_deepseek_v41flash1017_low.yaml` (Fireworks,
-`accounts/fireworks/models/deepseek-v4p1-flash-1017`, low effort, temperature
-1.0).
+**DeepSeek-V4.1-Flash 1214 is the preferred step up from GLM-5.3-Flash**: the
+route to choose when a run needs more than GLM-5.3-Flash gives and the full
+GLM-5.3 (`measure/models/fw_glm53fast_medium.yaml`) is more than it needs.
+Bruce, 2026-12-26, in place of the 1017 snapshot. Route
+`measure/models/fw_deepseek_v41flash1214_low.yaml` (Fireworks,
+`accounts/fireworks/models/deepseek-v4p1-flash-1214`, low effort, temperature
+1.0; $0.15 in, $0.003 cached, $0.60 out per million tokens).
 
-What the decision rests on, 2026-10-21: gates 1 and 2 passed (6 of 6
+1214 has passed gates 1 and 2 only (2026-12-26: 6 of 6 schema-valid; low
+226–930 completion tokens, medium 314–3,146; 158–243 tok/s). It has no gate 3
+run and no full chhoto run, so its admissibility on the claims review is not
+measured.
+
+The 1017 snapshot held this place from 2026-10-22, when Bruce ruled it
+admissible, until 2026-12-26, when its route file
+(`fw_deepseek_v41flash1017_low.yaml`) was removed at his request. The results
+below are for 1017 and do not show how 1214 performs.
+
+What the 1017 decision rested on, 2026-10-21: gates 1 and 2 passed (6 of 6
 schema-valid, 99–129 tok/s); gate 3 on the doc9 fixture at low passed (clean
 output check, six of seven must-finds, 13 of 14 findings held); a full chhoto
 run (`cmp-chhoto-ds1017-low`, 113 min) found 3 of 4 known failures, got 15 of

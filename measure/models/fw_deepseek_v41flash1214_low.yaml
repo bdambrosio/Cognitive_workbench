@@ -1,0 +1,26 @@
+# DeepSeek-V4.1-Flash, snapshot 1214, served by Fireworks directly, added
+# 2026-12-26 at Bruce's request so that Jill's run-prompts tool can reach it.
+#
+# It is also the claims review's step up from GLM-5.3-Flash, in place of the
+# 1017 snapshot (docs/model-prescreen.md). Gates 1 and 2 passed 2026-12-26
+# (measure/prescreen.py, direct URL): schema-valid 6/6; low 226-930 completion
+# tokens in 1.4-4.2 s, medium 314-3,146 in 1.7-12.9 s; 158-243 tok/s. Gate 3
+# and a full chhoto run have NOT been done.
+#
+# EFFORT `low`, as the 1017 snapshot was run.
+#
+# QUANTIZATION UNKNOWN, as for fw_deepseek_v4flash.yaml.
+#
+# TEMPERATURE resolves through src/chat/model_params.py: the key
+# "deepseek-v4p1-flash" matches this id -> 1.0. The 1214 model card (read
+# 2026-12-26) recommends temperature 1.0 and top_p 1.0, with no separate
+# agentic setting; the global top_p 0.95 is what is sent. Bruce confirmed 1.0
+# for this snapshot on 2026-12-26.
+llm_config:
+  server: local
+  model: "accounts/fireworks/models/deepseek-v4p1-flash-1214"
+  vllm_url: https://api.fireworks.ai/inference/v1
+  # NAME of the env var holding the bearer token, not the token.
+  api_key: FIREWORKS_API_KEY
+  is_reasoning_model: true
+  reasoning_effort: low

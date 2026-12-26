@@ -102,7 +102,10 @@ MODEL_TEMPERATURE: Dict[str, float] = {
     # temperature 1.0 and top_p 0.95 for its agentic evals. Bruce confirmed
     # 2026-09-12. `v4p1` does not match the V4 key above. The key also
     # matches the 1017 snapshot (deepseek-v4p1-flash-1017); Bruce confirmed
-    # on 2026-10-21 that it covers that snapshot too.
+    # on 2026-10-21 that it covers that snapshot too. It also matches the 1214
+    # snapshot (deepseek-v4p1-flash-1214), whose card (read 2026-12-26)
+    # recommends temperature 1.0 and top_p 1.0; Bruce confirmed 1.0 for it on
+    # 2026-12-26, with the global top_p.
     "deepseek-v4p1-flash": 1.0,
     # The same 1017 weights served locally by QuixiInfer (port 5000, unsloth
     # UD-IQ2_XXS GGUF), which reports the id `deepseek-v4.1-flash-1017`; the
