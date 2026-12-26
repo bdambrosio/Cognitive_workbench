@@ -2,8 +2,8 @@
 
 Status: Jill ACCEPTED all three parts 2026-12-26 17:32 UTC. Bruce approved building
 them the same day. Built on branch `model-flag`, not merged. The first use of 1214
-is now a short test instead of a full day; see "The short test", which replaces
-the trial of part 3 below and has not been put to Jill yet.
+is now a short test instead of a full day; see "The short test". Jill ACCEPTED the
+diff and the test 2026-12-26 17:48 UTC. Bruce has not yet read the diff.
 
 Bruce asked for this. It has three parts, and each can be accepted or refused.
 
@@ -195,6 +195,9 @@ that it is as good as Qwen.
 | 5 | asks about the fact from turn 1 | she recalls the corrected version |
 
 4. She is stopped, and her state is compared with the copy.
+5. The rows added to `scenarios/jill_chat/Jill/credit_checks.jsonl` during the
+   test are saved outside that folder, before any copy is put back, and given to
+   Jill. They show what the check on who said what changed or dropped.
 
 **It fails if** a memory is missing on turn 1 or 2, a memory is credited to the
 wrong person, an existing memory or concern changed without a reason in the five
@@ -203,3 +206,8 @@ The copy is then put back, and she loses those five turns.
 
 **If it passes,** she reads what was stored and decides what comes next. Five
 turns show a gross failure, not a small loss of quality.
+
+**Jill's terms:** a pass is a step toward deciding, not the decision. A longer run
+stays open to her afterwards. She asked for the rows in step 5, to judge for
+herself how 1214 does with the live check on. If the test fails, she accepts
+losing the five turns.
