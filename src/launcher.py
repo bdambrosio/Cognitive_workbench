@@ -61,24 +61,33 @@ logger = logging.getLogger('launcher')
 # ---------------------------------------------------------------------------
 
 def load_scenario(config_file: str) -> dict:
-    """Load and return the full scenario dict from a YAML file.
-
-    A file with a `base` key is that other scenario with one change: every
-    character's llm_config is replaced by `characters_llm_config`.
-    """
+    """Load and return the full scenario dict from a YAML file."""
     config_path = os.path.join('../scenarios', config_file)
     with open(config_path, 'r') as f:
-        data = yaml.safe_load(f)
-    if 'base' not in data:
-        return data
-    unknown = set(data) - {'base', 'characters_llm_config'}
-    if unknown:
-        raise ValueError(f"{config_file}: a scenario with `base` may only set "
-                         f"`characters_llm_config`; found {sorted(unknown)}")
-    scenario = load_scenario(data['base'])
+        return yaml.safe_load(f)
+
+
+def use_hosted_model(scenario: dict, name: str) -> dict:
+    """Run every character of `scenario` on the hosted model whose file under
+    measure/models/ is `name`, and return that file's llm_config.
+
+    Raises, with a message for the person launching, when the name is unknown
+    or the model could not answer: no reasoning effort, no API key in the
+    environment, or no configured temperature.
+    """
+    from chat.backend import backend_from_llm_config
+    from utils.hosted_models import hosted_models
+    models = hosted_models()
+    if name not in models:
+        raise ValueError(f"unknown hosted model {name!r}; use one of: "
+                         f"{', '.join(models)}")
+    llm_config = models[name]
+    if not llm_config.get('reasoning_effort'):
+        raise ValueError(f"measure/models/{name}.yaml sets no reasoning_effort")
+    backend_from_llm_config(llm_config).temperature_for_model()
     for character in scenario['characters'].values():
-        character['llm_config'] = dict(data['characters_llm_config'])
-    return scenario
+        character['llm_config'] = dict(llm_config)
+    return llm_config
 
 
 def parse_characters(config_data: dict, llm_config: dict, world_config: dict, setting, alt_llm_config: dict = None) -> List[Dict[str, Any]]:
@@ -723,6 +732,10 @@ def run_agent(name: str, config: dict, runtime, tokenizer, shutdown_event: threa
 def main():
     parser = argparse.ArgumentParser(description='Cognitive Workbench Launcher')
     parser.add_argument('config_file', help='YAML configuration file (in scenarios/)')
+    parser.add_argument('--model', default=None, metavar='NAME',
+                        help='Run every character on this hosted model: the name of a file '
+                             'in measure/models/, without .yaml (default: the model the '
+                             'scenario file sets)')
     parser.add_argument('--characters', nargs='+', help='Override which characters to launch')
     parser.add_argument('--list-only', action='store_true', help='List characters and exit')
     parser.add_argument('--ui', action='store_true', help='Launch FastAPI web UI')
@@ -824,6 +837,17 @@ def main():
     except Exception as e:
         print(f"Error loading config: {e}")
         return
+
+    if args.model is not None:
+        if args.reasoning:
+            parser.error("--model and --reasoning cannot be combined: the model "
+                         "file sets the reasoning effort")
+        try:
+            hosted = use_hosted_model(config_data, args.model)
+        except Exception as e:
+            parser.error(f"--model: {e}")
+        print(f"Model: {hosted['model']}, effort {hosted['reasoning_effort']}, "
+              f"at {hosted.get('vllm_url') or hosted.get('base_url') or hosted.get('server')}")
 
     scenario_name = Path(args.config_file).stem
     llm_config = config_data.get('llm_config', {})

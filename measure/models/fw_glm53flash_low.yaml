@@ -48,3 +48,8 @@ llm_config:
   api_key: FIREWORKS_API_KEY
   is_reasoning_model: true
   reasoning_effort: low
+  # What a call that asks for no thinking sends. GLM refuses `none`, and at
+  # `low` it still thinks: answers limited to 8-16 tokens came back empty 5 of
+  # 20 times. With 1,024 tokens added, 0 of 10 (2026-12-26).
+  reduced_effort: low
+  reduced_headroom: 1024
