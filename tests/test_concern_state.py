@@ -195,3 +195,17 @@ def test_block_lists_every_personal_concern_whole_and_counts_it_apart():
     assert "- Note_1: the tea habit from 1976 | " + long_instruction.strip() in block
     assert "Non-seed 6 / cap" in block
     assert "Personal" not in _block_stub(active[:-1])._render_agent_concerns_block(ranked)
+
+
+def test_a_bare_number_finds_the_concern(loop):
+    """2026-12-25: 26246 for Note_26246 read as "that concern is gone"."""
+    _a, b, _c, _u = _populate(loop)
+    for given in (int(b.split('_')[1]), b.split('_')[1]):
+        assert loop._run_concern_state(by_id=given) == loop._run_concern_state(by_id=b)
+
+
+def test_an_id_that_is_not_found_says_what_was_looked_for_and_where(loop):
+    _a, _b, _c, u = _populate(loop)
+    for given in ('Note_999999', u):
+        out = loop._run_concern_state(by_id=given)
+        assert out.startswith('ERROR') and given in out and 'agent' in out
