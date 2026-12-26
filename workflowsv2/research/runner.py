@@ -1,0 +1,868 @@
+#!/usr/bin/env python3
+"""Run a research project as a series of sessions.
+
+    runner.py new NAME                 make the project directory
+    runner.py run NAME [--sessions N]  start or continue it, in this terminal
+    runner.py run --all                continue every active project (the service)
+    runner.py status [NAME]
+    runner.py answer NAME "TEXT"       answer its question, or give it a message
+    runner.py pause NAME               stop it before its next session
+
+Design: docs/proposals/2026-12-26-research-projects.md. A session is one
+`Subagent` loop over the tools below. It starts from the project's files, so
+a stopped process loses at most the session it was in.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import fcntl
+import importlib.util
+import json
+import logging
+import os
+import re
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+for p in (str(REPO), str(REPO / "src")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from chat.backend import backend_from_llm_config              # noqa: E402
+from chat.subagents.research import THINK_BUDGET, THINK_NOTE  # noqa: E402
+from chat.subagents.subagent import Subagent                  # noqa: E402
+from chat.workflow import load_workflow                       # noqa: E402
+from utils.hosted_models import hosted_models                 # noqa: E402
+from workflowsv2.research import figures                      # noqa: E402
+from workflowsv2.research.download import (                   # noqa: E402
+    Refused, check_public, download, guard_urllib)
+
+logger = logging.getLogger("research")
+
+PROJECTS = HERE / "projects"
+#: Python packages for project scripts, beside the sandbox's own. Kept apart
+#: because that sandbox is also Jill's.
+PACKAGES = HERE / "packages"
+
+STEPS = 40
+SESSION_SECONDS = 45 * 60
+SCRIPT_LIMITS = {"seconds": 600, "memory_mb": 16384}
+#: Characters of one result shown to the model: the start and the end. The
+#: whole result is in its run file.
+SHOWN_HEAD, SHOWN_TAIL = 6000, 2000
+#: The notebook is given whole up to this size, then its latest part.
+NOTEBOOK_CHARS = 60_000
+DOWNLOAD_TOTAL = 5 * 1024 ** 3
+PROJECT_TOTAL = 20 * 1024 ** 3
+ASK_FILES, ASK_CHARS, ASK_PARALLEL, ASK_TOKENS = 20, 200_000, 4, 8192
+#: Sessions in a row without a result before the project stops, and failed
+#: model calls in a row before the process gives up and leaves the restart
+#: to the service.
+NO_RESULT_SESSIONS = 3
+#: Reviews that found a serious problem before the project stops for a person.
+MAX_REVIEWS = 3
+FAILED_SESSIONS = 5
+
+KINDS = ("result", "negative", "method", "problem")
+#: Runs an entry may not rest on: a search returns a model's summary.
+NOT_EVIDENCE = ("search-web",)
+
+LOCAL_MODEL = {"server": "local", "model": "", "vllm_url": "http://127.0.0.1:5000",
+               "is_reasoning_model": False, "reasoning_levels": "model"}
+
+TEMPLATE = """---
+# `local`, or the name of a file under measure/models/. A hosted model costs
+# money and is sent everything in this project.
+model: local
+sessions: 12
+hours: 8
+web_searches: 40
+---
+# {name}
+
+## Question
+
+## Data
+
+## What to deliver
+
+## Limits on the work
+"""
+
+
+def now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+class Project:
+    def __init__(self, name: str):
+        if not re.fullmatch(r"[\w-]+", name):
+            raise SystemExit("a project name has only letters, digits, hyphens and underscores")
+        self.name = name
+        self.dir = PROJECTS / name
+        self.workspace, self.runs, self.downloads, self.sessions = (
+            self.dir / d for d in ("workspace", "runs", "downloads", "sessions"))
+        self.notebook, self.plan = self.dir / "NOTEBOOK.md", self.dir / "PLAN.md"
+        self._state = self.dir / "state.json"
+        # Written by a person's command while a session may be running, so
+        # they are not in state.json, which the session keeps rewriting.
+        self.pause_file, self._messages = self.dir / "PAUSE", self.dir / "messages.jsonl"
+
+    def create(self) -> None:
+        self.dir.mkdir(parents=True)
+        for d in (self.workspace, self.runs, self.downloads, self.sessions):
+            d.mkdir()
+        (self.dir / "PROJECT.md").write_text(TEMPLATE.format(name=self.name))
+        self.notebook.write_text("")
+        self.save({"status": "new", "sessions": 0, "seconds": 0.0, "without_result": 0,
+                   "entries": 0, "runs": 0, "web_searches": 0, "handoff": "",
+                   "messages_read": 0, "review_due": False, "reviews": 0, "question": "", "reason": "", "open_session": None,
+                   "tokens": {"calls": 0, "prompt": 0, "cached": 0, "completion": 0}})
+
+    def load(self) -> Dict[str, Any]:
+        if not self._state.is_file():
+            raise SystemExit(f"no project {self.name!r} under {PROJECTS}")
+        return json.loads(self._state.read_text())
+
+    def save(self, state: Dict[str, Any]) -> None:
+        tmp = self._state.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, indent=1))
+        os.replace(tmp, self._state)
+
+    def assignment(self) -> tuple:
+        """(limits, text) from PROJECT.md."""
+        raw = (self.dir / "PROJECT.md").read_text()
+        m = re.match(r"---\n(.*?)\n---\n(.*)", raw, re.S)
+        if not m:
+            raise SystemExit("PROJECT.md must begin with its limits between two --- lines")
+        limits = yaml.safe_load(m[1])
+        lacking = [k for k in ("model", "sessions", "hours", "web_searches")
+                   if (limits or {}).get(k) is None]
+        if lacking:
+            raise SystemExit(f"PROJECT.md does not give: {', '.join(lacking)}")
+        return limits, m[2].strip()
+
+    def messages(self) -> List[str]:
+        if not self._messages.is_file():
+            return []
+        return [json.loads(ln) for ln in self._messages.read_text().splitlines() if ln.strip()]
+
+    def add_message(self, text: str) -> None:
+        with open(self._messages, "a") as f:
+            f.write(json.dumps(f"[{now()}] {text}") + "\n")
+
+    def index(self) -> List[Dict[str, Any]]:
+        path = self.runs / "index.jsonl"
+        if not path.is_file():
+            return []
+        return [json.loads(ln) for ln in path.read_text().splitlines() if ln.strip()]
+
+    def size(self, *dirs: Path) -> int:
+        return sum(f.lstat().st_size for d in dirs for f in d.rglob("*")
+                   if f.is_file() and not f.is_symlink())
+
+    def review_dir(self, n: int) -> Path:
+        return self.dir / f"review-{n:02d}"
+
+    def lock(self):
+        """Held by the process that runs the project, until it is closed."""
+        f = open(self.dir / "lock", "w")
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            f.close()
+            return None
+        return f
+
+
+def load_tool(name: str):
+    spec = importlib.util.spec_from_file_location(
+        "research_tool_" + name.replace("-", "_"), REPO / "src/tools" / name / "tool.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Usage(logging.Handler):
+    """Adds up the token counts the backend logs for each model call."""
+
+    def __init__(self, tokens: Dict[str, int]):
+        super().__init__()
+        self.tokens = tokens
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if not str(record.msg).startswith("<llm-usage>"):
+            return
+        _, prompt, cached, completion = record.args[:4]
+        self.tokens["calls"] += 1
+        for key, n in (("prompt", prompt), ("cached", cached), ("completion", completion)):
+            self.tokens[key] += int(n or 0)
+
+
+CATALOG = """- `{"thought": ..., "tool": "run", "purpose": <one line>, "script": <bash>}`: run a bash script. The working directory is `workspace/`, the only place it can write; `../downloads/`, `../runs/` and `../NOTEBOOK.md` can be read. There is no network. For Python use `python3 - <<'EOF'`, or write a file first and run it. pandas, numpy, scikit-learn and pyarrow are installed. A script is stopped after 10 minutes or at 16 GB of memory.
+- `{"thought": ..., "tool": "download", "url": <string>, "name": <file name, optional>}`: fetch one public file into `downloads/`. At most 1 GB a file and 5 GB in all. For a Hugging Face dataset, `https://huggingface.co/api/datasets/<owner>/<name>/tree/main?recursive=true` lists the files and `https://huggingface.co/datasets/<owner>/<name>/resolve/main/<path>` is one of them.
+- `{"thought": ..., "tool": "fetch-text", "url": <string>, "section": <optional>, "part": <number, optional>}`: read a web page or a PDF. A research PDF comes back as a list of sections: call again with `section`. Another long page comes back in numbered parts: call again with `part`.
+- `{"thought": ..., "tool": "search-web", "query": <string>}`: a model searches the web and summarises what it found, with its sources.
+- `{"thought": ..., "tool": "semantic-scholar", "query": <string>}`: search for papers. With `"paper_id"` in place of `query`, list that paper's references.
+- `{"thought": ..., "tool": "ask-model", "purpose": <one line>, "prompt": <string>, "files": [<path>, ...]}`: give the prompt and one file to a model that sees nothing else, once for each file. At most 20 files a call, each at most 200,000 characters. Paths are relative to the project, for example `workspace/case1.txt`. The model is given each file's text and not its name; the names in the saved answers are added afterwards. State in the prompt everything the model needs and the form of answer you want. The answers are saved together in one run.
+- `{"thought": ..., "tool": "plan", "text": <string>}`: replace PLAN.md.
+- `{"thought": ..., "tool": "record", "kind": "result"|"negative"|"method"|"problem", "title": <string>, "text": <string>, "runs": [<run number>, ...], "unchecked": {<number as written>: <reason>} (optional)}`: add a notebook entry.
+- `{"thought": ..., "tool": "ask-person", "question": <string>}`: ask the person who set the project, and end the session.
+- `{"thought": ..., "tool": "finish", "unchecked": {<number as written>: <reason>} (optional)}`: hand in `workspace/REPORT.md` for review, and end the session.
+- `{"thought": ..., "tool": "respond", "text": <string>}`: end this session. The text is the handoff: what you did, what you now believe and on which entries, and exactly what the next session should do first."""
+
+#: The reviewer's tools: those that read and compute, and the verdict.
+REVIEW_CATALOG = "\n".join(
+    ln for ln in CATALOG.replace(
+        "The working directory is `workspace/`, the only place it can write; `../downloads/`,",
+        "The working directory is a new one of your own, the only place it can write; "
+        "`../workspace/` (the worker's files), `../downloads/`,").split("\n")
+    if any(f'"tool": "{t}"' in ln for t in
+           ("run", "fetch-text", "search-web", "semantic-scholar", "ask-model"))) + """
+- `{"thought": ..., "tool": "verdict", "checked": <string>, "problems": [{"serious": true|false, "claim": <what the report says>, "problem": <what is wrong>, "evidence": <what you read and what it shows>, "quotes": [{"source": <run number, or a path such as "workspace/table.csv", "PROJECT.md", "NOTEBOOK.md" or "REPORT.md" (the report under review)>, "text": <exact words>}, ...]}, ...]}`: give your verdict and end the review. `checked` says which findings you tested and how, and what you could not check. `problems` may be an empty list."""
+
+
+class Session(Subagent):
+    label = "session"
+    max_iters = STEPS
+    last_word = True
+
+    def __init__(self, project: Project, state: Dict[str, Any], number: int,
+                 backend, limits: Dict[str, Any], assignment: str, local: bool,
+                 messages: List[str]):
+        super().__init__(backend, project.sessions / f"{number:03d}",
+                         deadline=time.monotonic() + SESSION_SECONDS, unclamped=True)
+        if local:
+            # The cap exists only on the local server; see research.py.
+            self.thinking_budget, self.effort_note = THINK_BUDGET, THINK_NOTE
+        self.p, self.state, self.number = project, state, number
+        self.limits, self.assignment, self.messages = limits, assignment, messages
+        self.log_path = project.sessions / f"{number:03d}.jsonl"
+        self.ended = ""          # what ended the session early
+        self.work = project.workspace       # where its scripts run and write
+        self.results = 0
+        self._tools: Dict[str, Any] = {}
+
+    # -- prompt ------------------------------------------------------------
+
+    method, catalog = "METHOD.md", CATALOG
+    after = "Another session follows, so do not hurry the work to fit it into this one."
+
+    def system_prompt(self) -> str:
+        return (load_workflow(HERE / "method" / self.method)
+                + "\n# The assignment (PROJECT.md)\n\n" + self.assignment
+                + "\n\n# Tools\n\nEvery reply is one JSON object that names one tool. "
+                  "`thought` is one or two sentences.\n\n" + self.catalog
+                + "\n\nA result starts with `OK:`, `EMPTY:` (it worked and found nothing) or "
+                  "`ERROR:` (it failed; do not repeat the same call). A long result is shown "
+                  "in part, and its run file holds all of it.\n\n"
+                  f"You have {STEPS} steps in this session and one action a step. "
+                + self.after)
+
+    def last_word_note(self) -> str:
+        return ("NOTE: this session is out of steps and no further tool will run. Emit "
+                "`respond` now with the handoff: what you did, what you now believe and on "
+                "which entries, what was not recorded, and what the next session should do "
+                "first.")
+
+    def budget_exhausted_observation(self) -> str:
+        return ("ERROR: this session is out of time and no further tool will run in it. "
+                "Emit `respond` now with the handoff.")
+
+    def briefing(self) -> str:
+        s, lim = self.state, self.limits
+        notebook = self.p.notebook.read_text()
+        if len(notebook) > NOTEBOOK_CHARS:
+            cut = notebook.find("\n## Entry ", len(notebook) - NOTEBOOK_CHARS)
+            notebook = ("[Earlier entries are not shown. Read them in ../NOTEBOOK.md with "
+                        "`run`.]\n" + notebook[cut if cut > 0 else -NOTEBOOK_CHARS:])
+        runs = self.p.index()
+        parts = [
+            f"This is session {self.number}. {now()}. Remaining: "
+            f"{lim['sessions'] - self.number + 1} session(s) counting this one, "
+            f"{lim['hours'] - s['seconds'] / 3600:.1f} hours, "
+            f"{lim['web_searches'] - s['web_searches']} web searches.",
+            "# PLAN.md\n\n" + (self.p.plan.read_text() if self.p.plan.is_file()
+                               else "(none yet)"),
+            "# NOTEBOOK.md\n\n" + (notebook.strip() or "(empty)"),
+            "# Latest runs\n\n" + ("\n".join(
+                f"- run {r['id']} ({r['kind']}, session {r['session']}): {r['purpose']}"
+                for r in runs[-40:]) or "(none)"),
+            "# Handoff from the last session\n\n" + (s["handoff"] or "(none)")]
+        if s.get("reviews"):
+            review = self.p.review_dir(s["reviews"]) / "REVIEW.md"
+            parts.append("# Review of the last report you handed in\n\n" + review.read_text())
+        if self.messages:
+            asked = f"You asked: {s['question']}\n\n" if s["question"] else ""
+            parts.append("# From the person who set the project\n\n" + asked
+                         + "\n\n".join(self.messages))
+        return "\n\n".join(parts) + "\n\nContinue the project."
+
+    # -- runs --------------------------------------------------------------
+
+    def _open_run(self, kind: str, purpose: str) -> int:
+        self.state["runs"] += 1
+        self.p.save(self.state)
+        n = self.state["runs"]
+        with open(self.p.runs / "index.jsonl", "a") as f:
+            f.write(json.dumps({"id": n, "kind": kind, "session": self.number,
+                                "purpose": " ".join(purpose.split())[:200], "at": now()}) + "\n")
+        return n
+
+    def _close_run(self, n: int, status: str, text: str) -> str:
+        (self.p.runs / f"{n:04d}.txt").write_text(text)
+        shown = text
+        if len(text) > SHOWN_HEAD + SHOWN_TAIL:
+            shown = (text[:SHOWN_HEAD] + f"\n[... {len(text) - SHOWN_HEAD - SHOWN_TAIL:,} "
+                     f"characters not shown; the whole result is ../runs/{n:04d}.txt ...]\n"
+                     + text[-SHOWN_TAIL:])
+        return f"{status}: [run {n}]\n{shown}"
+
+    def _tool(self, name: str):
+        if name not in self._tools:
+            self._tools[name] = load_tool(name)
+            if name == "fetch-text":
+                # A page rendered in a browser can contact the home network.
+                self._tools[name].HAS_PLAYWRIGHT = False
+        return self._tools[name]
+
+    def _shared(self, name: str, args: Dict[str, Any], purpose: str) -> str:
+        """Call one of the shared tools and keep what it returned."""
+        n = self._open_run(name, purpose)
+        try:
+            out = self._tool(name).react_invoke(args, character_name=f"research-{self.p.name}",
+                                                backend=self.llm_backend)
+        except Exception as e:                                   # noqa: BLE001
+            logger.warning("%s failed: %s", name, e)
+            out = {"status": "error", "text": f"{type(e).__name__}: {e}"}
+        return self._close_run(n, str(out.get("status", "error")).upper(), out.get("text") or "")
+
+    # -- tools -------------------------------------------------------------
+
+    def _run(self, a: Dict[str, Any]) -> str:
+        script, purpose = a.get("script"), str(a.get("purpose") or "").strip()
+        if not isinstance(script, str) or not script.strip() or not purpose:
+            return "ERROR: run needs a `script` and a `purpose`"
+        if self.p.size(self.p.dir) > PROJECT_TOTAL:
+            return (f"ERROR: the project holds more than {PROJECT_TOTAL:,} bytes. "
+                    f"Nothing was run. Use ask-person.")
+        n = self._open_run("run", purpose)
+        path = self.p.runs / f"{n:04d}.sh"
+        path.write_text(script)
+        wrapped = (f"export PYTHONPATH={PACKAGES}\nbash {path} 2>&1\n"
+                   'code=$?; [ $code -eq 0 ] || echo "[exit code $code]"')
+        p = self.p
+        out = self._tool("exec-script").react_invoke(
+            {"script": wrapped}, character_name=f"research-{p.name}",
+            # The first is the working directory.
+            exec_scope={"read": [str(x) for x in (self.work, p.workspace, p.runs,
+                                                  p.downloads, p.notebook, PACKAGES)],
+                        "write": [str(self.work)]},
+            limits=SCRIPT_LIMITS)
+        return self._close_run(n, str(out["status"]).upper(), out["text"])
+
+    def _download(self, a: Dict[str, Any]) -> str:
+        url = str(a.get("url") or "").strip()
+        room = DOWNLOAD_TOTAL - self.p.size(self.p.downloads)
+        try:
+            path = download(url, self.p.downloads, str(a.get("name") or ""), room=room)
+        except Refused as e:
+            return f"ERROR: not downloaded: {e}"
+        except Exception as e:                                   # noqa: BLE001
+            logger.warning("download of %s failed: %s", url, e)
+            return f"ERROR: not downloaded: {type(e).__name__}: {e}"
+        n = self._open_run("download", url)
+        return self._close_run(n, "OK", f"downloads/{path.name}, "
+                                        f"{path.stat().st_size:,} bytes, from {url}")
+
+    def _fetch(self, a: Dict[str, Any]) -> str:
+        url = str(a.get("url") or "").strip()
+        try:
+            check_public(url)
+        except Refused as e:
+            return f"ERROR: not read: {e}"
+        args = {k: a[k] for k in ("section", "part") if a.get(k) is not None}
+        return self._shared("fetch-text", {"url": url, **args},
+                            " ".join([url, *(f"{k}={v}" for k, v in args.items())]))
+
+    def _search(self, a: Dict[str, Any]) -> str:
+        if self.state["web_searches"] >= self.limits["web_searches"]:
+            return "ERROR: the project has used all its web searches"
+        self.state["web_searches"] += 1
+        return self._shared("search-web", {"query": a.get("query")}, str(a.get("query")))
+
+    def _papers(self, a: Dict[str, Any]) -> str:
+        args = {k: a[k] for k in ("query", "paper_id", "limit") if a.get(k) is not None}
+        return self._shared("semantic-scholar", args,
+                            str(args.get("paper_id") or args.get("query")))
+
+    def _project_file(self, name: Any) -> Path:
+        """A readable file of this project. A script can leave a symbolic
+        link in the workspace, so the resolved path is what is checked."""
+        path = (self.p.dir / str(name)).resolve()
+        allowed = [d.resolve() for d in (self.work, self.p.workspace, self.p.runs,
+                                         self.p.downloads)]
+        if not any(d in path.parents for d in allowed):
+            raise Refused(f"{name}: not in workspace/, runs/ or downloads/")
+        if not path.is_file():
+            raise Refused(f"{name}: no such file")
+        return path
+
+    def _ask_model(self, a: Dict[str, Any]) -> str:
+        prompt, names = str(a.get("prompt") or "").strip(), a.get("files")
+        purpose = str(a.get("purpose") or "").strip()
+        if not prompt or not purpose or not isinstance(names, list) or not names:
+            return "ERROR: ask-model needs a `purpose`, a `prompt` and a list of `files`"
+        if len(names) > ASK_FILES:
+            return f"ERROR: at most {ASK_FILES} files a call"
+        texts = []
+        try:
+            for name in names:
+                text = self._project_file(name).read_text(errors="replace")
+                if len(text) > ASK_CHARS:
+                    raise Refused(f"{name}: {len(text):,} characters; at most {ASK_CHARS:,}")
+                texts.append(text)
+        except Refused as e:
+            return f"ERROR: {e}. Nothing was asked."
+
+        def ask(text: str) -> str:
+            backend = copy.copy(self.llm_backend)
+            try:
+                return backend.chat([{"role": "user", "content": f"{prompt}\n\n---\n\n{text}"}],
+                                    max_tokens=ASK_TOKENS,
+                                    reasoning_effort=self.reasoning_effort,
+                                    **self._budget_kw()).strip() or "[no answer]"
+            except Exception as e:                               # noqa: BLE001
+                logger.warning("ask-model call failed: %s", e)
+                return f"[failed: {type(e).__name__}: {e}]"
+
+        n = self._open_run("ask-model", purpose)
+        with ThreadPoolExecutor(ASK_PARALLEL) as pool:
+            answers = list(pool.map(ask, texts))
+        (self.p.runs / f"{n:04d}.prompt").write_text(prompt)
+        return self._close_run(n, "OK", "\n\n".join(
+            f"=== {name}\n{answer}" for name, answer in zip(names, answers)))
+
+    def _plan(self, a: Dict[str, Any]) -> str:
+        text = str(a.get("text") or "").strip()
+        if not text:
+            return "ERROR: plan needs `text`"
+        self.p.plan.write_text(text + "\n")
+        return "OK: PLAN.md replaced"
+
+    @staticmethod
+    def _unchecked(a: Dict[str, Any]) -> Dict[str, str]:
+        given = a.get("unchecked")
+        return ({str(k).strip(): str(v).strip() for k, v in given.items() if str(v).strip()}
+                if isinstance(given, dict) else {})
+
+    def _record(self, a: Dict[str, Any]) -> str:
+        kind = a.get("kind")
+        title, text = (" ".join(str(a.get("title") or "").split()),
+                       str(a.get("text") or "").strip())
+        if kind not in KINDS or not title or not text:
+            return f"ERROR: record needs a `title`, a `text` and a `kind`: {', '.join(KINDS)}"
+        known = {r["id"]: r["kind"] for r in self.p.index()}
+        try:
+            runs = [int(r) for r in (a.get("runs") or [])]
+        except (TypeError, ValueError):
+            return "ERROR: `runs` is a list of run numbers"
+        bad = [r for r in runs if r not in known]
+        if bad:
+            return f"ERROR: no such run: {bad}"
+        weak = [r for r in runs if known[r] in NOT_EVIDENCE]
+        if weak:
+            return (f"ERROR: not recorded. Run {weak} is a web search, which is a model's "
+                    f"summary. Read the source and name that run.")
+        if kind in ("result", "negative") and not runs:
+            return f"ERROR: a {kind} names the runs it rests on"
+        unchecked = self._unchecked(a)
+        # An interrupted run has a number and no output.
+        outputs = [f.read_text(errors="replace") for f in
+                   (self.p.runs / f"{r:04d}.txt" for r in runs) if f.is_file()]
+        lost = [m for m in figures.missing(f"{title}\n{text}", outputs) if m not in unchecked]
+        if lost:
+            return (f"ERROR: not recorded. These numbers are not in the output of the runs you "
+                    f"named: {', '.join(lost)}. Correct them, name the run that shows them, or "
+                    f"print them with a script. If that cannot be done, list each in "
+                    f"`unchecked`, exactly as written here, with the reason.")
+        self.state["entries"] += 1
+        n = self.state["entries"]
+        lines = [f"\n## Entry {n} ({kind}): {title}", "", text, "",
+                 f"Runs: {', '.join(f'{r} ({known[r]})' for r in runs) or 'none'}. "
+                 f"Session {self.number}, {now()}."]
+        lines += [f"Not checked: {k} ({v})" for k, v in unchecked.items()]
+        with open(self.p.notebook, "a") as f:
+            f.write("\n".join(lines) + "\n")
+        self.results += kind in ("result", "negative")
+        self.p.save(self.state)
+        return f"OK: entry {n} recorded"
+
+    def _ask_person(self, a: Dict[str, Any]) -> str:
+        question = str(a.get("question") or "").strip()
+        if not question:
+            return "ERROR: ask-person needs a `question`"
+        self.state["question"], self.ended = question, "question"
+        return "OK: the question is recorded. Emit `respond` now with the handoff."
+
+    def _finish(self, a: Dict[str, Any]) -> str:
+        try:
+            report = self._project_file("workspace/REPORT.md").read_text(errors="replace")
+        except Refused as e:
+            return f"ERROR: {e}"
+        if not re.search(r"(?m)^## Entry \d+ \((?:result|negative)\)", self.p.notebook.read_text()):
+            return "ERROR: the notebook has no result and no negative result to report"
+        unchecked = self._unchecked(a)
+        lost = [m for m in figures.missing(report, [self.p.notebook.read_text()])
+                if m not in unchecked]
+        if lost:
+            return (f"ERROR: not accepted. These numbers in the report are not in the "
+                    f"notebook: {', '.join(lost)}. Correct them, or record what they rest on "
+                    f"first. If that cannot be done, list each in `unchecked`, exactly as "
+                    f"written here, with the reason.")
+        if unchecked:
+            report += ("\n\n## Numbers the program did not find in the notebook\n\n"
+                       + "\n".join(f"- {k}: {v}" for k, v in unchecked.items()) + "\n")
+        (self.p.dir / "REPORT_UNDER_REVIEW.md").write_text(report)
+        self.ended = "review"
+        return "OK: the report goes to review. Emit `respond` now with the handoff."
+
+    def _handlers(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
+        return {"run": self._run, "download": self._download, "fetch-text": self._fetch,
+                 "search-web": self._search, "semantic-scholar": self._papers,
+                 "ask-model": self._ask_model, "plan": self._plan, "record": self._record,
+                 "ask-person": self._ask_person, "finish": self._finish}
+
+    def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
+        def logged(name: str, handler):
+            def call(action: Dict[str, Any]) -> str:
+                obs = (handler(action) if not self.ended else
+                       "ERROR: this session has ended. Emit `respond` now.")
+                with open(self.log_path, "a") as f:
+                    f.write(json.dumps({"at": now(), "action": action, "result": obs}) + "\n")
+                self.p.save(self.state)
+                logger.info("%s session %d: %s: %s", self.p.name, self.number, name,
+                            obs.split("\n", 1)[0][:160])
+                return obs
+            return call
+        return {name: logged(name, h) for name, h in self._handlers().items()}
+
+
+class Review(Session):
+    """One session that tries to show the handed-in report is wrong. It is
+    given the assignment and the report, not the plan or the handoff."""
+    method, catalog = "REVIEW.md", REVIEW_CATALOG
+    after = "There is no later session for this review: give your verdict in this one."
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.work = self.p.review_dir(self.state.get("reviews", 0) + 1)
+        self.work.mkdir(exist_ok=True)
+
+    def last_word_note(self) -> str:
+        return ("NOTE: this review is out of steps and no further tool will run. Emit "
+                "`respond` now with what you checked and what you found.")
+
+    def budget_exhausted_observation(self) -> str:
+        return ("ERROR: this review is out of time and no further tool will run. Emit "
+                "`respond` now with what you checked and what you found.")
+
+    def briefing(self) -> str:
+        runs = "\n".join(f"- run {r['id']} ({r['kind']}): {r['purpose']}" for r in self.p.index())
+        return ("# The report\n\n" + (self.p.dir / "REPORT_UNDER_REVIEW.md").read_text()
+                + "\n\n# The worker's runs\n\n" + runs
+                + "\n\nReview the report. End with `verdict`.")
+
+    def _quote_found(self, quote: Any) -> bool:
+        """Whether the quoted words are in the named run or file, ignoring
+        differences in spacing and line breaks."""
+        if not isinstance(quote, dict):
+            return False
+        def flat(text: str) -> str:
+            return " ".join(text.split())
+        source, text = str(quote.get("source") or "").strip(), flat(str(quote.get("text") or ""))
+        run = re.fullmatch(r"(?:run )?0*(\d+)", source, re.I)
+        named = {"PROJECT.md": self.p.dir / "PROJECT.md", "NOTEBOOK.md": self.p.notebook,
+                 "REPORT.md": self.p.dir / "REPORT_UNDER_REVIEW.md"}
+        if run:
+            files = list(self.p.runs.glob(f"{int(run[1]):04d}.*"))
+        elif source in named:
+            files = [named[source]]
+        else:
+            try:
+                files = [self._project_file(source)]
+            except Refused:
+                return False
+        return bool(text) and any(text in flat(f.read_text(errors="replace")) for f in files)
+
+    def _verdict(self, a: Dict[str, Any]) -> str:
+        checked, problems = str(a.get("checked") or "").strip(), a.get("problems")
+        if not checked or not isinstance(problems, list):
+            return "ERROR: verdict needs `checked` and a list of `problems`"
+        for x in problems:
+            if not isinstance(x, dict) or not isinstance(x.get("serious"), bool) or not all(
+                    str(x.get(k) or "").strip() for k in ("claim", "problem", "evidence")):
+                return ("ERROR: each problem needs `serious` (true or false), `claim`, "
+                        "`problem` and `evidence`")
+            if not isinstance(x.get("quotes"), list) or not x["quotes"]:
+                return f"ERROR: this problem has no `quotes`: {x['problem'][:200]}"
+        lost = [q for x in problems for q in x["quotes"] if not self._quote_found(q)]
+        if lost:
+            return ("ERROR: the verdict is not recorded. These quotations are not in the source "
+                    "named for them:\n" + "\n".join(json.dumps(q)[:400] for q in lost)
+                    + "\nOpen each source again and quote it exactly, or drop the problem.")
+        lines = [f"Session {self.number}, {now()}.", "", f"Checked: {checked}"]
+        for n, x in enumerate(sorted(problems, key=lambda x: not x["serious"]), 1):
+            lines += ["", f"### Problem {n} ({'serious' if x['serious'] else 'minor'})", "",
+                      f"The report says: {x['claim']}", "", f"Problem: {x['problem']}", "",
+                      f"Evidence: {x['evidence']}", ""]
+            lines += [f"Quoted from {q['source']}: {q['text']}" for q in x["quotes"]]
+        if not problems:
+            lines += ["", "No problem found."]
+        (self.work / "REVIEW.md").write_text("\n".join(lines) + "\n")
+        self.ended = "refused" if any(x["serious"] for x in problems) else "accepted"
+        return "OK: the verdict is recorded. Emit `respond` now."
+
+    def _handlers(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
+        return {"run": self._run, "fetch-text": self._fetch, "search-web": self._search,
+                "semantic-scholar": self._papers, "ask-model": self._ask_model,
+                "verdict": self._verdict}
+
+
+def after_review(p: Project, state: Dict[str, Any], verdict: str) -> None:
+    """Apply a review's verdict. A review that ended without one is due again."""
+    if not verdict:
+        return
+    state["reviews"] = state.get("reviews", 0) + 1
+    state["review_due"] = False
+    folder = p.review_dir(state["reviews"])
+    report = (p.dir / "REPORT_UNDER_REVIEW.md").read_text()
+    (folder / "REPORT.md").write_text(report)
+    if verdict == "accepted":
+        (p.dir / "REPORT.md").write_text(
+            report.rstrip() + "\n\n## Review\n\nA separate session of the same model found no "
+            "serious problem.\n\n" + (folder / "REVIEW.md").read_text())
+        state["status"] = "finished"
+    elif state["reviews"] >= MAX_REVIEWS:
+        state.update(status="stopped",
+                     reason=f"{MAX_REVIEWS} reviews in a row found a serious problem")
+
+
+def interrupted_note(p: Project, number: int) -> str:
+    runs = [str(r["id"]) for r in p.index() if r["session"] == number]
+    return (f"Session {number} was interrupted and left no handoff. "
+            + (f"Its runs are {', '.join(runs)}. " if runs else "It made no runs. ")
+            + "The plan and the notebook hold whatever it recorded. A run it was making "
+              "when it stopped may have no output file.")
+
+
+def limit_reached(state: Dict[str, Any], limits: Dict[str, Any]) -> str:
+    if state["sessions"] >= limits["sessions"]:
+        return f"all {limits['sessions']} sessions are used"
+    if state["seconds"] >= limits["hours"] * 3600:
+        return f"all {limits['hours']} hours are used"
+    if state["without_result"] >= NO_RESULT_SESSIONS:
+        return f"{NO_RESULT_SESSIONS} sessions in a row recorded no result"
+    return ""
+
+
+def make_backend(name: str):
+    if name == "local":
+        return backend_from_llm_config(LOCAL_MODEL)
+    models = hosted_models()
+    if name not in models:
+        raise SystemExit(f"no hosted model {name!r}; known: {', '.join(models)}")
+    return backend_from_llm_config(models[name], session_affinity=f"research-{os.getpid()}")
+
+
+def run_project(p: Project, sessions: Optional[int] = None) -> str:
+    """Run sessions until the project stops or `sessions` have been run.
+    Returns the project's status; raises RuntimeError when the model keeps
+    failing."""
+    held = p.lock()
+    if held is None:
+        raise SystemExit(f"{p.name} is already being run by another process")
+    done = failed = 0
+    try:
+        state = p.load()
+        while state["status"] == "active" and (sessions is None or done < sessions):
+            limits, assignment = p.assignment()
+            if state["open_session"]:
+                # A review leaves no handoff, so the worker's last one is kept.
+                if not state.get("review_due"):
+                    state["handoff"] = interrupted_note(p, state["open_session"])
+                state.update(sessions=state["open_session"], open_session=None)
+            stop = limit_reached(state, limits)
+            if p.pause_file.exists():
+                p.pause_file.unlink()
+                state["status"] = "paused"
+            elif stop:
+                state.update(status="stopped", reason=stop + (
+                    "; the last report was not reviewed" if state.get("review_due") else ""))
+            if state["status"] != "active":
+                p.save(state)
+                break
+            number = state["open_session"] = state["sessions"] + 1
+            p.save(state)
+            messages = p.messages()
+
+            usage = Usage(state["tokens"])
+            usage_log = logging.getLogger("chat.backend.usage")
+            usage_log.addHandler(usage)
+            started = time.monotonic()
+            try:
+                kind = Review if state.get("review_due") else Session
+                session = kind(p, state, number, make_backend(limits["model"]), limits,
+                                  assignment, limits["model"] == "local",
+                                  messages[state["messages_read"]:])
+                handoff = session.run(session.briefing())
+            finally:
+                usage_log.removeHandler(usage)
+            state["seconds"] += time.monotonic() - started
+            if session.exit_reason == "llm_error":
+                failed += 1
+                logger.warning("%s session %d: %s", p.name, number, handoff[:300])
+                if session.steps:
+                    # Some work was done: the session counts, as interrupted.
+                    state["sessions"] = number
+                    if not state.get("review_due"):
+                        state["handoff"] = interrupted_note(p, number)
+                state["open_session"] = None
+                p.save(state)
+                if failed >= FAILED_SESSIONS:
+                    raise RuntimeError(f"{failed} sessions in a row failed: {handoff[:300]}")
+                time.sleep(60)
+                continue
+            failed, done = 0, done + 1
+            state.update(sessions=number, open_session=None)
+            if kind is Review:
+                after_review(p, state, session.ended)
+            else:
+                state.update(handoff=handoff, messages_read=len(messages),
+                             review_due=session.ended == "review")
+                state["without_result"] = 0 if session.results else state["without_result"] + 1
+                if session.ended == "question":
+                    state["status"] = "waiting"
+                else:
+                    state["question"] = ""
+            p.save(state)
+            logger.info("%s session %d ended (%s%s), %d result(s)", p.name, number,
+                        session.exit_reason, session.ended and f", {session.ended}",
+                        session.results)
+        return state["status"]
+    finally:
+        held.close()
+
+
+def set_active(p: Project) -> bool:
+    """Mark a project that nothing is running as active. False when a
+    process holds it: it is active already."""
+    held = p.lock()
+    if held is None:
+        return False
+    try:
+        state = p.load()
+        p.pause_file.unlink(missing_ok=True)
+        state.update(status="active", reason="", without_result=0)
+        p.save(state)
+    finally:
+        held.close()
+    return True
+
+
+def project_names() -> List[str]:
+    return sorted(d.name for d in PROJECTS.glob("*") if (d / "state.json").is_file())
+
+
+def show(p: Project) -> None:
+    s = p.load()
+    t = s["tokens"]
+    print(f"{p.name}: {s['status']}" + (f" ({s['reason']})" if s["reason"] else "")
+          + f"; {s['sessions']} session(s), {s['seconds'] / 3600:.1f} h, {s['entries']} "
+            f"entries, {s['runs']} runs, {s['web_searches']} web searches, "
+            f"{t['calls']} model calls ({t['prompt']:,} tokens in, {t['completion']:,} out)")
+    if s["open_session"]:
+        print(f"  in session {s['open_session']}, or interrupted in it")
+    if s["status"] == "waiting":
+        print(f"  asks: {s['question']}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for cmd in ("new", "run", "status", "answer", "pause"):
+        c = sub.add_parser(cmd)
+        c.add_argument("name", nargs="?" if cmd in ("run", "status") else None)
+        if cmd == "run":
+            c.add_argument("--all", action="store_true")
+            c.add_argument("--sessions", type=int, help="stop after this many")
+        if cmd == "answer":
+            c.add_argument("text")
+    a = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("chat_loop").setLevel(logging.WARNING)
+    logging.getLogger("chat.backend").setLevel(logging.WARNING)
+    logging.getLogger("chat.backend.usage").setLevel(logging.INFO)
+    logging.getLogger("chat.backend.usage").propagate = False
+
+    if a.cmd == "new":
+        p = Project(a.name)
+        if p.dir.exists():
+            raise SystemExit(f"{p.dir} exists already")
+        p.create()
+        print(f"Write the assignment in {p.dir / 'PROJECT.md'}, then: runner.py run {a.name}")
+    elif a.cmd == "status":
+        for name in [a.name] if a.name else project_names():
+            show(Project(name))
+    elif a.cmd == "answer":
+        p = Project(a.name)
+        p.load()
+        p.add_message(a.text)
+        print("Saved; the next session reads it." if not set_active(p) else
+              f"Saved, and {a.name} is active. Continue it with: runner.py run {a.name}, or "
+              f"systemctl --user start research-projects")
+    elif a.cmd == "pause":
+        p = Project(a.name)
+        p.load()
+        p.pause_file.touch()
+        print("It will stop before its next session.")
+    else:
+        if bool(a.name) == a.all:
+            raise SystemExit("give one project name, or --all")
+        guard_urllib()
+        # fetch-text sends the Hugging Face token to any address that
+        # contains "huggingface.co". Public datasets do not need it.
+        for key in ("HF_TOKEN", "HUGGINGFACE_TOKEN"):
+            os.environ.pop(key, None)
+        if a.name:
+            p = Project(a.name)
+            p.load()
+            # Also clears a pause asked for earlier.
+            set_active(p)
+            print(f"{a.name}: {run_project(p, a.sessions)}")
+            return 0
+        # One session of each active project in turn, until none is active.
+        # The list is read again each round: a person may answer a question
+        # or add a project while another one runs.
+        while True:
+            active = [p for p in map(Project, project_names())
+                      if p.load()["status"] == "active"]
+            if not active:
+                return 0
+            for p in active:
+                logger.info("%s: %s", p.name, run_project(p, 1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,216 @@
+"""The research project runner (workflowsv2/research), with a scripted model.
+
+The model is replaced; the files, the sandbox and the checks are real.
+"""
+import http.server
+import json
+import shutil
+import threading
+
+import pytest
+
+from workflowsv2.research import download as dl
+from workflowsv2.research import figures, runner
+
+
+class Scripted:
+    """Gives the session a fixed list of actions, then a handoff."""
+    last_finish_reason = "stop"
+
+    def __init__(self, actions):
+        self.actions, self.prompts = list(actions), []
+
+    def chat(self, messages, **kw):
+        self.prompts.append(messages[-1]["content"])
+        action = (self.actions.pop(0) if self.actions
+                  else {"tool": "respond", "text": "handoff"})
+        if isinstance(action, BaseException):
+            raise action
+        return json.dumps({"thought": "", **action})
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "PROJECTS", tmp_path)
+    monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+    p = runner.Project("trial")
+    p.create()
+
+    def play(*actions, sessions=1):
+        model = Scripted(actions)
+        monkeypatch.setattr(runner, "make_backend", lambda name: model)
+        runner.set_active(p)
+        status = runner.run_project(p, sessions)
+        return status, model
+    p.play = play
+    return p
+
+
+needs_sandbox = pytest.mark.skipif(shutil.which("bwrap") is None, reason="needs bwrap")
+RUN = {"tool": "run", "purpose": "count", "script": "echo 221 rows, 0.4246 mean"}
+
+
+def entry(text, **kw):
+    return {"tool": "record", "kind": "result", "title": "Counts", "text": text,
+            "runs": [1], **kw}
+
+
+@needs_sandbox
+def test_an_entry_with_a_number_its_run_does_not_show_is_refused(project):
+    project.play(RUN, entry("There are 231 rows."))
+    assert project.notebook.read_text() == ""
+    project.play(entry("There are 221 rows, mean 0.42."))
+    assert "221 rows, mean 0.42" in project.notebook.read_text()
+
+
+@needs_sandbox
+def test_an_unchecked_number_is_accepted_and_shown_as_unchecked(project):
+    project.play(RUN, entry("There are 231 rows.", unchecked={"231": "from memory"}))
+    assert "Not checked: 231 (from memory)" in project.notebook.read_text()
+
+
+@pytest.mark.parametrize("text, lost", [
+    ("45% of cases", []), ("46% of cases", ["46%"]),
+    ("6/20 agreed", ["6", "20"]), ("GPT-5.4 on 2026-12-26, run 7, #812", []),
+    ("1,234 files", []), ("about 1.2k files", []), ("1. First point", []),
+])
+def test_which_numbers_are_looked_for(text, lost):
+    assert figures.missing(text, ["0.4512 and 1234"]) == lost
+
+
+@needs_sandbox
+def test_a_script_cannot_change_the_notebook_or_past_runs_or_reach_the_network(project):
+    project.play(RUN, entry("There are 221 rows."), {
+        "tool": "run", "purpose": "tamper", "script":
+            "echo x >> ../NOTEBOOK.md; echo x > ../runs/0001.txt; echo x > ../state.json\n"
+            "ls /home/*/.config 2>&1; python3 -c \"import urllib.request as u;"
+            "u.urlopen('http://1.1.1.1', timeout=3)\" 2>&1 | tail -1; echo kept > mine.txt"})
+    assert "x" not in project.notebook.read_text().splitlines()
+    assert "221" in (project.runs / "0001.txt").read_text()
+    out = (project.runs / "0003.txt" if (project.runs / "0003.txt").exists()
+           else project.runs / "0002.txt").read_text()
+    assert "Read-only file system" in out and "unreachable" in out
+    assert "secrets" not in out
+    assert (project.workspace / "mine.txt").read_text() == "kept\n"
+
+
+def test_ask_model_does_not_follow_a_link_out_of_the_project(project, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("the secret")
+    (project.workspace / "a.txt").symlink_to(secret)
+    _, model = project.play({"tool": "ask-model", "purpose": "p", "prompt": "q",
+                             "files": ["workspace/a.txt"]})
+    assert not any("the secret" in p for p in model.prompts)
+
+
+def test_a_redirect_to_the_home_network_is_refused(tmp_path, monkeypatch):
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(302 if self.path == "/start" else 200)
+            self.send_header("Location", "/private")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    hits = []
+    server = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    real = dl.check_public
+    # The first address is let through, as a public one would be.
+    monkeypatch.setattr(dl, "check_public",
+                        lambda url: None if url.endswith("/start") else real(url))
+    try:
+        with pytest.raises(dl.Refused):
+            dl.download(base + "/start", tmp_path)
+        dl.guard_urllib()
+        with pytest.raises(dl.Refused):
+            dl.urllib.request.urlopen(base + "/start", timeout=5)
+    finally:
+        dl.urllib.request.install_opener(None)
+        server.shutdown()
+    assert hits == ["/start", "/start"]
+
+
+@needs_sandbox
+def test_the_session_after_a_crash_is_told_what_was_done(project):
+    with pytest.raises(KeyboardInterrupt):
+        project.play(RUN, KeyboardInterrupt())
+    _, model = project.play()
+    assert "Session 1 was interrupted" in model.prompts[0]
+    assert "Its runs are 1." in model.prompts[0]
+    assert project.load()["sessions"] == 2
+
+
+def test_a_question_waits_for_its_answer(project):
+    status, _ = project.play({"tool": "ask-person", "question": "Which one?"}, sessions=5)
+    assert status == "waiting"
+    project.add_message("The second.")
+    _, model = project.play()
+    assert "Which one?" in model.prompts[0] and "The second." in model.prompts[0]
+
+
+def test_it_stops_after_three_sessions_without_a_result(project):
+    status, _ = project.play(sessions=10)
+    assert status == "stopped" and project.load()["sessions"] == 3
+
+
+def report(n):
+    return {"tool": "run", "purpose": "report", "script": f"echo 'We found {n}.' > REPORT.md"}
+
+
+HANDOFF = {"tool": "respond", "text": "handoff"}
+FINISH = {"tool": "finish"}
+
+
+def verdict(*serious, quote="221 rows"):
+    return {"tool": "verdict", "checked": "the counts", "problems": [
+        {"serious": x, "claim": "c", "problem": "the count is of duplicates",
+         "evidence": "the count", "quotes": [{"source": "run 1", "text": quote}]}
+        for x in serious]}
+
+
+@needs_sandbox
+def test_a_report_with_a_number_not_in_the_notebook_does_not_reach_review(project):
+    project.play(RUN, entry("There are 221 rows."), report(300), FINISH)
+    assert not project.load()["review_due"]
+
+
+@needs_sandbox
+def test_a_serious_problem_sends_the_project_back_with_the_review(project):
+    status, model = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                                 verdict(True, False), HANDOFF, sessions=3)
+    assert status == "active" and not (project.dir / "REPORT.md").exists()
+    assert "the count is of duplicates" in model.prompts[-1]
+    assert "Continue the project" in model.prompts[-1]
+
+
+@needs_sandbox
+def test_a_report_without_a_serious_problem_is_accepted_and_shows_the_review(project):
+    status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                             verdict(False), sessions=5)
+    final = (project.dir / "REPORT.md").read_text()
+    assert status == "finished" and "221" in final and "the count is of duplicates" in final
+
+
+@needs_sandbox
+def test_a_review_without_a_verdict_does_not_accept_the_report(project):
+    status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                             HANDOFF, sessions=2)
+    assert status == "active" and project.load()["review_due"]
+
+
+@needs_sandbox
+def test_a_reviewer_cannot_change_the_workers_files(project):
+    project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                 {"tool": "run", "purpose": "p", "script": "echo x > ../workspace/REPORT.md"},
+                 verdict(), sessions=2)
+    assert "221" in (project.workspace / "REPORT.md").read_text()
+
+
+@needs_sandbox
+def test_a_verdict_with_a_quotation_its_source_does_not_contain_is_refused(project):
+    status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                             verdict(True, quote="i['tot'], i['instance_id']"), sessions=2)
+    assert status == "active" and project.load()["review_due"]

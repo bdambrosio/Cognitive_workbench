@@ -189,3 +189,8 @@ measure/writer_bench/results/
 
 # Literal-points trial judge output: quotes Jill's replies
 measure/literal_points/results/
+
+# Research projects (workflowsv2/research): downloaded data, runs, notebooks,
+# and the packages their scripts use
+workflowsv2/research/projects/
+workflowsv2/research/packages/

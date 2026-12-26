@@ -1,0 +1,18 @@
+# Continues every active research project (workflowsv2/research) at login.
+# Install: cp workflowsv2/research/research-projects.service ~/.config/systemd/user/
+#          systemctl --user daemon-reload && systemctl --user enable --now research-projects
+# Log:     journalctl --user -u research-projects -f
+[Unit]
+Description=Research projects (workflowsv2/research/runner.py run --all)
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/Downloads/Cognitive_workbench
+# secrets.env uses `export`, which EnvironmentFile does not read.
+ExecStart=/bin/bash -c '. %h/.config/secrets.env; exec zenoh_venv/bin/python workflowsv2/research/runner.py run --all'
+# The model server may not be up yet, or may be restarted.
+Restart=on-failure
+RestartSec=300
+
+[Install]
+WantedBy=default.target
