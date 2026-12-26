@@ -214,3 +214,15 @@ def test_a_verdict_with_a_quotation_its_source_does_not_contain_is_refused(proje
     status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
                              verdict(True, quote="i['tot'], i['instance_id']"), sessions=2)
     assert status == "active" and project.load()["review_due"]
+
+
+@needs_sandbox
+def test_the_reviewer_named_in_the_assignment_does_the_review(project, monkeypatch):
+    path = project.dir / "PROJECT.md"
+    path.write_text(path.read_text().replace("model: local\n", "model: local\nreviewer: other\n"))
+    models = {"local": Scripted([RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF]),
+              "other": Scripted([verdict()])}
+    monkeypatch.setattr(runner, "make_backend", models.get)
+    runner.set_active(project)
+    assert runner.run_project(project, 2) == "finished"
+    assert "Review the report" in models["other"].prompts[0]

@@ -83,6 +83,8 @@ TEMPLATE = """---
 # `local`, or the name of a file under measure/models/. A hosted model costs
 # money and is sent everything in this project.
 model: local
+# The model that reviews the report. Leave it out to use `model`.
+# reviewer: fw_deepseek_v41flash1214_medium
 sessions: 12
 hours: 8
 web_searches: 40
@@ -638,7 +640,7 @@ class Review(Session):
                 "verdict": self._verdict}
 
 
-def after_review(p: Project, state: Dict[str, Any], verdict: str) -> None:
+def after_review(p: Project, state: Dict[str, Any], verdict: str, model: str) -> None:
     """Apply a review's verdict. A review that ended without one is due again."""
     if not verdict:
         return
@@ -649,7 +651,7 @@ def after_review(p: Project, state: Dict[str, Any], verdict: str) -> None:
     (folder / "REPORT.md").write_text(report)
     if verdict == "accepted":
         (p.dir / "REPORT.md").write_text(
-            report.rstrip() + "\n\n## Review\n\nA separate session of the same model found no "
+            report.rstrip() + f"\n\n## Review\n\nA separate session (model: {model}) found no "
             "serious problem.\n\n" + (folder / "REVIEW.md").read_text())
         state["status"] = "finished"
     elif state["reviews"] >= MAX_REVIEWS:
@@ -721,9 +723,10 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
             started = time.monotonic()
             try:
                 kind = Review if state.get("review_due") else Session
-                session = kind(p, state, number, make_backend(limits["model"]), limits,
-                                  assignment, limits["model"] == "local",
-                                  messages[state["messages_read"]:])
+                model = limits.get("reviewer") if kind is Review else None
+                model = model or limits["model"]
+                session = kind(p, state, number, make_backend(model), limits, assignment,
+                               model == "local", messages[state["messages_read"]:])
                 handoff = session.run(session.briefing())
             finally:
                 usage_log.removeHandler(usage)
@@ -745,7 +748,7 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
             failed, done = 0, done + 1
             state.update(sessions=number, open_session=None)
             if kind is Review:
-                after_review(p, state, session.ended)
+                after_review(p, state, session.ended, model)
             else:
                 state.update(handoff=handoff, messages_read=len(messages),
                              review_due=session.ended == "review")
