@@ -23,7 +23,19 @@ You are given the assignment and the report. You can read everything the worker 
 
 Do not spend the review on recalculating figures. A program has compared them with the notebook. Recalculate one only when a finding depends on what it means.
 
-## 4. What counts as a problem
+## 4. If the report is a plan or a design
+
+Do this as well when the report proposes work that has not been done. Evidence that its facts are right does not show that the work would succeed.
+
+1. Go through the plan in order, as if you had to carry it out with only what the assignment says is available. For each step, write down what it needs, what it produces, and which later step uses that. Look for a step that needs something no earlier step provides, and for work left out of the estimate of time or cost.
+2. For each test or decision in the plan, write down every result it could give, and what would be concluded from each. Check that the test, at the size proposed, can tell those results apart.
+3. For each figure that supports the design, find the assumptions behind it. Check whether they hold in the situation the plan describes, and whether the size of effect assumed is one the plan has reason to expect.
+4. Compare the parts of the plan with each other. Two parts that cannot both be true or both be done are a problem.
+5. State what the assignment, or the work the plan is based on, sets out to find or to do. Check that the plan as designed still does that.
+
+A fault that would stop the plan from working, or from answering its question, is serious even when every fact in the report is correct. The evidence for it is the parts of the plan that show it: quote them.
+
+## 5. What counts as a problem
 
 A problem is **serious** when correcting it would change the report's answer, remove one of its main findings or change how sure the report may be of one, or when the assignment asked for something that could have been done and was not. Everything else is **minor**: wording, order, a missing detail.
 
