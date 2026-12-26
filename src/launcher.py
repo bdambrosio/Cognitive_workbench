@@ -21,6 +21,7 @@ import yaml
 import os
 from pathlib import Path
 from typing import Dict, List, Any, Optional
+from urllib.parse import quote
 
 
 # ---------------------------------------------------------------------------
@@ -311,13 +312,24 @@ def launch_ui(scenario_name: str, port: int) -> Optional[subprocess.Popen]:
         return None
 
 
+def apply_port_offset(offset: int) -> None:
+    """Give this launcher its own message bus and ports, so that it can run
+    beside another one. Set through the environment, which the canvas,
+    popups and resource browser processes inherit. A scenario without
+    `port_offset` never gets here and uses the defaults."""
+    for name, default in (('CW_BUS_PORT', 7446), ('CANVAS_WS_PORT', 8788),
+                          ('CANVAS_HTTP_PORT', 8789), ('RESOURCE_BROWSER_PORT', 3001)):
+        os.environ[name] = str(default + offset)
+
+
 def launch_resource_browser(world_label: str, character: str = "") -> Optional[subprocess.Popen]:
     try:
-        cmd = [sys.executable, 'resource_browser.py', '--map', world_label, '--port', '3001', '--no-browser']
+        port = os.environ.get('RESOURCE_BROWSER_PORT', '3001')
+        cmd = [sys.executable, 'resource_browser.py', '--map', world_label, '--port', port, '--no-browser']
         if character:
             cmd += ['--character', character]
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        logger.info(f"Resource Browser launched on port 3001 (character={character or '*'})")
+        logger.info(f"Resource Browser launched on port {port} (character={character or '*'})")
         return proc
     except Exception as e:
         logger.error(f"Failed to launch Resource Browser: {e}")
@@ -438,20 +450,22 @@ def launch_canvas_display(character: str, size: str, pos: str,
     procs: List[subprocess.Popen] = []
     env = os.environ.copy()
     env['CANVAS_CHARACTER'] = character
+    ws_port = os.environ.get('CANVAS_WS_PORT', '8788')
     try:
         bridge = subprocess.Popen(
             [sys.executable, '-m', 'canvas.display'],
             env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         procs.append(bridge)
-        logger.info(f"canvas bridge launched (character={character}, ws://127.0.0.1:8788)")
+        logger.info(f"canvas bridge launched (character={character}, ws://127.0.0.1:{ws_port})")
     except Exception as e:
         logger.error(f"canvas: failed to launch bridge: {e}")
         return procs
     time.sleep(0.4)
     html = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         'canvas', 'display', 'static', 'index.html')
-    win = _launch_widget_window('canvas', f'file://{html}', size, pos, browser)
+    win = _launch_widget_window('canvas',
+                                f'file://{html}?ws_port={ws_port}&character={quote(character)}', size, pos, browser)
     if win is not None:
         procs.append(win)
     return procs
@@ -848,6 +862,14 @@ def main():
             parser.error(f"--model: {e}")
         print(f"Model: {hosted['model']}, effort {hosted['reasoning_effort']}, "
               f"at {hosted.get('vllm_url') or hosted.get('base_url') or hosted.get('server')}")
+
+    # Before anything that reads a port is imported or started.
+    port_offset = int(config_data.get('port_offset') or 0)
+    if port_offset:
+        if args.affect or args.outputs:
+            parser.error("--affect and --outputs have fixed ports and cannot be "
+                         "used with a scenario that sets port_offset")
+        apply_port_offset(port_offset)
 
     scenario_name = Path(args.config_file).stem
     llm_config = config_data.get('llm_config', {})

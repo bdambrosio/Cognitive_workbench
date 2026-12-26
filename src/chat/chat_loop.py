@@ -1873,12 +1873,14 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
 
 
 
-    # Matches any <img ... src="http://127.0.0.1:8789/proxy?url=..."> regardless
+    # Matches any <img ... src="http://127.0.0.1:<port>/proxy?url=..."> regardless
     # of attribute order or surrounding tag content. Compiled once; used by the
     # preflight to validate proxy URLs before they reach the browser, where a
     # bad URL would render as a silent broken-image icon.
     _PROXY_IMG_RE = re.compile(
-        r'''<img\b[^>]*?\bsrc\s*=\s*["'](http://127\.0\.0\.1:8789/proxy\?[^"']+)["']''',
+        r'''<img\b[^>]*?\bsrc\s*=\s*["'](http://127\.0\.0\.1:'''
+        + os.environ.get('CANVAS_HTTP_PORT', '8789')
+        + r'''/proxy\?[^"']+)["']''',
         re.IGNORECASE,
     )
 

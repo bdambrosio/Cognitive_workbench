@@ -200,6 +200,12 @@ via `--help`:
 | `--characters NAME...` / `--list-only` | select / list characters |
 | `--debug` | verbose logging (same as `CWB_DEBUG=1`) |
 
+To run two scenarios at the same time, give one of them a top-level `port_offset`
+(`scenarios/draconia.yaml` uses 10). It then has its own message bus, and the
+canvas and resource browser use their usual ports plus the offset. `--affect` and
+`--outputs` are refused with it. The world server, the head and `--ui` are not
+moved; `--ui` has `--ui-port`.
+
 ## Logs
 
 `logs/character_launcher.log` plus per-surface logs under `logs/`;

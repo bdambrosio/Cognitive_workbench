@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, Optional
 import json
 import logging
+import os
 import random
 
 logger = logging.getLogger('zenoh_utils')
@@ -17,7 +18,12 @@ def make_localhost_config():
 
     Keeps multicast scouting for local peer discovery but restricts
     it to the loopback interface, preventing LAN cross-talk.
+
+    CW_BUS_PORT, when set, is the discovery port. Processes with different
+    values never see each other's messages, so two launchers can run side by
+    side; the launcher sets it from a scenario's `port_offset`.
     """
+    bus_port = os.environ.get('CW_BUS_PORT')
     import platform
     import zenoh
     config = zenoh.Config()
@@ -40,15 +46,19 @@ def make_localhost_config():
         # listen endpoint is added.
         config.insert_json5("scouting/multicast/enabled", "false")
         config.insert_json5("scouting/gossip/enabled", "true")
+        rendezvous = bus_port or '7447'
         config.insert_json5("listen/endpoints",
-                            '["tcp/127.0.0.1:7447", "tcp/127.0.0.1:0"]')
+                            f'["tcp/127.0.0.1:{rendezvous}", "tcp/127.0.0.1:0"]')
         config.insert_json5("listen/exit_on_failure", "false")
-        config.insert_json5("connect/endpoints", '["tcp/127.0.0.1:7447"]')
+        config.insert_json5("connect/endpoints", f'["tcp/127.0.0.1:{rendezvous}"]')
         config.insert_json5("connect/exit_on_failure", "false")
     else:
         # Linux: loopback is "lo" and supports multicast scouting.
         config.insert_json5("scouting/multicast/interface", '"lo"')
         config.insert_json5("listen/endpoints", '["tcp/127.0.0.1:0"]')
+        if bus_port:
+            config.insert_json5("scouting/multicast/address",
+                                f'"224.0.0.224:{bus_port}"')
     return config
 
 

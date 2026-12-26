@@ -59,7 +59,7 @@
 <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.0.0/dist/model-viewer.min.js"></script>
 </head>
 <body>
-<div id="content"><p style="color:#777">canvas idle — waiting for Jill to push content…</p></div>
+<div id="content"><p style="color:#777">canvas idle — waiting for <span id="who">Jill</span> to push content…</p></div>
 <div id="status">connecting…</div>
 <div id="pager" hidden>
   <span id="pager-prev" class="pager-btn">‹</span>
@@ -73,6 +73,10 @@
 
 const WS_URL = `ws://${location.hostname || '127.0.0.1'}:${
   new URLSearchParams(location.search).get('ws_port') || '8788'}`;
+// Whose canvas this is; the launcher passes the character's name.
+const CHARACTER = new URLSearchParams(location.search).get('character') || 'Jill';
+document.title = `${CHARACTER} — canvas`;
+document.getElementById('who').textContent = CHARACTER;
 const contentEl = document.getElementById('content');
 const statusEl = document.getElementById('status');
 const pagerEl = document.getElementById('pager');

@@ -7,6 +7,7 @@ Sends chat as sense_data. Uses prompt_toolkit for non-blocking input.
 """
 
 import json
+import os
 import re
 import sys
 import threading
@@ -1072,7 +1073,7 @@ def run_cli(zenoh_session, character_names: List[str], shutdown_event: threading
                     import webbrowser
                     import urllib.parse
                     who = parsed.get('character') or active_character
-                    url = 'http://localhost:3001/'
+                    url = f"http://localhost:{os.environ.get('RESOURCE_BROWSER_PORT', '3001')}/"
                     if who:
                         url += '?character=' + urllib.parse.quote(who)
                     webbrowser.open(url)
