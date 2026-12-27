@@ -10,7 +10,8 @@ Type what you do. Words in "double quotes" are what you say:
     cross to the window and say quietly to Draconia "Are you enjoying this?"
 
 You are shown what Bruce could see and hear, as it happens. Also:
-    /happens TEXT   make something happen: /happens it starts to snow in London
+    /happens TEXT   make something happen. They read it as you write it:
+                    /happens It began to snow in London.
     /correct TEXT   put right something the world has wrong; nobody notices it:
                     /correct three of the boxes are open, not two
     /where          where you are, where the others are, and where you can go

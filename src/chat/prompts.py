@@ -122,6 +122,20 @@ class PromptsMixin:
     # Orientation pass (character_evaluator)
     # ------------------------------------------------------------------
 
+    def _lately(self, source: str) -> str:
+        """For a character in a shared world (chat.lived_sensors): where it is
+        and what it took in there lately. '' for others, and on a turn from
+        the world itself, which says so already."""
+        lived = getattr(self, '_lived_sensors', None)
+        if not lived or source in lived:
+            return ''
+        try:
+            from places.places import Places
+            return Places().lately(self.character_name, source)
+        except Exception as e:
+            logger.error(f"[{self.character_name}] where-you-are section failed: {e!r}")
+            return ''
+
     def _orientation_summary(self, source: str, text: str) -> str:
         if not self.orientation_enabled:
             return ''
@@ -130,6 +144,9 @@ class PromptsMixin:
             # The new message is the last of the three and is dropped below.
             recent = self._build_dialog(source, limit=3)
             recent_str = '\n'.join(f"{t['source']}: {t['text']}" for t in recent[:-1])
+            lately = self._lately(source)
+            if lately:
+                recent_str = f"{lately}\n\n{recent_str}"
             event = {
                 'event_type': 'user_text',
                 'source': source,
@@ -845,27 +862,19 @@ class PromptsMixin:
         if interrupted:
             parts.append(interrupted)
             parts.append("")
-        # A character in a shared world (chat.lived_sensors) is told where it
-        # is and what has just happened there. A turn from the world itself
-        # says so already.
-        lived = getattr(self, '_lived_sensors', None)
-        if lived and source not in lived:
-            try:
-                from places.places import Places
-                lately = Places().lately(self.character_name, source)
-                parts.append(f"## Where you are\n{lately}")
-                if source in (getattr(self, '_peers', None) or []):
-                    last = getattr(self, '_current_turn_hops', 0) >= self.hop_budget
-                    parts.append(
-                        f"This exchange with {source} ends here for now: what you put in "
-                        "respond is not sent. If something still needs saying, write "
-                        "another time." if last else
-                        f"What you put in respond is sent to {source}. When nothing more "
-                        "needs saying, end with an empty respond, and nothing is sent. A "
-                        "goodbye needs no answer.")
-                parts.append("")
-            except Exception as e:
-                logger.error(f"[{self.character_name}] where-you-are section failed: {e!r}")
+        lately = PromptsMixin._lately(self, source)
+        if lately:
+            parts.append(f"## Where you are\n{lately}")
+            if source in (getattr(self, '_peers', None) or []):
+                last = getattr(self, '_current_turn_hops', 0) >= self.hop_budget
+                parts.append(
+                    f"This exchange with {source} ends here for now: what you put in "
+                    "respond is not sent. If something still needs saying, write "
+                    "another time." if last else
+                    f"What you put in respond is sent to {source}. When nothing more "
+                    "needs saying, end with an empty respond, and nothing is sent. A "
+                    "goodbye needs no answer.")
+            parts.append("")
         # Name the source. With co-resident agents "user input" was a
         # false label on every peer turn — the one field naming who is
         # actually speaking.

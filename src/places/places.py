@@ -4,7 +4,8 @@ Characters act in it with the `act` tool (src/tools_places/act) and take in
 what others do through the `surroundings` sensor. When something has passed,
 the `afterwards` sensor gives it to them once more, whole. Bruce is in it
 through src/places/bruce.py. There is no process of its own: whoever acts
-holds the lock, asks the model what comes of it, and adds to the record.
+waits for the others, asks the model what comes of it, and adds to the record.
+People are told what reached them meanwhile.
 
 The folder (scenarios/draconia_chat/world, or CW_PLACES) holds:
     people.json     {name: where they are at the start}
@@ -49,6 +50,9 @@ LULL = timedelta(minutes=1)
 OVER_AFTER = timedelta(minutes=15)
 #: Most entries a person is reminded of on a turn that comes from elsewhere.
 LATELY = 40
+#: And of what the world itself did that day, such as a ball beginning, most
+#: entries besides those. They say what an evening was.
+EVENTS = 12
 #: Seconds the model may take over one answer. Nobody else can act meanwhile.
 #: The backend tries a call that timed out twice more.
 ANSWER_WITHIN = 45
@@ -60,7 +64,7 @@ class NothingHappened(Exception):
 
 
 class Busy(Exception):
-    """Someone else is acting, and the caller did not want to wait."""
+    """The lock is held, and the caller did not want to wait."""
 
 
 def folder() -> Path:
@@ -79,8 +83,12 @@ class Places:
 
     # ---- files ----
     @contextmanager
-    def lock(self, wait: bool = True):
-        with open(self.dir / '.lock', 'a') as f:
+    def lock(self, which: str = '', wait: bool = True):
+        """'' to act: one at a time, for as long as the model takes.
+        '-<name>' while that person acts, waiting included.
+        '-files' for a moment, to add to the record or change what a person
+        has been told. Always taken in the order: name, '', files."""
+        with open(self.dir / f'.lock{which}', 'a') as f:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
             except BlockingIOError:
@@ -165,15 +173,21 @@ class Places:
                 + (f"Here with you: {', '.join(others)}." if others
                    else "None of the people you know is with you."))
 
-    def lately(self, name: str, writer: str = '') -> str:
+    def lately(self, name: str, writer: str = '', now: datetime = None) -> str:
         """For a turn that did not come from the world, such as a message:
         where a person is, where the writer is, and what the person has taken
-        in that is not yet among their memories. Without it both Ron and
-        Potter answered each other as if the letters they had just read did
-        not exist, and as if they were in one kitchen (seen live 2026-12-27)."""
+        in that is not yet among their memories, or that is less than a day
+        old. Without it both Ron and Potter answered each other as if the
+        letters they had just read did not exist (seen live 2026-12-27), and
+        four of five said after a ball that there had been none: a memory of
+        it is there, but a short question does not always bring it back
+        (rehearsal, the same day)."""
         seen, record = self.seen(name), self.record()
-        mine = [ln['what'] for ln in record if ln['what'] and name in ln['who']
-                and seen['closed'] < ln['id'] <= seen['told']][-LATELY:]
+        day_ago = ((now or datetime.now()) - timedelta(days=1)).isoformat()
+        mine = [ln for ln in record if ln['what'] and name in ln['who'] and ln['id'] <= seen['told']
+                and (ln['id'] > seen['closed'] or ln['time'] > day_ago)]
+        events = [ln for ln in mine[:-LATELY] if not ln.get('by')][-EVENTS:]
+        mine = [f"[{datetime.fromisoformat(ln['time']):%A %H:%M}] {ln['what']}" for ln in events + mine[-LATELY:]]
         away = writer in self.start and writer not in self.with_(name, record)
         return '\n'.join(filter(None, [
             self.here(name),
@@ -263,7 +277,7 @@ class Places:
             if not str(a['place']).strip() or not str(a['at']).strip():
                 raise ValueError('"place" or "at" is empty')
 
-        with self.lock():
+        with self.lock(f'-{name}'), self.lock():
             now = now or datetime.now()
             record = self.record()
             before = self.where(record)[name]
@@ -289,17 +303,19 @@ class Places:
                      for h in happened]
             if moved['at'] != before or set(moved['near']) != set(self.with_(name, record)):
                 lines.append(moved)
-            self._add(lines)
-            seen = self.seen(name)
-            text = self._told(name, seen['told'])
-            seen['told'] = self.record()[-1]['id'] if self.record() else 0
-            self._save_seen(name, seen)
+            with self.lock('-files'):
+                self._add(lines)
+                seen = self.seen(name)
+                text = self._told(name, seen['told'])
+                seen['told'] = self.record()[-1]['id'] if self.record() else 0
+                self._save_seen(name, seen)
         return f'{text or "Nothing came of it that you could see or hear."}\n\n{self.here(name)}'
 
-    def _befalls(self, backend, which: str, text: str, record: list, now: datetime) -> list:
-        """The entries for something that nobody here does."""
+    def _befalls(self, backend, which: str, text: str, record: list, now: datetime) -> tuple:
+        """For something that nobody here does: who takes it in, and an entry
+        for each person it leaves elsewhere. Its words are never the model's."""
         def check(a):
-            self._check(a)
+            self._known(a['who'] if which == 'happens' else [])
             for m in a.setdefault('moved', []):
                 self._known([m['name'], *m['near']])
                 str(m['place']), str(m['at'])
@@ -307,20 +323,24 @@ class Places:
             ('THE PLACES', self._text('places.md')), *self._blocks(record, now),
             ('WHAT IS WRITTEN NOW', text)], check)
         line = {'time': now.isoformat(timespec='seconds'), 'by': ''}
-        return ([{**line, 'place': '', 'what': str(h['what']).strip(), 'who': h['who']}
-                 for h in a['happened']] + [self._moved(line, m['name'], m) for m in a['moved']])
+        return a.get('who', []), [self._moved(line, m['name'], m) for m in a['moved']]
 
     def happens(self, backend, text: str, now: datetime = None) -> None:
+        now = now or datetime.now()
         with self.lock():
-            self._add(self._befalls(backend, 'happens', text, self.record(), now or datetime.now()))
+            who, moved = self._befalls(backend, 'happens', text, self.record(), now)
+            with self.lock('-files'):
+                self._add([{'time': now.isoformat(timespec='seconds'), 'by': '', 'place': '',
+                            'what': text, 'who': who}, *moved])
 
     def correct(self, backend, text: str, now: datetime = None) -> None:
         """Put the record right by adding to it. Nobody takes it in."""
         now = now or datetime.now()
         with self.lock():
-            lines = self._befalls(backend, 'correct', text, self.record(), now)
-            self._add([{'time': now.isoformat(timespec='seconds'), 'by': '', 'place': 'CORRECTION',
-                        'what': text, 'who': []}, *[ln for ln in lines if ln.get('moved')]])
+            _, moved = self._befalls(backend, 'correct', text, self.record(), now)
+            with self.lock('-files'):
+                self._add([{'time': now.isoformat(timespec='seconds'), 'by': '', 'place': 'CORRECTION',
+                            'what': text, 'who': []}, *moved])
 
     def _enter_due(self, now: datetime) -> None:
         """Enter what was set to happen by now and has not been entered."""
@@ -339,17 +359,19 @@ class Places:
             line = {'time': now.isoformat(timespec='seconds'), 'by': '', 'place': d.get('in', '')}
             if now >= when + timedelta(hours=1):
                 logger.warning(f'places: missed, and reached nobody: {key}')
-                self._add([{**line, 'what': '', 'who': [], 'due': key, 'missed': True}])
+                with self.lock('-files'):
+                    self._add([{**line, 'what': '', 'who': [], 'due': key, 'missed': True}])
                 continue
-            lines = [{**line, 'what': d['what'], 'who': d.get('who')}]
+            who, moved = d.get('who'), []
             if not d.get('who'):    # who is there to see it is for the model to say
                 self._backend = self._backend or local_model()
                 text = f"At {d['in']}, for whoever of them is there, and for nobody if none is: {d['what']}"
                 try:
-                    lines = self._befalls(self._backend, 'happens', text, record, now)
+                    who, moved = self._befalls(self._backend, 'happens', text, record, now)
                 except NothingHappened:
                     continue    # asked again at the next look
-            self._add([{**ln, 'due': key} for ln in lines or [{**line, 'what': '', 'who': []}]])
+            with self.lock('-files'):
+                self._add([{**line, 'what': d['what'], 'who': who, 'due': key}, *moved])
 
     # ---- what a person is told ----
     def _mine(self, name: str, after: int) -> list:
@@ -361,24 +383,33 @@ class Places:
 
     def news(self, name: str, now: datetime = None, limit: bool = True) -> str:
         """What reached a person since they were last told, or ''. Marks it
-        told. Raises Busy while someone is acting."""
+        told. Raises Busy while this person acts: the act tells them."""
         now = now or datetime.now()
-        with self.lock(wait=False):
-            self._enter_due(now)
-            seen = self.seen(name)
-            lull = ''
-            if not self._mine(name, seen['told']):
-                lull = self._lull(name, seen, now)
-                if not lull:
-                    return ''
-            hour_ago = (now - timedelta(hours=1)).isoformat()
-            seen['turns'] = [t for t in seen['turns'] if t > hour_ago]
-            if limit and len(seen['turns']) >= TURNS_PER_HOUR:
+        with self.lock(f'-{name}', wait=False):
+            try:
+                with self.lock(wait=False):
+                    self._enter_due(now)
+                quiet = True
+            except Busy:        # what is due is entered at a later look
+                quiet = False
+            with self.lock('-files'):
+                return self._news(name, now, limit, quiet)
+
+    def _news(self, name: str, now: datetime, limit: bool, quiet: bool) -> str:
+        seen = self.seen(name)
+        lull = ''
+        if not self._mine(name, seen['told']):
+            lull = self._lull(name, seen, now) if quiet else ''
+            if not lull:
                 return ''
-            text = lull or self._told(name, seen['told'])
-            seen['told'] = self.record()[-1]['id'] if self.record() else 0
-            seen['turns'].append(now.isoformat())
-            self._save_seen(name, seen)
+        hour_ago = (now - timedelta(hours=1)).isoformat()
+        seen['turns'] = [t for t in seen['turns'] if t > hour_ago]
+        if limit and len(seen['turns']) >= TURNS_PER_HOUR:
+            return ''
+        text = lull or self._told(name, seen['told'])
+        seen['told'] = self.record()[-1]['id'] if self.record() else 0
+        seen['turns'].append(now.isoformat())
+        self._save_seen(name, seen)
         return text
 
     def _lull(self, name: str, seen: dict, now: datetime) -> str:
@@ -401,7 +432,7 @@ class Places:
         """All that has reached a person since the last time something was
         over for them, once nothing has reached them for OVER_AFTER."""
         now = now or datetime.now()
-        with self.lock(wait=False):
+        with self.lock(f'-{name}', wait=False), self.lock('-files'):
             seen = self.seen(name)
             mine = self._mine(name, seen['closed'])
             if (not mine or mine[-1]['id'] > seen['told']

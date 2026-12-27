@@ -187,7 +187,7 @@ You are {character}. What is written above has happened, and is over.
 
 Write what will stay with you of it, as separate memories: what happened, anything said that you will not forget, what it was to you, and how things now stand between you and whoever was there. A small thing leaves one memory, or none; a long evening may leave ten, and never more. Do not keep the same thing twice.
 
-Each memory must make sense by itself months from now: name the people, and say where, and on what day, with the date as it is written above. What was done and said must be as it is written above: get right who did it and who said it. What others meant you can only guess, and you may be wrong or unfair. Nobody else will read this.
+Each memory must make sense by itself months from now: name the people, and say what the occasion was, by the name those who were there would give it, where it was, and on what day, with the date as it is written above. What was done and said must be as it is written above: get right who did it and who said it. What others meant you can only guess, and you may be wrong or unfair. Nobody else will read this.
 
 Answer with JSON and nothing else:
 {{"memories": ["<one or two sentences in the first person, at most {limit} characters>"]}}

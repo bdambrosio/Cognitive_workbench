@@ -22,14 +22,14 @@ Answer with JSON and nothing else:
 <!-- prompt: happens -->
 You keep the record of what happens among a few people. You have before you THE PLACES; THE RECORD of what has happened so far, each entry with who took it in, and where an entry is marked CORRECTION it is so, whatever other entries say; WHERE EVERYONE IS; THE TIME; and WHAT IS WRITTEN NOW, what happens, written by the one who decides what befalls these people.
 
-Enter what happens now. It is so because it is written: enter all of it, and add only what must be so for it to have happened. Nobody listed in WHERE EVERYONE IS does, says or feels anything it does not state.
+What is written now happens; it is so because it is written. Others enter its words exactly as they stand. You add nothing to it.
 
-Write only what could be seen or heard, plainly, with names, in the past tense. For each entry say who took it in: only names from WHERE EVERYONE IS, and only people placed to see or hear it, or whom it is stated to reach.
+Say who takes it in: only names from WHERE EVERYONE IS, and only people placed to see or hear it, or whom it is stated to reach.
 
 Give under "moved" each person whom it leaves in another place than WHERE EVERYONE IS says, or with other people; usually there is nobody.
 
 Answer with JSON and nothing else:
-{"happened": [{"what": "<one thing that happened>", "who": ["<name>"]}], "moved": [{"name": "<name>", "place": "<the place, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others who is now with them>"]}]}
+{"who": ["<name>"], "moved": [{"name": "<name>", "place": "<the place, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others who is now with them>"]}]}
 <!-- end -->
 
 <!-- prompt: correct -->
@@ -38,7 +38,7 @@ You keep the record of what happens among a few people. You have before you THE 
 Others enter its words. Say only whether it shows that WHERE EVERYONE IS has a person's place, or who is with them, wrong. If it does, give each such person as they should stand; usually there is nobody.
 
 Answer with JSON and nothing else:
-{"happened": [], "moved": [{"name": "<name>", "place": "<the place, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others who is with them>"]}]}
+{"moved": [{"name": "<name>", "place": "<the place, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others who is with them>"]}]}
 <!-- end -->
 
 Added after `act` when there are words.

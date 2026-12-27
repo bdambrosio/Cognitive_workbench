@@ -27,8 +27,8 @@ class Model:
         return r if isinstance(r, str) else json.dumps(r)
 
 
-def befell(what, *who, moved=()):
-    return {'happened': [{'what': what, 'who': list(who)}] if what else [],
+def befell(*who, moved=()):
+    return {'who': list(who),
             'moved': [{'name': n, 'place': p, 'at': 'the hall', 'near': list(near)} for n, p, near in moved]}
 
 
@@ -123,7 +123,7 @@ def test_a_set_event_happens_once_to_those_the_model_says_are_there(world):
          {'at': '2027-06-05T17:30', 'in': 'Hogsworth', 'what': 'Supper was laid.'}]))
     start = datetime(2027, 6, 5, 17, 0)
     # The second reply says nobody was there: asked once, not again.
-    world = Places(world.dir, Model(befell('The music began.', 'Potter'), {'happened': [], 'moved': []}))
+    world = Places(world.dir, Model(befell('Potter'), befell()))
     assert world.news('Potter', start - timedelta(minutes=1)) == ''
     assert world.news('Potter', start) == 'The music began.'
     assert world.news('Bruce', start + timedelta(minutes=1)) == ''
@@ -199,14 +199,46 @@ def test_the_director_is_reminded_after_three_days_without_a_meeting(world):
 
 
 def test_what_befalls_somebody_can_leave_them_elsewhere(world):
-    world.happens(Model(befell('A coach took Potter home.', 'Potter', moved=[('Potter', 'London', ['Bruce'])])),
-                  'a coach takes Potter home to London, where Bruce is', now=T0)
-    assert world.news('Potter', T0) == 'A coach took Potter home.'
+    world.happens(Model(befell('Potter', moved=[('Potter', 'London', ['Bruce'])])),
+                  'A coach took Potter home to London, where Bruce is.', now=T0)
+    assert world.news('Potter', T0) == 'A coach took Potter home to London, where Bruce is.'
     assert 'London' in world.here('Potter') and 'Here with you: Potter' in world.here('Bruce')
 
 
+def test_what_the_director_writes_is_entered_as_written_and_nothing_is_added(world):
+    """In the rehearsal of 2026-12-27 the model added 17 entries to one event,
+    with words that Bruce never said."""
+    invented = {'happened': [{'what': 'Potter left.', 'who': ['Bruce']},
+                             {'what': 'Bruce: "Tell nobody."', 'who': ['Bruce', 'Draconia']}]}
+    world.happens(Model({**befell('Bruce', 'Draconia'), **invented}), 'Potter left the room.', now=T0)
+    assert [ln['what'] for ln in world.record() if ln['what']] == ['Potter left the room.']
+    assert world.news('Draconia', T0) == 'Potter left the room.' and world.news('Potter', T0) == ''
+
+
+def test_a_person_is_told_while_another_acts_and_by_their_own_act_when_they_act(world):
+    """In the rehearsal of 2026-12-27, 433 of 594 looks for news were refused
+    because somebody was acting, and news took up to six minutes."""
+    def entry(what):
+        world._add([{'time': T0.isoformat(), 'place': '', 'by': '', 'who': ['Potter', 'Draconia'], 'what': what}])
+    entry('The bell rang.')
+    heard = {}
+
+    class DuringTheAct(Model):
+        def chat(self, messages, **k):
+            for name in ('Draconia', 'Potter'):
+                try:
+                    heard[name] = Places(world.dir).news(name, T0)
+                except places.Busy:
+                    heard[name] = 'busy'
+            return super().chat(messages, **k)
+    came = world.act(DuringTheAct(did('Potter stood up.', 'Potter')), 'Potter', do='stand', now=T0)
+    assert heard == {'Draconia': 'The bell rang.', 'Potter': 'busy'}
+    assert 'The bell rang.\nPotter stood up.' in came
+    assert world.news('Potter', T0) == ''
+
+
 def test_a_correction_is_known_to_the_world_and_to_nobody_in_it(world):
-    world.correct(Model(befell('', moved=[('Bruce', 'Hogsworth', ['Draconia'])])),
+    world.correct(Model(befell(moved=[('Bruce', 'Hogsworth', ['Draconia'])])),
                   'Bruce is with Draconia; two boxes are open.', now=T0)
     assert all(world.news(n, T0) == '' for n in world.start)
     assert 'Here with you: Bruce' in world.here('Draconia')
@@ -277,9 +309,24 @@ def test_a_message_finds_a_person_where_they_are_and_knowing_what_just_reached_t
         assert 'Where you are' not in prompt(1, source='sensor:surroundings')
     finally:
         del os.environ['CW_PLACES']
-    # Once it is over and kept as a memory, it is not shown again.
+    # Once it is over and kept as a memory, it is shown for the rest of a day.
     assert world.news('Potter', T0) and world.over('Potter', T0 + timedelta(hours=1))
-    assert 'asked too' not in world.lately('Potter')
+    assert 'asked too' in world.lately('Potter', now=T0 + timedelta(hours=2))
+    assert 'asked too' not in world.lately('Potter', now=T0 + timedelta(days=2))
+
+
+def test_after_an_evening_is_over_a_message_still_finds_a_person_knowing_what_it_was(world):
+    """In the rehearsal of 2026-12-27 four of five said after a ball that
+    there had been none."""
+    def entry(minute, what, by):
+        world._add([{'time': (T0 + timedelta(minutes=minute)).isoformat(), 'place': '', 'by': by, 'who': ['Potter'], 'what': what}])
+    entry(0, 'The ball began.', '')
+    for m in range(1, 61):
+        entry(m, f'Draconia danced, {m}.', 'Draconia')
+    assert world.news('Potter', T0 + timedelta(hours=1)) and world.over('Potter', T0 + timedelta(hours=2))
+    soon = world.lately('Potter', now=T0 + timedelta(hours=3))
+    assert '[Saturday 15:00] The ball began.' in soon and 'Draconia danced, 60.' in soon
+    assert 'ball' not in world.lately('Potter', now=T0 + timedelta(days=2))
 
 
 @pytest.mark.parametrize('lived, carried', [({'sensor:surroundings': 'recall'}, []), ({}, [('Ron', 'Cheers.')])])
