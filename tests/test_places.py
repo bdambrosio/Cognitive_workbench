@@ -245,3 +245,50 @@ def test_a_missed_event_reaches_nobody_and_leaves_one_trace(world):
     late = datetime(2027, 6, 5, 20, 0)
     assert world.news('Potter', late) == world.news('Potter', late) == ''
     assert [ln['due'] for ln in world.record() if ln.get('missed')] == ['2027-06-05T17:00 The bell rang.']
+
+
+def test_a_message_finds_a_person_where_they_are_and_knowing_what_just_reached_them(world):
+    """Seen live 2026-12-27: Potter had read a letter naming the guests, then
+    asked Ron who was coming, and wrote as if he were in Ron's kitchen."""
+    from chat.prompts import PromptsMixin
+    from types import SimpleNamespace
+    world._add([{'time': T0.isoformat(), 'place': '', 'by': '', 'who': ['Potter'],
+                 'what': 'The letter said that Bruce was asked too.'}])
+    assert world.news('Potter', T0)
+    world._add([{'time': T0.isoformat(), 'place': '', 'by': '', 'who': ['Potter'], 'what': 'Not told yet.'},
+                {'time': T0.isoformat(), 'place': '', 'by': '', 'who': ['Draconia'], 'what': 'Not his.'}])
+
+    def prompt(hops, lived=True, source='Bruce'):
+        loop = SimpleNamespace(
+            character_name='Potter', _peers=['Bruce'], hop_budget=10, _current_turn_hops=hops,
+            _lived_sensors={'sensor:surroundings': 'recall'} if lived else {}, history_limit=5,
+            store=SimpleNamespace(get_recent_turns=lambda *a, **k: []),
+            _counterpart_for_turn=lambda s: s, _get_reasoning_history_block=lambda e: '')
+        return PromptsMixin._build_react_user_prefix(loop, source, 'Who is coming?')
+    import os
+    os.environ['CW_PLACES'] = str(world.dir)
+    try:
+        text = prompt(1)
+        assert 'Bruce was asked too' in text and 'You are at: Hogsworth, the library' in text
+        assert "Bruce is not with you. Bruce is at: Bruce's house." in text
+        assert 'Not told yet' not in text and 'Not his' not in text
+        assert 'is not sent' not in text and 'is not sent' in prompt(10)
+        assert 'Where you are' not in prompt(1, lived=False)
+        assert 'Where you are' not in prompt(1, source='sensor:surroundings')
+    finally:
+        del os.environ['CW_PLACES']
+    # Once it is over and kept as a memory, it is not shown again.
+    assert world.news('Potter', T0) and world.over('Potter', T0 + timedelta(hours=1))
+    assert 'asked too' not in world.lately('Potter')
+
+
+@pytest.mark.parametrize('lived, carried', [({'sensor:surroundings': 'recall'}, []), ({}, [('Ron', 'Cheers.')])])
+def test_an_exchange_in_the_shared_world_ends_at_its_limit_and_elsewhere_is_carried_on(lived, carried):
+    from chat.zenoh_io import ZenohMixin
+    from types import SimpleNamespace
+    spawned = []
+    loop = SimpleNamespace(character_name='Potter', hop_budget=10, _lived_sensors=lived,
+                           _spawn_concern_from_hop_exhaustion=lambda *a: spawned.append(a),
+                           _publish_agent_message=lambda *a: pytest.fail('sent past the limit'))
+    ZenohMixin._route_reply_to_peer(loop, 'Ron', 'Cheers.', 10, 'x')
+    assert spawned == carried

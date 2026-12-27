@@ -845,6 +845,27 @@ class PromptsMixin:
         if interrupted:
             parts.append(interrupted)
             parts.append("")
+        # A character in a shared world (chat.lived_sensors) is told where it
+        # is and what has just happened there. A turn from the world itself
+        # says so already.
+        lived = getattr(self, '_lived_sensors', None)
+        if lived and source not in lived:
+            try:
+                from places.places import Places
+                lately = Places().lately(self.character_name, source)
+                parts.append(f"## Where you are\n{lately}")
+                if source in (getattr(self, '_peers', None) or []):
+                    last = getattr(self, '_current_turn_hops', 0) >= self.hop_budget
+                    parts.append(
+                        f"This exchange with {source} ends here for now: what you put in "
+                        "respond is not sent. If something still needs saying, write "
+                        "another time." if last else
+                        f"What you put in respond is sent to {source}. When nothing more "
+                        "needs saying, end with an empty respond, and nothing is sent. A "
+                        "goodbye needs no answer.")
+                parts.append("")
+            except Exception as e:
+                logger.error(f"[{self.character_name}] where-you-are section failed: {e!r}")
         # Name the source. With co-resident agents "user input" was a
         # false label on every peer turn — the one field naming who is
         # actually speaking.

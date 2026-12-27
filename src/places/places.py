@@ -47,6 +47,8 @@ TURNS_PER_HOUR = 120
 LULL = timedelta(minutes=1)
 #: Something is over for a person when nothing has reached them for this long.
 OVER_AFTER = timedelta(minutes=15)
+#: Most entries a person is reminded of on a turn that comes from elsewhere.
+LATELY = 40
 #: Seconds the model may take over one answer. Nobody else can act meanwhile.
 #: The backend tries a call that timed out twice more.
 ANSWER_WITHIN = 45
@@ -163,12 +165,31 @@ class Places:
                 + (f"Here with you: {', '.join(others)}." if others
                    else "None of the people you know is with you."))
 
-    def whereabouts(self, name: str) -> str:
-        """`here`, then where the others are, where one can go, and how."""
+    def lately(self, name: str, writer: str = '') -> str:
+        """For a turn that did not come from the world, such as a message:
+        where a person is, where the writer is, and what the person has taken
+        in that is not yet among their memories. Without it both Ron and
+        Potter answered each other as if the letters they had just read did
+        not exist, and as if they were in one kitchen (seen live 2026-12-27)."""
+        seen, record = self.seen(name), self.record()
+        mine = [ln['what'] for ln in record if ln['what'] and name in ln['who']
+                and seen['closed'] < ln['id'] <= seen['told']][-LATELY:]
+        away = writer in self.start and writer not in self.with_(name, record)
+        return '\n'.join(filter(None, [
+            self.here(name),
+            away and f'{writer} is not with you. {writer} is at: {self._areas(record)[writer]}.',
+            mine and 'What you saw and heard lately, oldest first:', *mine]))
+
+    def _areas(self, record: list) -> dict:
         area = dict(self.start)
-        for ln in self.record():
+        for ln in record:
             if ln.get('moved'):
                 area[ln['by']] = ln.get('area') or ln['at']
+        return area
+
+    def whereabouts(self, name: str) -> str:
+        """`here`, then where the others are, where one can go, and how."""
+        area = self._areas(self.record())
         away = [p for p in self.start if p != name and p not in self.with_(name)]
         # The headings of places.md are the places; what is under a place has
         # a lower heading.

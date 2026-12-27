@@ -316,6 +316,11 @@ class ZenohMixin:
             logger.info(
                 f"[{self.character_name}] reply to agent {peer} NOT "
                 f"forwarded — hop budget ({self.hop_budget}) exhausted")
+            # In a shared world the exchange just ends. It was told so on
+            # this turn (prompts.py). Carried on, two friends went on saying
+            # goodbye (seen live 2026-12-27).
+            if getattr(self, '_lived_sensors', None):
+                return
             # Hand the undelivered leg to a concern rather than dropping
             # it. The turn is already over, so there is no observation
             # channel left to tell this agent its message went nowhere;
