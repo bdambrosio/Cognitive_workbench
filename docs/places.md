@@ -51,7 +51,7 @@ faults than it cured.
 - Lives for people in the background.
 
 Two limits make growth visible: one model call for each act, and `places.py`
-under 350 lines.
+under 500 lines (Bruce, 2026-12-27; it was 350, and the file is about 400).
 
 ## Keeping it sound
 
