@@ -280,3 +280,16 @@ def test_an_instruction_sent_during_a_review_is_read_before_the_project_finishes
                                  verdict(), HANDOFF, HANDOFF, sessions=3)
     assert status == "active"
     assert "Also give the median." in model.prompts[-1]
+
+
+@needs_sandbox
+def test_the_trace_page_shows_each_steps_reasoning_and_result(project):
+    Scripted.last_reasoning = "The rows <b>may</b> repeat."
+    try:
+        project.play(RUN, entry("There are 231 rows."))
+    finally:
+        del Scripted.last_reasoning
+    page = (project.dir / "TRACE.html").read_text()
+    assert "The rows &lt;b&gt;may&lt;/b&gt; repeat." in page
+    assert "221 rows, 0.4246 mean" in page and "handoff" in page
+    assert "Continue the project" in page          # what the session was given

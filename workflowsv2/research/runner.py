@@ -46,7 +46,7 @@ from chat.subagents.subagent import Subagent                  # noqa: E402
 from chat.workflow import load_workflow                       # noqa: E402
 from utils.hosted_models import hosted_models                 # noqa: E402
 from utils.job_report import write_report                     # noqa: E402
-from workflowsv2.research import figures                      # noqa: E402
+from workflowsv2.research import figures, trace               # noqa: E402
 from workflowsv2.research.download import (                   # noqa: E402
     Refused, check_public, download, guard_urllib)
 
@@ -583,10 +583,13 @@ class Session(Subagent):
     def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
         def logged(name: str, handler):
             def call(action: Dict[str, Any]) -> str:
+                # Read before the tool runs: it may call the model itself.
+                reasoning = getattr(self.llm_backend, "last_reasoning", None)
                 obs = (handler(action) if not self.ended else
                        "ERROR: this session has ended. Emit `respond` now.")
                 with open(self.log_path, "a") as f:
-                    f.write(json.dumps({"at": now(), "action": action, "result": obs}) + "\n")
+                    f.write(json.dumps({"at": now(), "reasoning": reasoning, "action": action,
+                                        "result": obs}) + "\n")
                 self.p.save(self.state)
                 logger.info("%s session %d: %s: %s", self.p.name, self.number, name,
                             obs.split("\n", 1)[0][:160])
@@ -740,7 +743,9 @@ def notify(p: Project, state: Dict[str, Any], limits: Dict[str, Any], started: d
                      "failed" if failure or state["status"] == "stopped" else "ok",
                      started, f"The research project `{p.name}` {body}\n\nThe whole project has "
                      f"used {state['seconds'] / 3600:.1f} of its {limits['hours']} hours, in "
-                     f"{state['sessions']} session(s). The times above are the last session's.")
+                     f"{state['sessions']} session(s). The times above are the last session's. Every "
+                     f"step, with its reasoning, is at file://{p.dir / 'TRACE.html'}. Give Bruce "
+                     f"that link when you tell him about this.")
     except OSError as e:
         logger.error("%s: the report to %s was not written: %s", p.name, limits["inbox"], e)
 
@@ -821,7 +826,11 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                 model = model or limits["model"]
                 session = kind(p, state, number, make_backend(model), limits, assignment,
                                model == "local", messages[state["messages_read"]:])
-                handoff = session.run(session.briefing())
+                briefing = session.briefing()
+                handoff = session.run(briefing)
+                session.log_path.with_suffix(".json").write_text(json.dumps({
+                    "kind": "review" if kind is Review else "work", "model": model,
+                    "briefing": briefing, "ending": handoff}))
             finally:
                 usage_log.removeHandler(usage)
             state["seconds"] += time.monotonic() - started
@@ -859,6 +868,10 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                 else:
                     state["question"] = ""
             p.save(state)
+            try:
+                trace.write(p.dir)
+            except (OSError, ValueError, KeyError) as e:
+                logger.error("%s: TRACE.html was not written: %s", p.name, e)
             if state["status"] != "active" or session.ended == "refused":
                 notify(p, state, limits, begun)
             logger.info("%s session %d ended (%s%s), %d result(s)", p.name, number,

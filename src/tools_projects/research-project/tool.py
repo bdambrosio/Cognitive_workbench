@@ -186,6 +186,8 @@ def _status(p, args, turn, backend) -> str:
         parts.append("It will pause when this session ends.")
     if entries:
         parts.append("Latest notebook entries:\n" + "\n".join(f"- {e}" for e in entries[-8:]))
+    if (p.dir / "TRACE.html").is_file():
+        parts.append(f"Every step so far, for Bruce to read: file://{p.dir / 'TRACE.html'}")
     if state["handoff"]:
         parts.append("The last session's own account, not checked:\n" + state["handoff"][:3000])
     return "\n\n".join(parts)
@@ -238,6 +240,8 @@ def _report(p, args, turn, backend) -> str:
     text = path.read_text()
     if len(text) > REPORT_CHARS:
         note += f" It is cut here at {REPORT_CHARS:,} characters; the whole of it is {path}."
+    note += (f"\nGive Bruce this link to every step and its reasoning: "
+             f"file://{p.dir / 'TRACE.html'}")
     return f"{note}\n\n{text[:REPORT_CHARS]}"
 
 

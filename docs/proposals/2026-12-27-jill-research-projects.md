@@ -19,6 +19,12 @@ work pointless is checked first; a plan works out only its first step in detail;
 a plan is serious only if it could change the decision or breaks the first step; and after
 two reviews that find serious problems the report is delivered with them listed.
 
+The runner also saves the model's private reasoning for each step, and after every
+session writes `TRACE.html`: the assignment, each step with its reasoning, call and result,
+the notebook, the reviews and the report. Bruce asked for it after the first full run,
+because the reports he was given hid too much. Her inbox reports and the `status` and
+`report` results carry the link, and ask her to give it to him.
+
 ## Rules the program enforces
 
 The first trial used a copy of her setup with none of her memories. The model drafted and
