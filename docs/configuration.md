@@ -160,8 +160,8 @@ sensors:
 ```
 
 The sensors in `src/sensors/` are browser-visits, factorio-telemetry
-(shelved), job-reports, mail-watcher, obsidian-clipper, rss-watcher, tick
-and world-presence. A sensor report arrives on
+(shelved), job-reports, mail-watcher, obsidian-clipper, rss-watcher, tick,
+weather and world-presence. A sensor report arrives on
 `cognitive/{character}/sense_data` as a sensor turn, which is not treated
 as a user turn. See [sensor_spec.md](sensor_spec.md) (note its status
 row in STATUS.md) and `src/sensors/*/SKILL.md`.
