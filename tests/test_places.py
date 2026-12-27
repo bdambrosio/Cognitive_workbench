@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
@@ -26,6 +27,11 @@ class Model:
         return r if isinstance(r, str) else json.dumps(r)
 
 
+def befell(what, *who, moved=()):
+    return {'happened': [{'what': what, 'who': list(who)}] if what else [],
+            'moved': [{'name': n, 'place': p, 'at': 'the hall', 'near': list(near)} for n, p, near in moved]}
+
+
 @pytest.fixture
 def world(tmp_path):
     (tmp_path / 'people.json').write_text(json.dumps(
@@ -35,15 +41,18 @@ def world(tmp_path):
     return Places(tmp_path)
 
 
-def did(what, *who, at='Hogsworth, the library', said=False):
-    return {'happened': [{'said': said, 'what': what, 'who': list(who)}], 'at': at}
+def did(what, *who, at='Hogsworth, the library', near=(), heard_by=(), after=1):
+    place, _, spot = at.partition(', ')
+    return {'happened': [{'what': what, 'who': list(who)}] if what else [],
+            'words': {'heard_by': list(heard_by), 'after': after},
+            'place': place, 'at': spot or 'the hall', 'near': list(near)}
 
 
 def test_only_those_who_took_it_in_are_told(world):
     world.act(Model({'happened': [
-        {'said': False, 'what': 'Potter opened the window.', 'who': ['Potter', 'Draconia']},
-        {'said': False, 'what': 'Potter pocketed a letter.', 'who': ['Potter']}],
-        'at': 'Hogsworth, the library'}), 'Potter', do='open the window, pocket the letter unseen', now=T0)
+        {'what': 'Potter opened the window.', 'who': ['Potter', 'Draconia']},
+        {'what': 'Potter pocketed a letter.', 'who': ['Potter']}],
+        'place': 'Hogsworth', 'at': 'the library', 'near': ['Draconia']}), 'Potter', do='open the window, pocket the letter unseen', now=T0)
     assert world.news('Draconia', T0) == 'Potter opened the window.'
     assert world.news('Bruce', T0) == ''
     later = T0 + timedelta(minutes=20)
@@ -51,11 +60,12 @@ def test_only_those_who_took_it_in_are_told(world):
     assert 'letter' not in world.over('Draconia', later)
 
 
-def test_words_are_entered_as_spoken_whatever_the_model_writes(world):
+def test_words_are_entered_as_spoken_in_their_turn_and_reach_only_who_heard(world):
     words = 'It\'s "his", not yours — obviously.'
-    told = world.act(Model(did('She says it is not his.', 'Potter', said=True)), 'Draconia', say=words, now=T0)
-    assert f'Draconia: "{words}"' in told
-    assert world.news('Potter', T0) == f'Draconia: "{words}"'
+    world.act(Model(did('Draconia shut the door.', 'Draconia', 'Potter', 'Bruce', heard_by=['Potter'], after=0)),
+              'Draconia', do='mutter to Potter and shut the door', say=words, now=T0)
+    assert world.news('Potter', T0) == f'Draconia: "{words}"\nDraconia shut the door.'
+    assert world.news('Bruce', T0) == 'Draconia shut the door.'
 
 
 def test_what_is_told_once_is_not_told_again_after_a_restart(world):
@@ -81,8 +91,9 @@ def test_an_unusable_answer_changes_nothing(world):
         world.act(Model('no idea', stranger), 'Potter', do='wait', now=T0)
     assert world.record() == []
     # Words that were said must have been heard or not heard, not lost.
+    silent = {k: v for k, v in did('x', 'Potter').items() if k != 'words'}
     with pytest.raises(NothingHappened):
-        world.act(Model(did('x', 'Potter'), did('x', 'Potter')), 'Potter', say='Hello', now=T0)
+        world.act(Model(silent, silent), 'Potter', say='Hello', now=T0)
     assert world.record() == []
 
 
@@ -106,26 +117,38 @@ def test_beyond_the_hourly_limit_news_waits_and_then_comes_together(world, monke
     assert world.news('Draconia', T0 + timedelta(minutes=62)) == 'Potter knocked 2.\nPotter knocked 3.'
 
 
-def test_a_set_event_happens_once_to_those_at_the_place(world):
+def test_a_set_event_happens_once_to_those_the_model_says_are_there(world):
     (world.dir / 'due.json').write_text(json.dumps(
-        [{'at': '2027-01-05T17:00', 'in': 'Hogsworth', 'what': 'The music began.'}]))
-    ball = datetime(2027, 1, 5, 17, 0)
-    assert world.news('Potter', ball - timedelta(minutes=1)) == ''
-    assert world.news('Potter', ball) == 'The music began.'
-    assert world.news('Potter', ball + timedelta(minutes=1)) == ''
-    assert world.news('Bruce', ball + timedelta(minutes=1)) == ''
+        [{'at': '2027-06-05T17:00', 'in': 'Hogsworth', 'what': 'The music began.'},
+         {'at': '2027-06-05T17:30', 'in': 'Hogsworth', 'what': 'Supper was laid.'}]))
+    start = datetime(2027, 6, 5, 17, 0)
+    # The second reply says nobody was there: asked once, not again.
+    world = Places(world.dir, Model(befell('The music began.', 'Potter'), {'happened': [], 'moved': []}))
+    assert world.news('Potter', start - timedelta(minutes=1)) == ''
+    assert world.news('Potter', start) == 'The music began.'
+    assert world.news('Bruce', start + timedelta(minutes=1)) == ''
+    for minute in (30, 31):
+        assert world.news('Potter', start + timedelta(minutes=minute)) == ''
 
 
-def test_going_somewhere_changes_who_is_with_whom(world):
+def test_who_is_with_whom_is_what_was_said_last_whatever_the_places_are_called(world):
+    """Seen live 2026-12-26: "the library door" and "the library" were
+    compared as text, and Bruce was told that nobody was with him."""
+    world.act(Model(did('Potter stood up.', 'Potter', at='the old library, by the fire', near=['Draconia'])),
+              'Potter', do='stand', now=T0)
     assert 'Here with you: Draconia' in world.here('Potter')
-    world.act(Model(did('Potter left.', 'Potter', 'Draconia', at='London, his front room')),
-              'Potter', do='go home', now=T0)
+    assert 'Here with you: Potter' in world.here('Draconia')
+    world.act(Model(did('Bruce came in.', 'Bruce', at='Hogsworth library', near=['Draconia', 'Potter'])),
+              'Bruce', do='go in', now=T0)
+    assert 'Here with you: Potter, Bruce' in world.here('Draconia')
+    world.act(Model(did('Draconia left.', 'Draconia', at='Hogsworth, the library door')),
+              'Draconia', do='leave', now=T0)
     assert 'None of the people' in world.here('Draconia')
-    assert 'London, his front room' in world.here('Potter')
+    assert 'Here with you: Bruce' in world.here('Potter')
 
 
 def test_a_shared_silence_gives_each_one_more_turn_and_a_lone_one_none(world):
-    world.act(Model(did('Potter sat down.', 'Potter', 'Draconia')), 'Potter', do='sit', now=T0)
+    world.act(Model(did('Potter sat down.', 'Potter', 'Draconia', near=['Draconia'])), 'Potter', do='sit', now=T0)
     assert world.news('Draconia', T0)
     def told(name, seconds):
         return world.news(name, T0 + timedelta(seconds=seconds))
@@ -141,3 +164,84 @@ def test_a_shared_silence_gives_each_one_more_turn_and_a_lone_one_none(world):
 def test_a_person_sees_what_they_do_even_if_the_model_forgets_them(world):
     told = world.act(Model(did('Potter sat down.', 'Draconia')), 'Potter', do='sit', now=T0)
     assert 'Potter sat down.' in told
+
+
+def test_a_person_is_told_where_the_others_are_and_where_to_go(world):
+    (world.dir / 'places.md').write_text(
+        "England.\n\n## Hogsworth\nA castle.\n### The start\nIn January.\n\n## Potter's rooms\nTwo chairs.")
+    world.act(Model(did('Potter went.', 'Potter', at="Potter's rooms, behind the curtain")),
+              'Potter', do='go home', now=T0)
+    told = world.whereabouts('Draconia')
+    assert "Potter is at Potter's rooms" in told and 'curtain' not in told
+    assert "Places to go: Hogsworth; Potter's rooms." in told
+    assert 'fair' not in told
+
+
+def test_what_happened_long_ago_is_still_shown_to_the_model(world):
+    world._add([{'time': T0.isoformat(), 'place': 'London', 'by': 'Potter',
+                 'what': 'Potter opened box five.', 'who': ['Potter']}]
+               + [{'time': T0.isoformat(), 'place': 'London', 'by': 'Potter',
+                   'what': f'Potter turned page {i}.', 'who': ['Potter']} for i in range(1000)])
+    model = Model(did('Potter looked.', 'Potter'))
+    world.act(model, 'Potter', do='look at the boxes', now=T0)
+    assert 'Potter opened box five.' in model.asked[0]
+
+
+def test_the_director_is_reminded_after_three_days_without_a_meeting(world):
+    from places.quiet import reminder
+    assert reminder(world, T0) == ''
+    world.act(Model(did('Potter bowed.', 'Potter', 'Draconia')), 'Potter', do='bow', now=T0)
+    world.act(Model(did('Potter slept.', 'Potter')), 'Potter', do='sleep', now=T0 + timedelta(days=2))
+    assert reminder(world, T0 + timedelta(days=2, hours=23)) == ''
+    text = reminder(world, T0 + timedelta(days=4))
+    assert '4 days' in text
+    assert not any(w in text for w in ('Potter', 'Draconia', 'bow', 'slept'))
+
+
+def test_what_befalls_somebody_can_leave_them_elsewhere(world):
+    world.happens(Model(befell('A coach took Potter home.', 'Potter', moved=[('Potter', 'London', ['Bruce'])])),
+                  'a coach takes Potter home to London, where Bruce is', now=T0)
+    assert world.news('Potter', T0) == 'A coach took Potter home.'
+    assert 'London' in world.here('Potter') and 'Here with you: Potter' in world.here('Bruce')
+
+
+def test_a_correction_is_known_to_the_world_and_to_nobody_in_it(world):
+    world.correct(Model(befell('', moved=[('Bruce', 'Hogsworth', ['Draconia'])])),
+                  'Bruce is with Draconia; two boxes are open.', now=T0)
+    assert all(world.news(n, T0) == '' for n in world.start)
+    assert 'Here with you: Bruce' in world.here('Draconia')
+    model = Model(did('Potter looked.', 'Potter'))
+    world.act(model, 'Potter', do='look', now=T0)
+    assert 'CORRECTION] Bruce is with Draconia; two boxes are open.' in model.asked[0]
+    assert 'boxes' not in world.over('Potter', T0 + timedelta(hours=1))
+
+
+def test_a_damaged_line_stops_nobody_and_nothing_is_told_twice_or_lost(world):
+    """Before 2026-12-27 a half-written line, left by a crash, raised in
+    every sensor and every act from then on."""
+    world.act(Model(did('Potter coughed.', 'Potter', 'Draconia')), 'Potter', do='cough', now=T0)
+    assert world.news('Draconia', T0)
+    with open(world.dir / 'record.jsonl', 'a') as f:
+        f.write('{"id": 3, "what": "Potter sn')
+    assert world.news('Draconia', T0) == ''
+    world.act(Model(did('Potter sat.', 'Potter', 'Draconia')), 'Potter', do='sit', now=T0)
+    assert world.news('Draconia', T0) == 'Potter sat.'
+    assert world.news('Draconia', T0) == ''
+
+
+def test_a_model_that_does_not_answer_leaves_others_able_to_act(world):
+    class Stuck:
+        def chat(self, *_, **__):
+            raise requests.exceptions.ReadTimeout('no answer')
+    with pytest.raises(NothingHappened):
+        world.act(Stuck(), 'Potter', do='wait', now=T0)
+    world.act(Model(did('Draconia sat.', 'Draconia')), 'Draconia', do='sit', now=T0)
+    assert [ln['what'] for ln in world.record() if ln['what']] == ['Draconia sat.']
+
+
+def test_a_missed_event_reaches_nobody_and_leaves_one_trace(world):
+    (world.dir / 'due.json').write_text(json.dumps(
+        [{'at': '2027-06-05T17:00', 'what': 'The bell rang.', 'who': ['Potter']}]))
+    late = datetime(2027, 6, 5, 20, 0)
+    assert world.news('Potter', late) == world.news('Potter', late) == ''
+    assert [ln['due'] for ln in world.record() if ln.get('missed')] == ['2027-06-05T17:00 The bell rang.']

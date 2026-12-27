@@ -1,0 +1,86 @@
+# The places
+
+A small shared world in which the characters of `scenarios/draconia.yaml` and
+Bruce can act, meet and remember it. Code: `src/places/`, the `act` tool
+(`src/tools_places/act`), the sensors `surroundings` and `afterwards`, and the
+setting `chat.lived_sensors` ([configuration.md](configuration.md)).
+
+**What it is for (Bruce, 2026-12-26):** a few people with a history together
+that shows in how they behave. The world itself stays small. Events come from
+the world (real clock, calendar, weather, what each person decides to do) and
+from Bruce as director. No model invents events.
+
+It follows AllTheWorldAPlay, an earlier project that grew to about 18,000
+lines of engine by repairing one fault at a time. Read this page before
+changing the code.
+
+## The boundary
+
+Code keeps who exists, where they are said to be, the time, and who took in
+what. The model judges everything else in plain language. Code never works
+anything out from the wording of what the model wrote.
+
+## One holder for each fact
+
+| Fact | Holder |
+|---|---|
+| What happened, who took it in, what became of things | `record.jsonl`, only added to |
+| Who is with whom | `near`, given by the model at each act. The text of a location is only for reading |
+| What the places are | `places.md`: each `##` heading is a place |
+| What is so but nobody has seen | `hidden.md` |
+| What is set to happen | `due.json` |
+| What someone remembers, thinks or wants | their own memory and concerns; the world never reads them |
+| What someone claims in talk or a letter | nobody: it is only what they said |
+
+The files are in `scenarios/draconia_chat/world/`, which git ignores. They and
+the record are private.
+
+## Not to be built without Bruce's decision
+
+Each of these was built in AllTheWorldAPlay and later removed, or caused more
+faults than it cured.
+
+- A map, distances or travel time.
+- A list of things, or of who holds what. The record says it.
+- Lists of actions or of their results.
+- Hunger, sleep, money, dangers.
+- A model that plans, directs or criticises.
+- A check of what people say, or any check that rejects an answer for its
+  sense. An answer is asked for again only when it cannot be entered: a name
+  that is not a person here, or a missing field.
+- Lives for people in the background.
+
+Two limits make growth visible: one model call for each act, and `places.py`
+under 350 lines.
+
+## Keeping it sound
+
+The model reads its own earlier entries, so a wrong one becomes a fact.
+
+1. **Copies.** `places-backup.timer` copies `scenarios/draconia_chat` to
+   `/data/places_backup` every day and keeps sixty.
+2. **Corrections are added.** In `src/places/bruce.py`, `/correct TEXT` enters
+   what is so. The model holds to it over other entries, it can put right
+   where somebody is, and nobody in the world takes it in. Entries are never
+   edited or deleted.
+3. **A new chapter,** at the end of January 2027 or at 3,000 entries. Not
+   built. The record is condensed into one page of how things stand, which
+   replaces it, and the old record is archived. Put the same questions to the
+   world before and after, and show Bruce where the answers differ.
+4. **Nobody's memories are put right.** Someone who remembers an evening
+   differently is a person, not a fault.
+
+## When something goes wrong
+
+Do not repair it while people are in the world, unless nobody can act or
+something is being lost. Put it on a list and review the list as a whole. For
+each fault ask:
+
+1. Where does it enter: what the model was told, the instruction, the form of
+   the answer, or the model?
+2. What else has the same cause?
+3. Would the repair add a second holder, or a check that rejects?
+4. Is it better left alone?
+
+Repair the class of fault, never the single case, and remove at least as much
+as is added where that can be done.

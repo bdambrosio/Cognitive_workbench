@@ -11,7 +11,7 @@ The folder (scenarios/draconia_chat/world, or CW_PLACES) holds:
     places.md       what anyone may know of the places
     hidden.md       what is so but nobody has seen. Private: not for Bruce
     due.json        things that happen by themselves at a set time, optional:
-                    [{"at": "2027-01-05T17:00", "what": "...",
+                    [{"at": "2027-06-05T17:00", "what": "...",
                       "who": ["Potter"] or "in": "Hogsworth"}]
     record.jsonl    what happened, only ever added to
     seen/<name>.json  how far each person has been told
@@ -27,6 +27,9 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import requests
+
+from chat.backend import backend_from_llm_config
 from utils.json_utils import repair_json_string
 
 logger = logging.getLogger(__name__)
@@ -34,17 +37,20 @@ logger = logging.getLogger(__name__)
 _REPO = Path(__file__).resolve().parents[2]
 _PROMPTS = dict(re.findall(r'<!-- prompt: (\w+) -->\n(.*?)\n<!-- end -->',
                            (Path(__file__).parent / 'prompts.md').read_text(), re.S))
-#: Entries of the record the model is shown.
-RECORD_SHOWN = 200
 #: Most turns a person is given in an hour. Nothing else stops two people in
-#: one room from answering each other for ever.
-TURNS_PER_HOUR = 40
+#: one room from answering each other for ever. The rehearsed ball gave each
+#: about 78 an hour (2026-12-26).
+TURNS_PER_HOUR = 120
 #: People together, and nothing done or said for this long: each is given one
 #: more turn, one after the other. Without it, once both have let a moment
 #: pass nothing would reach either again (first rehearsal, 2026-12-26).
 LULL = timedelta(minutes=1)
 #: Something is over for a person when nothing has reached them for this long.
 OVER_AFTER = timedelta(minutes=15)
+#: Seconds the model may take over one answer. Nobody else can act meanwhile.
+#: The backend tries a call that timed out twice more.
+ANSWER_WITHIN = 45
+_damage_logged = set()
 
 
 class NothingHappened(Exception):
@@ -59,15 +65,20 @@ def folder() -> Path:
     return Path(os.environ.get('CW_PLACES') or _REPO / 'scenarios/draconia_chat/world')
 
 
+def local_model():
+    return backend_from_llm_config({'server': 'local', 'reasoning_levels': 'model'})
+
+
 class Places:
-    def __init__(self, where: Path = None):
+    def __init__(self, where: Path = None, backend=None):
         self.dir = Path(where or folder())
+        self._backend = backend     # for what was set to happen; see _enter_due
         self.start = json.loads((self.dir / 'people.json').read_text())
 
     # ---- files ----
     @contextmanager
     def lock(self, wait: bool = True):
-        with open(self.dir / '.lock', 'w') as f:
+        with open(self.dir / '.lock', 'a') as f:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
             except BlockingIOError:
@@ -76,14 +87,32 @@ class Places:
 
     def record(self) -> list:
         file = self.dir / 'record.jsonl'
-        return [json.loads(ln) for ln in file.read_text().splitlines()] if file.exists() else []
+        out = []
+        # Split at line ends only: splitlines() also splits inside an entry
+        # that contains, for example, a Unicode line separator.
+        for ln in file.read_text(errors='replace').split('\n') if file.exists() else []:
+            try:
+                if ln.strip():
+                    out.append({'id': 0, **json.loads(ln)})
+            except (ValueError, TypeError):
+                # One damaged line must not stop everybody. It stays in the file.
+                if ln not in _damage_logged:
+                    _damage_logged.add(ln)
+                    logger.error(f'places: damaged line in {file} passed over: {ln[:200]!r}')
+        return out
 
     def _add(self, lines: list) -> None:
-        n = len(self.record())
+        file = self.dir / 'record.jsonl'
+        n = max((ln['id'] for ln in self.record()), default=0)
         text = ''.join(json.dumps({'id': n + i, **ln}, ensure_ascii=False) + '\n'
                        for i, ln in enumerate(lines, 1))
-        with open(self.dir / 'record.jsonl', 'a') as f:
+        # After a half-written line, begin a new one.
+        if file.exists() and not file.read_bytes().endswith(b'\n') and file.stat().st_size:
+            text = '\n' + text
+        with open(file, 'a') as f:
             f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
 
     def seen(self, name: str) -> dict:
         file = self.dir / 'seen' / f'{name}.json'
@@ -94,7 +123,10 @@ class Places:
         (self.dir / 'seen').mkdir(exist_ok=True)
         file = self.dir / 'seen' / f'{name}.json'
         part = file.with_suffix('.part')
-        part.write_text(json.dumps(seen))
+        with open(part, 'w') as f:
+            f.write(json.dumps(seen))
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(part, file)
 
     def _text(self, name: str) -> str:
@@ -109,45 +141,94 @@ class Places:
                 at[ln['by']] = ln['at']
         return at
 
+    def with_(self, name: str, record: list = None) -> list:
+        """Who is with a person. The model says so each time somebody acts;
+        for two people, what was said last about either of them holds. Never
+        worked out from the wording of where they are."""
+        near = set()
+        for ln in self.record() if record is None else record:
+            if 'near' in ln:
+                if ln['by'] == name:
+                    near = set(ln['near'])
+                elif name in ln['near']:
+                    near.add(ln['by'])
+                else:
+                    near.discard(ln['by'])
+        return [p for p in self.start if p in near]
+
     def here(self, name: str) -> str:
         """Where a person is and who is with them, in a sentence each."""
-        at = self.where()
-        others = [p for p, place in at.items() if p != name and place == at[name]]
-        return (f"You are at: {at[name]}. "
+        others = self.with_(name)
+        return (f"You are at: {self.where()[name]}. "
                 + (f"Here with you: {', '.join(others)}." if others
                    else "None of the people you know is with you."))
 
+    def whereabouts(self, name: str) -> str:
+        """`here`, then where the others are, where one can go, and how."""
+        area = dict(self.start)
+        for ln in self.record():
+            if ln.get('moved'):
+                area[ln['by']] = ln.get('area') or ln['at']
+        away = [p for p in self.start if p != name and p not in self.with_(name)]
+        # The headings of places.md are the places; what is under a place has
+        # a lower heading.
+        places = [ln[3:].strip() for ln in self._text('places.md').splitlines()
+                  if ln.startswith('## ')]
+        return '\n'.join(filter(None, [
+            self.here(name),
+            away and 'The others: ' + '; '.join(f'{p} is at {area[p]}' for p in away) + '.',
+            places and f"Places to go: {'; '.join(places)}. An ordinary place elsewhere will do too.",
+            'To go, say so as something you do: go to Hogsworth, to the library. '
+            'It takes no time worth telling.']))
+
     # ---- what happens ----
-    def _ask(self, backend, which: str, blocks: list, check, name: str = '') -> dict:
+    def _moved(self, line: dict, name: str, m: dict) -> dict:
+        at = f"{str(m['place']).strip()}, {str(m['at']).strip()}"
+        return {**line, 'place': at, 'by': name, 'what': '', 'who': [], 'moved': True, 'at': at,
+                'area': str(m['place']).strip(), 'near': [p for p in m['near'] if p != name]}
+
+    def _ask(self, backend, instruction: str, blocks: list, check) -> dict:
         text = '\n\n'.join(f'===== {h} =====\n{t or "Nothing."}' for h, t in blocks)
-        prompt = text + '\n\n' + _PROMPTS[which].replace('<<name>>', name)
+        prompt = f'{text}\n\n{instruction}'
         why = ''
         for attempt in (1, 2):
-            raw = backend.chat([{'role': 'user', 'content': prompt + why}],
-                               max_tokens=8000, is_json=True, reasoning_effort='low')
+            try:
+                raw = backend.chat([{'role': 'user', 'content': prompt + why}],
+                                   max_tokens=8000, is_json=True, reasoning_effort='low',
+                                   timeout_s=ANSWER_WITHIN)
+            except (requests.RequestException, RuntimeError) as e:
+                logger.error(f'places: the model did not answer: {e!r}')
+                raise NothingHappened() from e
             answer = raw if isinstance(raw, dict) else repair_json_string(raw or '')
             try:
                 check(answer)
                 return answer
             except (KeyError, TypeError, ValueError, AttributeError) as e:
-                logger.warning(f'places: answer {attempt} of 2 to `{which}` not usable: {e!r}')
+                logger.warning(f'places: answer {attempt} of 2 not usable: {e!r}')
                 why = f'\n\nAn earlier answer could not be used: {e}. Answer again in full.'
         raise NothingHappened()
 
     def _blocks(self, record: list, now: datetime) -> list:
+        # The whole record: what is not shown is no longer so. It only grows
+        # at its end, so the server has most of the prompt already.
         lines = [f"[{ln['time'][:16].replace('T', ' ')}, {ln['place']}] {ln['what']} "
                  f"(taken in by {', '.join(ln['who']) or 'nobody'})"
-                 for ln in record if ln.get('what')][-RECORD_SHOWN:]
+                 for ln in record if ln.get('what')]
         return [('THE RECORD', '\n'.join(lines)),
-                ('WHERE EVERYONE IS', '\n'.join(f'{p}: {a}' for p, a in self.where(record).items())),
+                ('WHERE EVERYONE IS', '\n'.join(
+                    f"{p}: {a} (with {', '.join(self.with_(p, record)) or 'none of the others'})"
+                    for p, a in self.where(record).items())),
                 ('THE TIME', f'{now:%A %-d %B %Y, %H:%M}')]
+
+    def _known(self, names: list) -> None:
+        unknown = [w for w in names if w not in self.start]
+        if unknown:
+            raise ValueError(f'not people in WHERE EVERYONE IS: {unknown}')
 
     def _check(self, answer: dict) -> None:
         for h in answer['happened']:
-            unknown = [w for w in h['who'] if w not in self.start]
-            if unknown:
-                raise ValueError(f'not people in WHERE EVERYONE IS: {unknown}')
-            if not h.get('said') and not str(h['what']).strip():
+            self._known(h['who'])
+            if not str(h['what']).strip():
                 raise ValueError('an entry says nothing')
 
     def act(self, backend, name: str, do: str = '', say: str = '', now: datetime = None) -> str:
@@ -157,55 +238,68 @@ class Places:
 
         def check(a):
             self._check(a)
-            said = [h for h in a['happened'] if h.get('said')]
-            if len(said) != (1 if say else 0):
-                raise ValueError(f'{len(said)} entries have "said": true; there must be '
-                                 f'{"exactly one" if say else "none"}')
-            if not str(a['at']).strip():
-                raise ValueError('"at" is empty')
+            self._known(a['near'] + (a['words']['heard_by'] if say else []))
+            if not str(a['place']).strip() or not str(a['at']).strip():
+                raise ValueError('"place" or "at" is empty')
 
         with self.lock():
             now = now or datetime.now()
             record = self.record()
             before = self.where(record)[name]
-            a = self._ask(backend, 'act', [
+            instruction = '\n\n'.join(_PROMPTS[p] for p in (['act', 'words'] if say else ['act']))
+            a = self._ask(backend, instruction.replace('<<name>>', name), [
                 ('THE PLACES', self._text('places.md')),
                 ('WHAT IS NOT KNOWN', self._text('hidden.md')),
                 *self._blocks(record, now),
                 (f'WHAT {name} DOES NOW', '\n'.join(filter(None, [
-                    do and f'Sets out to do: {do}', say and f'Says: "{say}"'])))], check, name)
-            at = str(a['at']).strip()
+                    do and f'Sets out to do: {do}', say and f'Says: "{say}"'])))], check)
+            line = {'time': now.isoformat(timespec='seconds'), 'by': name}
+            moved = self._moved(line, name, a)
+            happened = a['happened']
             # The model may forget that a person sees what they themselves do.
-            if not any(name in h['who'] or h.get('said') for h in a['happened']):
-                for h in a['happened']:
-                    h['who'].append(name)
-            lines = []
-            for h in a['happened']:
-                who = list(dict.fromkeys(([name] if h.get('said') else []) + h['who']))
-                lines.append({'time': now.isoformat(timespec='seconds'), 'place': at, 'by': name,
-                              'what': f'{name}: "{say}"' if h.get('said') else str(h['what']).strip(),
-                              'who': who})
-            if at != before:
-                lines.append({'time': now.isoformat(timespec='seconds'), 'place': at, 'by': name,
-                              'what': '', 'who': [], 'moved': True, 'at': at})
+            if not any(name in h['who'] for h in happened):
+                happened = [{**h, 'who': [name, *h['who']]} for h in happened]
+            if say:
+                after = a['words'].get('after')
+                happened.insert(after if isinstance(after, int) else len(happened),
+                                {'what': f'{name}: "{say}"',
+                                 'who': list(dict.fromkeys([name, *a['words']['heard_by']]))})
+            lines = [{**line, 'place': moved['at'], 'what': str(h['what']).strip(), 'who': h['who']}
+                     for h in happened]
+            if moved['at'] != before or set(moved['near']) != set(self.with_(name, record)):
+                lines.append(moved)
             self._add(lines)
             seen = self.seen(name)
             text = self._told(name, seen['told'])
-            seen['told'] = len(self.record())
+            seen['told'] = self.record()[-1]['id'] if self.record() else 0
             self._save_seen(name, seen)
         return f'{text or "Nothing came of it that you could see or hear."}\n\n{self.here(name)}'
 
+    def _befalls(self, backend, which: str, text: str, record: list, now: datetime) -> list:
+        """The entries for something that nobody here does."""
+        def check(a):
+            self._check(a)
+            for m in a.setdefault('moved', []):
+                self._known([m['name'], *m['near']])
+                str(m['place']), str(m['at'])
+        a = self._ask(backend, _PROMPTS[which], [
+            ('THE PLACES', self._text('places.md')), *self._blocks(record, now),
+            ('WHAT IS WRITTEN NOW', text)], check)
+        line = {'time': now.isoformat(timespec='seconds'), 'by': ''}
+        return ([{**line, 'place': '', 'what': str(h['what']).strip(), 'who': h['who']}
+                 for h in a['happened']] + [self._moved(line, m['name'], m) for m in a['moved']])
+
     def happens(self, backend, text: str, now: datetime = None) -> None:
         with self.lock():
-            now = now or datetime.now()
-            record = self.record()
-            a = self._ask(backend, 'happens', [
-                ('THE PLACES', self._text('places.md')), *self._blocks(record, now),
-                ('WHAT HAPPENS NOW', text)], self._check)
-            at = self.where(record)
-            self._add([{'time': now.isoformat(timespec='seconds'), 'by': '',
-                        'place': at[h['who'][0]] if h['who'] else '',
-                        'what': str(h['what']).strip(), 'who': h['who']} for h in a['happened']])
+            self._add(self._befalls(backend, 'happens', text, self.record(), now or datetime.now()))
+
+    def correct(self, backend, text: str, now: datetime = None) -> None:
+        """Put the record right by adding to it. Nobody takes it in."""
+        now = now or datetime.now()
+        with self.lock():
+            lines = self._befalls(backend, 'correct', text, self.record(), now)
+            self._add([{'time': now.isoformat(timespec='seconds'), 'by': '', 'place': 'CORRECTION',
+                        'what': text, 'who': []}, *[ln for ln in lines if ln.get('moved')]])
 
     def _enter_due(self, now: datetime) -> None:
         """Enter what was set to happen by now and has not been entered."""
@@ -214,17 +308,27 @@ class Places:
             return
         record = self.record()
         done = {ln.get('due') for ln in record}
-        at = self.where(record)
         for d in json.loads(file.read_text()):
             when = datetime.fromisoformat(d['at'])
             key = f"{d['at']} {d['what']}"
             # A thing missed by more than an hour (the computer was off) did
-            # not reach anyone.
-            if key in done or not when <= now < when + timedelta(hours=1):
+            # not reach anyone. That it was missed is entered once.
+            if key in done or now < when:
                 continue
-            who = d.get('who') or [p for p, a in at.items() if a.startswith(d['in'])]
-            self._add([{'time': now.isoformat(timespec='seconds'), 'by': '',
-                        'place': d.get('in', ''), 'what': d['what'], 'who': who, 'due': key}])
+            line = {'time': now.isoformat(timespec='seconds'), 'by': '', 'place': d.get('in', '')}
+            if now >= when + timedelta(hours=1):
+                logger.warning(f'places: missed, and reached nobody: {key}')
+                self._add([{**line, 'what': '', 'who': [], 'due': key, 'missed': True}])
+                continue
+            lines = [{**line, 'what': d['what'], 'who': d.get('who')}]
+            if not d.get('who'):    # who is there to see it is for the model to say
+                self._backend = self._backend or local_model()
+                text = f"At {d['in']}, for whoever of them is there, and for nobody if none is: {d['what']}"
+                try:
+                    lines = self._befalls(self._backend, 'happens', text, record, now)
+                except NothingHappened:
+                    continue    # asked again at the next look
+            self._add([{**ln, 'due': key} for ln in lines or [{**line, 'what': '', 'who': []}]])
 
     # ---- what a person is told ----
     def _mine(self, name: str, after: int) -> list:
@@ -251,7 +355,7 @@ class Places:
             if limit and len(seen['turns']) >= TURNS_PER_HOUR:
                 return ''
             text = lull or self._told(name, seen['told'])
-            seen['told'] = len(self.record())
+            seen['told'] = self.record()[-1]['id'] if self.record() else 0
             seen['turns'].append(now.isoformat())
             self._save_seen(name, seen)
         return text
@@ -260,8 +364,7 @@ class Places:
         """That it has gone quiet, once for each silence and person, when
         others are there. Whoever acted longest ago is asked first."""
         record = self.record()
-        at = self.where(record)
-        others = [p for p, place in at.items() if p != name and place == at[name]]
+        others = self.with_(name, record)
         mine = [ln for ln in record if ln['what'] and name in ln['who']]
         if not others or not mine or seen.get('lull') == mine[-1]['id']:
             return ''

@@ -117,7 +117,7 @@ in `src/chat/tools.py`.
 | `history_timestamps` | false | Each history turn shows its local time |
 | `substrate_setup` | false | The substrate line names the running sensors and when the record with the user begins |
 | `hop_budget` | code default | Agent-to-agent legs allowed in one exchange |
-| `lived_sensors` | `{}` | Sensors whose reports the character lives through in a shared world, as `{name: true or false}`. Memories are shown on these turns and the reflection made for conversations does not run. `true`: what stays with the character is saved after the turn. See `src/places/places.py` |
+| `lived_sensors` | `{}` | Sensors whose reports the character lives through in a shared world, as `{name: recall}` or `{name: recall_and_save}`. Memories are shown on these turns and the reflection made for conversations does not run. `recall_and_save`: what stays with the character is also saved after the turn. Any other value is an error. See `src/places/places.py` |
 | `benchmark_mode` | false | Run post-turn reflection inline, for harnesses that need deterministic ordering |
 
 ### `concerns` — seed concerns

@@ -4,18 +4,21 @@
 # Run weekly by the user timer jill-backup.timer. It is personal data: it goes
 # to /data only, never into git.
 #
-#   src/scripts/backup_jill.sh [source folder] [backup folder on /data]
+# The daily timer places-backup.timer uses it for scenarios/draconia_chat, with
+# sixty copies kept.
+#
+#   src/scripts/backup_jill.sh [source folder] [backup folder on /data] [copies kept]
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SOURCE="${1:-$REPO/scenarios/jill_chat}"
 DEST="${2:-/data/jill_backup}"
-KEEP=4
+KEEP="${3:-4}"
 TRIES=5
 
 fail() {
     echo "$(date '+%F %T') FAILED: $1" >&2
-    notify-send -u critical "Jill's backup failed" "$1" || true
+    notify-send -u critical "Backup of $(basename "$SOURCE") failed" "$1" || true
     exit 1
 }
 

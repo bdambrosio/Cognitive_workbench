@@ -1,11 +1,12 @@
-"""act: do or say something where you are. The world is src/places/places.py."""
+"""act: do or say something where you are; with neither, be told where
+everybody is and where one can go. The world is src/places/places.py."""
 from places.places import NothingHappened, Places
 
 
 def react_invoke(args, *, character_name, backend, logger=None, **_):
     do, say = (str(args.get(k) or '').strip() for k in ('do', 'say'))
     if not do and not say:
-        return {'status': 'error', 'text': 'Give `do`, `say` or both.'}
+        return {'status': 'ok', 'text': Places().whereabouts(character_name)}
     try:
         return {'status': 'ok', 'text': Places().act(backend, character_name, do, say)}
     except NothingHappened:

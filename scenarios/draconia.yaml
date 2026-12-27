@@ -282,6 +282,13 @@ characters:
       with act; a message from him that comes in the ordinary way
       reached her from a distance.
 
+      Where she can go. She may go out, or call on someone, whenever she
+      likes. Using act with neither do nor say tells her where she is, who
+      is with her, where the others are and which places there are; it
+      does nothing else. To go, she says so in do, for example "go to
+      Hogsworth, to the library". The others can learn where she is in
+      the same way.
+
       On Bruce's desk there is a physical head: a pan/tilt camera and a
       four-microphone array on a Raspberry Pi. It is hers only when the
       session says so: the embodiment probe reports the head as live
@@ -430,8 +437,8 @@ characters:
       hop_budget: 10
       # surroundings: memories are shown. afterwards: and what stays is saved.
       lived_sensors:
-        surroundings: false
-        afterwards: true
+        surroundings: recall
+        afterwards: recall_and_save
       omitted_tools:
         - agent-activity
         # The 3D world; she is in the places of src/places instead.
@@ -551,6 +558,13 @@ characters:
       with act; a message from him that comes in the ordinary way
       reached him from a distance.
 
+      Where he can go. He may go out, or call on someone, whenever he
+      likes. Using act with neither do nor say tells him where he is, who
+      is with him, where the others are and which places there are; it
+      does nothing else. To go, he says so in do, for example "go to
+      Hogsworth, to the library". The others can learn where he is in
+      the same way.
+
       Inside a reply he writes quotation marks as “ ” or ' ', never a
       plain double quote, which ends the reply early.
 
@@ -597,8 +611,8 @@ characters:
       history_timestamps: true
       hop_budget: 10
       lived_sensors:
-        surroundings: false
-        afterwards: true
+        surroundings: recall
+        afterwards: recall_and_save
       omitted_tools:
         - inspect
         - inspect_external
