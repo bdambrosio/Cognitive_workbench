@@ -203,3 +203,20 @@ def test_silent_turn_from_a_peer_still_writes_its_memory():
     written = []
     _reflecting_loop(written)._post_turn_work('Jack', False, None, False, True)
     assert ('memory', 'An email from a shop arrived.') in written
+
+
+def test_what_is_lived_through_is_kept_by_its_own_step_and_not_as_facts_about_a_user():
+    """chat.lived_sensors: nothing said aloud, and the memory is still kept;
+    the chat reflection's user concern is not written. A lived sensor listed
+    as false keeps nothing: the whole is kept once it is over."""
+    from types import SimpleNamespace
+    written = []
+    loop = _reflecting_loop(written)
+    loop._lived_sensors = {'sensor:afterwards': True, 'sensor:surroundings': False}
+    loop.config = {'character': 'A grown man.'}
+    loop._llm_generate = lambda *a, **k: SimpleNamespace(
+        success=True, text='{"memories": ["I gave her the book."]}')
+    loop._post_turn_work('sensor:surroundings', False, None, True, True)
+    assert written == []
+    loop._post_turn_work('sensor:afterwards', False, None, True, True)
+    assert written == [('memory', 'I gave her the book.')]

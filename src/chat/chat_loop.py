@@ -414,6 +414,14 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # state. Off by default; opt-in via scenario YAML for harnesses like
         # bench/introspective_fidelity that need deterministic ordering.
         self.benchmark_mode = bool((character_config.get('chat') or {}).get('benchmark_mode', False))
+        # Sensors whose reports are things the character lives through in a
+        # shared world, not data pushed at it: {sensor name: whether what
+        # stays with the character is saved after the turn}. Memories are shown
+        # on these turns, and the chat reflection, which looks for facts about
+        # a user, does not run. Empty (the default): every sensor is data.
+        self._lived_sensors: Dict[str, bool] = {
+            SENSOR_SOURCE_PREFIX + str(k): bool(v) for k, v in
+            ((character_config.get('chat') or {}).get('lived_sensors') or {}).items()}
         # Autonomous concern firing (Phase C). Off by default so existing
         # benchmarks and chat scenarios behave identically — only flips on
         # when the launcher is invoked with --autonomy. Gated at the
@@ -2287,7 +2295,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # sample of 16 of the other 76, 12 recorded only that an email
             # had arrived. `silent` is passed in because this job runs
             # after the turn, when a later turn may have begun.
-            if from_sensor:
+            if source in getattr(self, '_lived_sensors', {}):
+                if self._lived_sensors[source]:
+                    _stage('what_stays', self._remember_what_passed, source)
+            elif from_sensor:
                 _stage('reflection', self._reflect_and_remember, source,
                        HUMAN_COUNTERPART, not silent)
             else:
@@ -2522,7 +2533,9 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         self_started = autonomous and not (
             self._current_turn or {}).get('counterpart')
         self._recall_read_none_kept = None
-        if self_started or from_sensor:
+        if from_sensor and source in self._lived_sensors:
+            recall = self._recall(text, k=5)
+        elif self_started or from_sensor:
             recall = []
         elif autonomous:
             recall = self._recall(text, k=3)
