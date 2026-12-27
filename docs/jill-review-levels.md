@@ -94,18 +94,22 @@ while the code ran.
 **What it means at each level.** A change that would be level 1 or 2 becomes
 level 2 or 3. A level 3 change stays at level 3, and the requirements below
 are added. The proposal also includes:
-- **Snapshot.** Copy `scenarios/jill_chat/Jill/` and
-  `scenarios/jill_chat/resources/Jill/` immediately before the restart. The
-  second holds her infospace (`resources.json` and its FAISS indexes), which
-  includes her concerns and notes. If anything else she recalls lives
-  outside those two directories, the proposal names it and copies it too.
-- **Rollback.** How to return to the snapshot, and what would be lost from
-  the time since it was taken.
+- **Snapshot, only if Bruce wants one.** Ask him whether to make a snapshot
+  before the change; do not make one unasked. (Changed by Bruce,
+  2026-12-26: until then every such change required one.) If he says yes,
+  copy `scenarios/jill_chat/Jill/` and `scenarios/jill_chat/resources/Jill/`
+  immediately before the restart. The second holds her infospace
+  (`resources.json` and its FAISS indexes), which includes her concerns and
+  notes. If anything else she recalls lives outside those two directories,
+  the proposal names it and copies it too.
+- **Rollback.** What a revert of the code would leave behind in what she has
+  stored. With a snapshot, also how to return to it, and what would be lost
+  from the time since it was taken.
 - **Contamination check.** The trial measure includes a check that bad
   writes have not entered her later prompts.
 
 There is no standing mechanism to quarantine or mark bad writes. A proposal
-may add one for its own change when the snapshot and rollback are not enough.
+may add one for its own change when the measures above are not enough.
 
 ## For every level 2 or 3 proposal
 

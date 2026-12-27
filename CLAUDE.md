@@ -176,9 +176,9 @@ The levels:
 3. **Ask her before, and Bruce reads the diff before the restart.**
 
 A change to what she stores is reviewed one level higher. A level 3 change
-stays at level 3, and the stored-state requirements are added: a snapshot
-and a rollback plan. The reason is that a revert undoes the code, not what
-she wrote while it ran.
+stays at level 3, and the stored-state requirements are added. The reason is
+that a revert undoes the code, not what she wrote while it ran. Before such a
+change, ask Bruce whether to make a snapshot; do not make one unasked.
 
 Before reaching her, a level 2 or 3 proposal gets a fresh-context review.
 Her final rejection after negotiation is definitive unless Bruce later
