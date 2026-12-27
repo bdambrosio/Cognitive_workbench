@@ -384,8 +384,8 @@ def memory_page(p: Person, note: str, private: Private) -> str:
             + box('What this does not say', f'That a memory came to mind means {E(p.name)} was shown it, not that it is why {E(p.name)} answered so.'))
 
 
-#: Entries of the record listed at once.
-ENTRIES = 80
+#: Turns listed at once in the world view.
+TURNS = 80
 
 
 def world_page(people: dict, folder: Path, at: datetime = None) -> str:
@@ -408,11 +408,28 @@ def world_page(people: dict, folder: Path, at: datetime = None) -> str:
         seq = p and next((s for s, x in sorted(p.turns.items()) if ts <= when(x['ts'])), None)
         return f'<a href="{E(url(who=p.name, turn=seq))}">{E(p.name)} {seq}</a>' if seq else f'<span>{E(ln.get("by") or "the world")}</span>'
     told = [ln for ln in record if ln['what']]
-    out.append(box(f'What happened: {len(told):,} entries' + (f', the last {ENTRIES}' if len(told) > ENTRIES else ''),
-        '<p class="tag">Newest first. Open an entry to read it.</p><ul class="life">' + ''.join(
-            f'<li><time>{datetime.fromisoformat(ln["time"]):%a %H:%M:%S}</time>{maker(ln)}<div>'
-            + (LEFT_OUT if ln.get('private') else fold(f'{ln.get("place") or "somewhere"}; taken in by {", ".join(ln["who"]) or "nobody"}', pre(ln['what']))) + '</div></li>'
-            for ln in told[:-ENTRIES - 1:-1]) + '</ul>'))
+    # The entries of one turn in one place are one line of the list.
+    groups = []
+    for ln in told:
+        key = (maker(ln), ln.get('place'))
+        if groups and groups[-1][0] == key and ln.get('by'):
+            groups[-1][1].append(ln)
+        else:
+            groups.append((key, [ln]))
+    clock = lambda ln: f'{datetime.fromisoformat(ln["time"]):%H:%M:%S}'
+
+    def shown(place, lines):
+        hidden = sum(bool(ln.get('private')) for ln in lines)
+        if hidden == len(lines):
+            return LEFT_OUT
+        n = len(lines)
+        return fold(f'{place or "somewhere"}: {n} entr{"y" if n == 1 else "ies"}' + (f', {hidden} private' if hidden else ''), ''.join(
+            f'<p class="tag">{clock(ln)} {LEFT_OUT}</p>' if ln.get('private') else
+            f'<p class="tag">{clock(ln)}, taken in by {E(", ".join(ln["who"]) or "nobody")}</p>{pre(ln["what"])}' for ln in lines))
+    out.append(box(f'What happened: {len(told):,} entries' + (f', the last {TURNS} turns' if len(groups) > TURNS else ''),
+        '<p class="tag">Newest turn first. Open one to read it, oldest entry first.</p><ul class="life">' + ''.join(
+            f'<li><time>{datetime.fromisoformat(lines[0]["time"]):%a %H:%M:%S}</time>{who}<div>{shown(place, lines)}</div></li>'
+            for (who, place), lines in groups[:-TURNS - 1:-1]) + '</ul>'))
     if not at:
         done = {ln.get('due') for ln in whole}
         due = [d for d in (json.loads((folder / 'due.json').read_text()) if (folder / 'due.json').exists() else [])

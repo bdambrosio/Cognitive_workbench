@@ -100,6 +100,7 @@ def test_nothing_marked_private_is_on_any_page_and_the_rest_still_is(tmp_path):
         {'who': 'Ann', 'view': 'memory', 'id': 'Note_1'}, {'who': 'Ben', 'view': 'memory', 'id': 'Note_7'})]
 
     assert not [i for i, x in enumerate(pages) if 'SECRET' in x]
+    assert pages[0].count('something private') >= 1
     assert 'Lovely punch tonight.' in v.page(w, {'who': 'Ann', 'turn': '1'})
     assert 'Shall we dance again?' in v.page(w, {'who': 'Ann', 'turn': '3'})
     assert 'Shall we dance again?' in pages[0]
