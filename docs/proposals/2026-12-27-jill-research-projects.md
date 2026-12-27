@@ -56,7 +56,6 @@ hosted model. Revert at the end if Bruce had to manage two of the three himself.
 revert: take `src/tools_projects` out of `tool_dirs` and restart. Projects stay on disk and
 can still be run from the command line.
 
-**Stored state.** Reports become ordinary turns, so she may keep memories of them. Take a
-snapshot of `scenarios/jill_chat/Jill/` and `scenarios/jill_chat/resources/Jill/` before the
-restart. At the end of the trial, check that no memory states a project's finding with more
+**Stored state.** Reports become ordinary turns, so she may keep memories of them. No
+snapshot is taken before the restart (Bruce, 2026-12-26). At the end of the trial, check that no memory states a project's finding with more
 certainty than its report does.
