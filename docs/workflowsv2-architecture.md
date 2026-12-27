@@ -404,8 +404,8 @@ browser. The public site is the static folder `site/`.
   documents are not in its list.
 - **World sweep.** `sweep_worlds.py` lists, and with `--delete` removes,
   worlds under `scenarios/` older than `--days` (default 30), keeping names
-  that start `jill_`, `post_`, `client_` (the intake worlds), `intake_`,
-  `demo_` or `consult_`. It never touches run or merged directories.
+  that start `jill_`, `draconia_`, `factorio_`, `post_`, `client_` (the intake
+  worlds), `intake_`, `demo_` or `consult_`. It never touches run or merged directories.
 
 ## Routes
 
