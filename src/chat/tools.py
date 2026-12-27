@@ -545,7 +545,10 @@ class ToolsMixin:
                 "delivered back to that agent automatically; agent-say would "
                 "double-send. Exchanges carry a hard hop budget, so long ping-pong "
                 "conversations get cut off: make each message complete and "
-                "self-contained rather than chatty."))
+                "self-contained rather than chatty."
+                + (" With `\"private\": true` Bruce is not shown what it says, only that "
+                   "something private was sent; the one it goes to can read it."
+                   if getattr(self, '_lived_sensors', None) else "")))
         # Self-minted concerns (2026-09-10, agreed with Jill). Offered in every
         # turn since 2026-09-22, fires included; live since 2026-10-04.
         from chat.concerns import (_MINT_RHYTHM_MIN_HOURS, _MINT_RHYTHM_MAX_HOURS,
@@ -846,7 +849,11 @@ class ToolsMixin:
             "this run. If you owe work you have not started, either start it now or exit "
             "with `yield`; do NOT `respond` with a progress report on work that has not "
             "happened. Saying 'I haven't started this yet' is always available and always "
-            "better than inventing a status."))
+            "better than inventing a status."
+            + (" When you answer one of the others, `\"private\": true` keeps what you write "
+               "from Bruce's screen. An answer to a private message is private unless you "
+               "put `\"private\": false`. What you write to Bruce himself cannot be private."
+               if getattr(self, '_lived_sensors', None) and getattr(self, '_peers', None) else "")))
         from chat.react import REACT_MAX_ITERS
         tools.append(("yield",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"yield\", "

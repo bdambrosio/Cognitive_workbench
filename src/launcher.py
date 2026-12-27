@@ -57,6 +57,19 @@ logging.basicConfig(
 logger = logging.getLogger('launcher')
 
 
+def without_words(record: logging.LogRecord) -> bool:
+    """A filter for `private_log: true` in a scenario: what characters say,
+    write and remember stays out of the log and off the console. INFO lines are
+    dropped, except those on time and tokens. Warnings can quote a memory or a
+    concern, so only the place in the code is kept. Errors stay as they are."""
+    if record.name in ('launcher', 'chat.backend.usage') or record.levelno >= logging.ERROR:
+        return True
+    if record.levelno < logging.WARNING:
+        return False
+    record.msg, record.args = f'warning at {record.module}.py:{record.lineno}, text left out (private_log)', None
+    return True
+
+
 # ---------------------------------------------------------------------------
 # YAML parsing
 # ---------------------------------------------------------------------------
@@ -870,6 +883,9 @@ def main():
             parser.error("--affect and --outputs have fixed ports and cannot be "
                          "used with a scenario that sets port_offset")
         apply_port_offset(port_offset)
+    if config_data.get('private_log'):
+        for handler in (console_handler, file_handler):
+            handler.addFilter(without_words)
     if config_data.get('post_turn_workers') is not None:
         from chat.chat_loop import set_post_turn_workers
         set_post_turn_workers(int(config_data['post_turn_workers']))

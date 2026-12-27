@@ -31,7 +31,7 @@ if _SRC_DIR not in sys.path:
 _REPO_ROOT = os.path.dirname(_SRC_DIR)
 
 from chat.background import NEVER_IN_A_LIMITED_TURN  # noqa: E402
-from utils.json_utils import (repair_json_string,  # noqa: E402
+from utils.json_utils import (is_marked, repair_json_string,  # noqa: E402
                               unparseable_action_note)
 
 logger = logging.getLogger('chat_loop')
@@ -413,6 +413,11 @@ class ReactMixin:
                     'with the document as it stands.\n' + text)
         return 'OK: ' + text
 
+    def _is_private(self, action: Dict[str, Any]) -> bool:
+        """Whether an action carries the private mark. Only characters in a
+        shared world have it (chat.lived_sensors)."""
+        return bool(getattr(self, '_lived_sensors', None)) and is_marked(action.get('private'))
+
     def _emit_status(self, msg: str) -> None:
         """Overwrite the current terminal line with a transient status.
         No-op when stdout isn't a TTY (logs / piped output) — printed
@@ -707,7 +712,15 @@ class ReactMixin:
                 return self._interrupted_exit(i, log, iters)
 
             tool = action.get('tool')
-            if tool == 'respond':
+            # A private answer to somebody who is not a character would be
+            # shown to them; it is refused below and the character told.
+            to_peer = source in (getattr(self, '_peers', None) or [])
+            private = self._is_private(action)
+            unprivate = (tool == 'respond' and private and not to_peer
+                         and bool(str(action.get('text') or '').strip()))
+            if tool == 'respond' and not unprivate:
+                if to_peer and 'private' in action:
+                    self._turn_private = private
                 text = self._resolve_react_value(action.get('text', ''), log)
                 logger.info(f"[{self.character_name}] ReAct iter {i+1}: respond ({len(text)} chars)")
                 # Published beside the reply for the desktop popups
@@ -729,7 +742,8 @@ class ReactMixin:
                 # canvas page request a URL chosen by whoever wrote the
                 # mail the turn read.
                 if (not did_display and text and text.strip()
-                        and not self._turn_is_limited()):
+                        and not self._turn_is_limited()
+                        and not (to_peer and self._turn_private)):
                     try:
                         self._canvas.set_content(text, fmt='markdown')
                     except Exception as e:
@@ -769,7 +783,7 @@ class ReactMixin:
             # giant payloads in the publisher state. Sort keys so equivalent
             # actions hash the same regardless of dict ordering.
             _tool_args_sig = json.dumps(
-                {k: v for k, v in action.items() if k != 'tool'},
+                {} if private else {k: v for k, v in action.items() if k != 'tool'},
                 sort_keys=True, default=str)[:200]
             self._affect.set_tool(tool, args_sig=_tool_args_sig)
             if tool == 'recall':
@@ -793,7 +807,11 @@ class ReactMixin:
             # New tools must follow the same convention. See src/chat/
             # CLAUDE.md for the author-facing rule.
             # ----------------------------------------------------------
-            if tool in _REACT_TOOLS and tool != 'respond' and \
+            if unprivate:
+                obs = ("ERROR: not sent. What you put in respond on this turn goes to "
+                       "Bruce's screen, so it cannot be private. Send it without "
+                       "`private`, or end with an empty respond.")
+            elif tool in _REACT_TOOLS and tool != 'respond' and \
                     tool in set(getattr(self, '_omitted_tools', None) or []):
                 # A built-in this character omits (scenario `omitted_tools`).
                 # The catalog already leaves it out; this stops it running
@@ -857,7 +875,7 @@ class ReactMixin:
             elif tool == 'agent-say':
                 to = str(action.get('to') or '')
                 msg_text = self._resolve_react_value(action.get('text', ''), log)
-                obs = self._run_agent_say(to, msg_text)
+                obs = self._run_agent_say(to, msg_text, private=private)
             elif tool == 'mint':
                 obs = self._run_mint(
                     self._resolve_react_value(action.get('text', ''), log),

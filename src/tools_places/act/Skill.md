@@ -4,6 +4,7 @@ description: Do or say something in the place where you are, in person. This is 
 args:
   do: optional string. What you set out to do, plainly, for example `open the third box and lift out what is on top`, `go down to the garden`, `go to Hogsworth, to the library`. Put no thoughts or feelings in it, and nothing that somebody else does.
   say: optional string. The exact words you say aloud, without quotation marks around them. Say in `do` if you say them quietly or to one person.
+  private: optional true. Bruce's screens then show that you did something private, and not what you did or said. It does not change who is near enough to see or hear you, Bruce included if he is there; they are told that you marked it. Where you are is not hidden. An answer to something private that only those who shared it take in is private too, unless you put false.
 ---
 
 # act

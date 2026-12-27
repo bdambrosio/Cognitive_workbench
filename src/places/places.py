@@ -75,6 +75,16 @@ def local_model():
     return backend_from_llm_config({'server': 'local', 'reasoning_levels': 'model'})
 
 
+#: For this long after something private, what a person does is taken for an
+#: answer to it when nobody else takes it in. See Places._circle.
+ANSWERED_WITHIN = timedelta(minutes=5)
+
+
+def as_told(entry: dict) -> str:
+    """An entry as the people it reached read it: they can see the mark."""
+    return entry['what'] + (' (marked private)' if entry.get('private') else '')
+
+
 class Places:
     def __init__(self, where: Path = None, backend=None):
         self.dir = Path(where or folder())
@@ -108,7 +118,7 @@ class Places:
                 # One damaged line must not stop everybody. It stays in the file.
                 if ln not in _damage_logged:
                     _damage_logged.add(ln)
-                    logger.error(f'places: damaged line in {file} passed over: {ln[:200]!r}')
+                    logger.error(f'places: damaged line in {file} passed over ({len(ln)} characters)')
         return out
 
     def _add(self, lines: list) -> None:
@@ -187,7 +197,7 @@ class Places:
         mine = [ln for ln in record if ln['what'] and name in ln['who'] and ln['id'] <= seen['told']
                 and (ln['id'] > seen['closed'] or ln['time'] > day_ago)]
         events = [ln for ln in mine[:-LATELY] if not ln.get('by')][-EVENTS:]
-        mine = [f"[{datetime.fromisoformat(ln['time']):%A %H:%M}] {ln['what']}" for ln in events + mine[-LATELY:]]
+        mine = [f"[{datetime.fromisoformat(ln['time']):%A %H:%M}] {as_told(ln)}" for ln in events + mine[-LATELY:]]
         away = writer in self.start and writer not in self.with_(name, record)
         return '\n'.join(filter(None, [
             self.here(name),
@@ -199,7 +209,7 @@ class Places:
         `lately` ends after LATELY entries, which in company is a few minutes:
         a rehearsed Potter was told he had not eaten six minutes after he had."""
         day_ago = (datetime.now() - timedelta(days=1)).isoformat()
-        return '\n'.join([f"[{datetime.fromisoformat(ln['time']):%A %H:%M}] {ln['what']}" for ln in self.record()
+        return '\n'.join([f"[{datetime.fromisoformat(ln['time']):%A %H:%M}] {as_told(ln)}" for ln in self.record()
                           if ln.get('by') == name and ln['time'] > day_ago
                           and not ln['what'].startswith(f'{name}: "')][-LATELY:])
 
@@ -275,9 +285,11 @@ class Places:
             if not str(h['what']).strip():
                 raise ValueError('an entry says nothing')
 
-    def act(self, backend, name: str, do: str = '', say: str = '', now: datetime = None) -> str:
+    def act(self, backend, name: str, do: str = '', say: str = '', now: datetime = None,
+            private: bool = None) -> str:
         """What came of it, as `name` took it in, with anything that reached
-        them before it and that they had not been told."""
+        them before it and that they had not been told. `private`: True or
+        False as the person marked it, None if they did not say."""
         do, say = (do or '').strip(), (say or '').strip()
 
         def check(a):
@@ -299,6 +311,8 @@ class Places:
                     do and f'Sets out to do: {do}', say and f'Says: "{say}"'])))], check)
             line = {'time': now.isoformat(timespec='seconds'), 'by': name}
             moved = self._moved(line, name, a)
+            if private:     # not where somebody goes, only what they do and say
+                line['private'] = True
             happened = a['happened']
             # The model may forget that a person sees what they themselves do.
             if not any(name in h['who'] for h in happened):
@@ -308,7 +322,9 @@ class Places:
                 happened.insert(after if isinstance(after, int) else len(happened),
                                 {'what': f'{name}: "{say}"',
                                  'who': list(dict.fromkeys([name, *a['words']['heard_by']]))})
-            lines = [{**line, 'place': moved['at'], 'what': str(h['what']).strip(), 'who': h['who']}
+            circle = self._circle(name, record, now) if private is None else set()
+            lines = [{**line, 'place': moved['at'], 'what': str(h['what']).strip(), 'who': h['who'],
+                      **({'private': True} if circle and set(h['who']) <= circle else {})}
                      for h in happened]
             if moved['at'] != before or set(moved['near']) != set(self.with_(name, record)):
                 lines.append(moved)
@@ -319,6 +335,18 @@ class Places:
                 seen['told'] = self.record()[-1]['id'] if self.record() else 0
                 self._save_seen(name, seen)
         return f'{text or "Nothing came of it that you could see or hear."}\n\n{self.here(name)}'
+
+    def _circle(self, name: str, record: list, now: datetime) -> set:
+        """Those who took in the last private thing that reached a person from
+        somebody else, if that was just now. An answer that only they take in
+        is private too, as an answer to a private letter is: three in ten
+        rehearsed answers were whispered back and left unmarked (2026-12-27)."""
+        for ln in reversed(record):
+            if now - datetime.fromisoformat(ln['time']) > ANSWERED_WITHIN:
+                break
+            if ln.get('private') and ln['by'] != name and name in ln['who']:
+                return set(ln['who'])
+        return set()
 
     def _befalls(self, backend, which: str, text: str, record: list, now: datetime) -> tuple:
         """For something that nobody here does: who takes it in, and an entry
@@ -388,7 +416,7 @@ class Places:
                 if ln['id'] > after and ln['what'] and name in ln['who']]
 
     def _told(self, name: str, after: int) -> str:
-        return '\n'.join(ln['what'] for ln in self._mine(name, after))
+        return '\n'.join(as_told(ln) for ln in self._mine(name, after))
 
     def news(self, name: str, now: datetime = None, limit: bool = True) -> str:
         """What reached a person since they were last told, or ''. Marks it
@@ -435,7 +463,7 @@ class Places:
         if now - datetime.fromisoformat(mine[-1]['time']) < LULL * turn:
             return ''
         seen['lull'] = mine[-1]['id']
-        return f"Nobody has said or done anything for a while. The last thing was: {mine[-1]['what']}"
+        return f"Nobody has said or done anything for a while. The last thing was: {as_told(mine[-1])}"
 
     def over(self, name: str, now: datetime = None) -> str:
         """All that has reached a person since the last time something was
@@ -453,7 +481,7 @@ class Places:
                     head = ln['place']
                     out.append(f"\n[{datetime.fromisoformat(ln['time']):%A %-d %B, %H:%M}"
                                + (f', {head}]' if head else ']'))
-                out.append(ln['what'])
+                out.append(as_told(ln))
             seen['closed'] = mine[-1]['id']
             self._save_seen(name, seen)
         return '\n'.join(out).strip()

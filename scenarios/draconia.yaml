@@ -37,6 +37,10 @@ port_offset: 10
 # of the others), for all characters together. The default is 2.
 post_turn_workers: 5
 
+# What the characters say, write and remember stays out of the run log. They can
+# mark things private, and the log would hold those too.
+private_log: true
+
 llm_config:
   sgl_model_path: null
   reasoning_parser: null

@@ -92,7 +92,7 @@ reads as guidance. Jill's asks whether system status was checked and what the
 user wants (`src/character_evaluator.py`). A character with
 `chat.lived_sensors` gets another one (`src/places/orientation.py`, prompt
 `orientation` in `src/places/prompts.md`): what is going on, the state of the
-body, what is asked of it, and, when somebody asks
+body, what the character feels drawn to, what is asked of it, and, when somebody asks
 about the past, what the record says.
 
 There are no energy meters. The model works out the body from the record, the
@@ -103,3 +103,27 @@ last day, because the last forty entries cover only a few minutes in company.
 Rehearsed 2026-12-27, one run each, two hours into an evening with supper laid
 and nobody having eaten: in the first ten minutes all five ate and sat down
 with this orientation, and none did with the assistant's.
+
+## The private mark
+
+`"private": true` on `act`, `agent-say`, or a `respond` to another character
+keeps the words from Bruce's screens. It does not change who sees or hears the
+thing, and the others are told that it was marked. An answer to a private
+message is private unless it says `"private": false`. So is an answer in person
+within five minutes, if nobody takes it in but those who took in the private
+thing. A `respond` to Bruce
+cannot be private: it is refused and the character is told.
+
+What honours it:
+
+- the command line, the popups and the canvas: `(something private, to Ron)`;
+- the turn viewer (`Private` in `src/turn_viewer.py`): a turn in which
+  something private was done or arrived is closed. A turn with something
+  private before the character shows what was openly said and done and none of
+  the thinking. Memories, concerns and views that followed are left out;
+- the run log, by `private_log: true` in the scenario;
+- `src/places/bruce.py` does not need to: it shows only what reached Bruce, and
+  if he is in the room and hears it, he has heard it.
+
+What it does not do: the files under `scenarios/` hold everything in plain
+text, and a character may repeat a private thing openly.

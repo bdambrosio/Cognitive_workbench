@@ -339,3 +339,82 @@ def test_an_exchange_in_the_shared_world_ends_at_its_limit_and_elsewhere_is_carr
                            _publish_agent_message=lambda *a: pytest.fail('sent past the limit'))
     ZenohMixin._route_reply_to_peer(loop, 'Ron', 'Cheers.', 10, 'x')
     assert spawned == carried
+
+
+def test_a_private_act_reaches_those_there_with_its_mark_and_going_somewhere_does_not_hide_where(world):
+    model = Model(did('Potter showed Draconia the letter.', 'Potter', 'Draconia', at='Hogsworth, the library', near=['Draconia'],
+                      heard_by=['Draconia']))
+    world.act(model, 'Potter', 'show her the letter', 'Read it.', now=T0, private=True)
+    lines = world.record()
+    assert [ln.get('private', False) for ln in lines if ln['what']] == [True, True]
+    assert not any(ln.get('private') for ln in lines if ln.get('moved'))
+    assert 'Potter: "Read it." (marked private)' in world.news('Draconia', now=T0)
+
+
+@pytest.mark.parametrize('came_private, action, screen, sent_private', [
+    (False, {'text': 'I miss home.'}, 'I miss home.', False),
+    (False, {'text': 'I miss home.', 'private': True}, '(something private, to Ron)', True),
+    (True, {'text': 'I miss home.'}, '(something private, to Ron)', True),
+    (True, {'text': 'I miss home.', 'private': False}, 'I miss home.', False),
+])
+def test_a_private_answer_reaches_the_other_and_no_screen(tmp_path, monkeypatch, came_private, action, screen, sent_private):
+    potter, out = _character(tmp_path, monkeypatch, [{'thought': 't', 'tool': 'respond', **action}])
+    potter._came_private = came_private
+    potter._process_user_turn('Ron', 'How are you?', False, hops=1, xid='x')
+    assert [p['text'] for k, p in out if k == 'cognitive/Potter/action'] == [screen]
+    letters = [json.loads(p['content']) for k, p in out if k == 'cognitive/Ron/sense_data']
+    assert [(x['text'], x.get('private', False)) for x in letters] == [('I miss home.', sent_private)]
+    assert ('I miss home.' in json.dumps([p for k, p in out if k != 'cognitive/Ron/sense_data'])) is not sent_private
+
+
+def test_what_is_marked_private_is_not_sent_to_bruce_and_the_character_is_told(tmp_path, monkeypatch):
+    seen = []
+    potter, out = _character(tmp_path, monkeypatch, [
+        {'thought': 't', 'tool': 'respond', 'text': 'I miss home.', 'private': True},
+        {'thought': 't', 'tool': 'respond', 'text': 'Fine, thanks.'}], seen)
+    potter._process_user_turn('User', 'How are you?', False)
+    assert [p['text'] for k, p in out if k == 'cognitive/Potter/action'] == ['Fine, thanks.']
+    assert 'cannot be private' in seen[-1]
+
+
+def _character(tmp_path, monkeypatch, actions, seen=None):
+    """Potter with a scripted model, and all that he publishes, by topic."""
+    from types import SimpleNamespace
+    from chat.chat_loop import ChatLoop
+    (tmp_path / 'p').mkdir()
+    (tmp_path / 'p' / 'people.json').write_text(json.dumps({'Potter': 'home', 'Ron': 'home'}))
+    monkeypatch.setenv('CW_PLACES', str(tmp_path / 'p'))
+    monkeypatch.setattr(ChatLoop, '_memory_dir', lambda self: tmp_path)
+    potter = ChatLoop('Potter', {
+        'llm_config': {'server_url': 'http://127.0.0.1:9', 'model': 'nvidia/Qwen3.8-Flash-Next-FP4-Local'},
+        'chat': {'lived_sensors': {'surroundings': 'recall'}}, 'peers': ['Ron'],
+        **{k: {'enabled': False} for k in ('orientation', 'discourse', 'reflection', 'attribution')}})
+    out, left = [], list(actions)
+    pub = lambda key: SimpleNamespace(put=lambda b: out.append((key, json.loads(b))))
+    potter._zenoh_session = SimpleNamespace(declare_publisher=pub)
+    potter._peer_pubs = {}
+    potter._action_pub = pub('cognitive/Potter/action')
+    potter._canvas = SimpleNamespace(new_turn=lambda: None, set_content=lambda text, fmt='': out.append(('canvas', {'text': text})))
+
+    def chat(messages, **k):
+        if seen is not None:
+            seen.append(json.dumps(messages))
+        return json.dumps(left.pop(0)) if left else ''
+    monkeypatch.setattr(potter.backend, 'chat', chat)
+    return potter, out
+
+
+@pytest.mark.parametrize('heard_by, marked, later, private', [
+    (['Potter'], None, 1, True),                    # answered under the breath
+    (['Potter', 'Bruce'], None, 1, False),          # said for others to hear
+    (['Potter'], False, 1, False),                  # she does not mind Bruce reading it
+    (['Potter'], None, 20, False),                  # another time
+])
+def test_an_answer_that_only_those_who_shared_a_private_thing_hear_is_private(world, heard_by, marked, later, private):
+    here = ['Draconia', 'Bruce']
+    world.act(Model(did('Potter leaned over.', 'Potter', 'Draconia', near=here, heard_by=['Draconia'])),
+              'Potter', '', 'I kept your letter.', now=T0, private=True)
+    world.act(Model(did('Draconia nodded.', 'Draconia', *heard_by, near=['Potter', 'Bruce'], heard_by=heard_by)),
+              'Draconia', '', 'I know.', now=T0 + timedelta(minutes=later), private=marked)
+    said = next(ln for ln in world.record() if ln['what'] == 'Draconia: "I know."')
+    assert said.get('private', False) is private

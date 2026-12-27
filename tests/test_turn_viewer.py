@@ -26,9 +26,10 @@ def _world(tmp_path):
 
 
 def test_a_replaced_memory_is_there_before_it_was_replaced_and_not_after(tmp_path):
-    ann = v.load(_world(tmp_path))['Ann']
-    assert 'bread is on Monday' in v.then_page(ann, 2) and 'Tuesday' not in v.then_page(ann, 2)
-    assert 'bread is on Tuesday' in v.then_page(ann, 3) and 'Monday' not in v.then_page(ann, 3)
+    people = v.load(_world(tmp_path))
+    ann, private = people['Ann'], v.Private(people, [])
+    assert 'bread is on Monday' in v.then_page(ann, 2, private) and 'Tuesday' not in v.then_page(ann, 2, private)
+    assert 'bread is on Tuesday' in v.then_page(ann, 3, private) and 'Monday' not in v.then_page(ann, 3, private)
 
 
 def test_the_prompt_of_a_later_step_keeps_what_stayed_and_drops_what_did_not():
@@ -58,3 +59,47 @@ def test_the_world_is_shown_as_it_stood_then_and_never_what_nobody_has_seen(tmp_
     assert 'the attic' not in then and 'the attic' in now
     assert 'Ann 2</a>' in then.split('Ann sang.')[0].rsplit('<li>', 1)[1]     # sung during her second turn
     assert 'brass key' not in then + now
+
+
+def test_nothing_marked_private_is_on_any_page_and_the_rest_still_is(tmp_path):
+    w = tmp_path / 'w'
+    turn = lambda n, **k: {'turn_seq': n, 'ts': f'2026-12-27T10:0{n}:00+00:00', 'source': 'sensor:surroundings', 'iters': 1,
+                           'user_input': 'the band played', 'working_log': '', 'raw_response': '(no reply)', 'recall_hits': [],
+                           'active_concerns': [], 'prefix_trace_refs': [], 'orientation': '', **k}
+    act = lambda **a: '--- iter 1 ---\nACTION: ' + json.dumps({'tool': 'act', **a}) + '\n$step1: OK: done'
+    files = {
+        'Ann': ([turn(1, working_log=act(thought='openly', say='Lovely punch tonight.')),
+                 turn(2, working_log=act(thought='SECRET reason', say='SECRET I sold the ring', private=True)),
+                 turn(3, prefix_trace_refs=[2], orientation='## O\n- What is going on: SECRET told Ben of the ring',
+                      working_log=act(thought='SECRET is out', say='Shall we dance again?')),
+                 turn(4, source='Ben', user_input='SECRET answer from Ben', private=True, raw_response='SECRET reply')],
+                [{'event': 'write', 'note_id': 'Note_1', 'text': 'SECRET I told Ben', 'source_turn_seq': 2}]),
+        'Ben': ([turn(1),
+                 turn(2, user_input='Ann: "SECRET I sold the ring" (marked private)'),
+                 turn(3, recall_hits=['[Note_7] SECRET she sold it'], working_log=act(thought='SECRET poor Ann', do='bowed to Ann'))],
+                [{'event': 'write', 'note_id': 'Note_7', 'text': 'SECRET she sold it', 'source_turn_seq': 2}])}
+    for name, (turns, memories) in files.items():
+        m = w / name / 'memory'
+        m.mkdir(parents=True)
+        (m / 'reasoning_trace.jsonl').write_text('\n'.join(map(json.dumps, turns)))
+        (m / 'memories.jsonl').write_text('\n'.join(json.dumps({'ts': '2026-12-27T10:02:10+00:00', **e}) for e in memories))
+        (m / 'model_reasoning.jsonl').write_text('\n'.join(json.dumps(
+            {'output': json.dumps({'tool': 'act', 'thought': x, 'say': y}), 'reasoning': 'SECRET thinking'})
+            for x, y in [('SECRET is out', 'Shall we dance again?')]))
+    (w / 'world').mkdir()
+    (w / 'world' / 'people.json').write_text(json.dumps({'Ann': 'the hall', 'Ben': 'the hall'}))
+    entry = lambda i, what, **k: json.dumps({'id': i, 'time': f'2026-12-27T10:0{i}:00+00:00', 'by': 'Ann', 'place': 'the hall',
+                                             'who': ['Ann', 'Ben'], 'what': what, **k})
+    (w / 'world' / 'record.jsonl').write_text('\n'.join([
+        entry(1, 'Ann: "Lovely punch tonight."'), entry(2, 'Ann: "SECRET I sold the ring"', private=True),
+        entry(3, 'Ann: "Shall we dance again?"')]) + '\n')
+
+    pages = [v.page(w, q) for q in (
+        {'view': 'world'}, *({'who': n, 'turn': str(s), 'view': view} for n, last in (('Ann', 4), ('Ben', 3))
+                             for s in range(1, last + 1) for view in ('turn', 'then', 'world')),
+        {'who': 'Ann', 'view': 'memory', 'id': 'Note_1'}, {'who': 'Ben', 'view': 'memory', 'id': 'Note_7'})]
+
+    assert not [i for i, x in enumerate(pages) if 'SECRET' in x]
+    assert 'Lovely punch tonight.' in v.page(w, {'who': 'Ann', 'turn': '1'})
+    assert 'Shall we dance again?' in v.page(w, {'who': 'Ann', 'turn': '3'})
+    assert 'Shall we dance again?' in pages[0]

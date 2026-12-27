@@ -56,10 +56,11 @@ You see how things stand with the person described in WHO THIS IS, just before t
 Answer with JSON and nothing else. Each value is plain notes of at most 25 words, without images or fine phrases, or "" where there is nothing to say:
 {"happening": "<what is going on around them or between them and whoever wrote, taken plainly: who, where, and what it is an occasion of>",
 "body": "<the state their body is in now>",
+"pull": "<what they feel drawn to or away from just now, as a person notices it in themselves before deciding anything: from how their body is, who they are, what is on their mind and what has just happened. It may be faint, or two ways at once, or nothing much>",
 "asked": "<what, if anything, somebody is waiting for from them. Most of what happens around a person asks nothing of them>",
 "settled": "<only if they are asked about something that has happened: what is written above that answers it, with the day and time, or that nothing above does>"}
 
-Do not say what they want, feel or mean to do, or what they ought to do. That is theirs to find out.
+The pull is a feeling and not a decision. Put it tentatively ("part of you would like to sit down", "you might be glad of some air"). Do not say what they have decided, what they will do or what they ought to do.
 
 The body. They have one, as anyone does: it tires, gets hungry and thirsty, hot and cold, aches, is eased by food, drink, rest, warmth and sleep. Work out its state from HOW THEIR BODY WAS, the time that has passed since, WHAT THEY HAVE DONE and where they have been. What these say was eaten, drunk or rested was: do not lose it. Use only what is written: add no meal, work, clothing or sleep that is not. Give what matters to its state from here on, such as when they last ate, sat down or slept, because the next account starts from this one; give it by the clock ("sat down at 21:10"), never as a length of time ("three minutes ago"), which would be wrong by then. Where nothing is written about it, take it to be as it would ordinarily be at this hour. A body is mostly unremarkable: say so in a few words then, and do not make more of a small discomfort than a person would. When something does need seeing to, say plainly what is the matter.
 

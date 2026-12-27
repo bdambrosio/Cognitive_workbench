@@ -17,7 +17,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from places.places import Places
+from chat.zenoh_io import PRIVATE_NOTE
+from places.places import LATELY, Places
+from utils.json_utils import is_marked
 
 # Draconia's conditions of 2026-12-27: her world is not shown until the private
 # mark exists, she has confirmed that it works, and she has told the others.
@@ -117,6 +119,63 @@ def load(world: Path) -> dict:
             if (f / 'memory' / 'reasoning_trace.jsonl').exists()}
 
 
+class Private:
+    """What the page must not show, given what the characters marked private
+    (`"private": true` on act, agent-say or respond).
+
+    A turn is `closed` when something private was done in it or reached the
+    person in it: the page then shows only that it took place. It is `veiled`
+    when something private was before the person, in the prompt or in the
+    orientation: the page then shows what was openly said and done, and none
+    of the thinking. What follows from such turns is not shown either."""
+
+    def __init__(self, people: dict, record: list):
+        self.people, self.record = people, record
+        self.said = {ln['what'] for ln in record if ln.get('private') and ln.get('what')}
+        for p in people.values():
+            for t in p.turns.values():
+                self.said |= {str(a[k]) for a, _ in steps(t) if is_marked(a.get('private')) for k in ('text', 'do', 'say') if a.get(k)}
+                if t.get('private'):
+                    self.said.add(t['raw_response'])
+        self.closed = {p.name: {s for s, t in p.turns.items() if self._closed(t)} for p in people.values()}
+        self.kept = {p.name: {m['text'] for m in p.memories.values() if m.get('source_turn_seq') in self.closed[p.name]}
+                     for p in people.values()}
+        self.veiled = {p.name: {s for s, t in p.turns.items() if s not in self.closed[p.name] and self._veiled(p, t)}
+                       for p in people.values()}
+
+    def _closed(self, t: dict) -> bool:
+        whole = '\n'.join([t.get('user_input') or '', t.get('raw_response') or '', *(back for _, back in steps(t))])
+        return bool(t.get('private') or PRIVATE_NOTE in whole or any(is_marked(a.get('private')) for a, _ in steps(t))
+                    or any(x in whole for x in self.said if len(x) > 11))
+
+    def _veiled(self, p: Person, t: dict) -> bool:
+        if self.closed[p.name] & set(t.get('prefix_trace_refs') or []):
+            return True
+        # What Places.lately and Places.did gave to the orientation.
+        reached = [ln for ln in self.record if ln.get('what') and when(ln['time']) <= when(t['ts'])]
+        if any(ln.get('private') for own in ([ln for ln in reached if p.name in ln['who']], [ln for ln in reached if ln.get('by') == p.name])
+               for ln in own[-LATELY:]):
+            return True
+        shown = '\n'.join([*(t.get('recall_hits') or []), p.session(t['turn_seq']) or ''])
+        return any(x in shown for x in self.said | self.kept[p.name] if len(x) > 11)
+
+    def since(self, p: Person, seq: int) -> bool:
+        """Whether anything private came before a turn."""
+        return any(s < seq for s in self.closed[p.name])
+
+    def memory(self, p: Person, note: str) -> bool:
+        return p.memories.get(note, {}).get('source_turn_seq') in self.closed[p.name] | self.veiled[p.name]
+
+    def view(self, p: Person, who: str, seq: int) -> bool:
+        """Whether the view of somebody was rewritten after a closed turn."""
+        return any(s < seq and p.turns[s]['source'] == who for s in self.closed[p.name])
+
+    def concern(self, p: Person, text: str) -> bool:
+        """Whether a concern was first shown after something private."""
+        first = next((s for s, t in sorted(p.turns.items()) if text in concerns(t)), None)
+        return first is None or self.since(p, first)
+
+
 # ---- html ----
 E = lambda x: escape(str(x))
 when = lambda ts: datetime.fromisoformat(ts).astimezone()
@@ -125,6 +184,10 @@ pre = lambda x: f'<pre>{E(x)}</pre>'
 fold = lambda title, body: f'<details><summary>{E(title)}</summary>{body}</details>'
 box = lambda title, body: f'<section><h3>{title}</h3>{body}</section>'
 rows = lambda pairs: '<dl>' + ''.join(f'<dt>{a}</dt><dd>{b}</dd>' for a, b in pairs if b) + '</dl>'
+
+
+LEFT_OUT = '<span class="tag">(something private)</span>'
+LEFT_OUT_VIEW = '<p>{}: <span class="tag">not shown, because it was rewritten after something private</span></p>'
 
 
 def kind(source: str) -> str:
@@ -189,14 +252,19 @@ def causes(people: dict, p: Person, t: dict) -> str:
     return f'<a href="{E(url(who=other.name, turn=sent[0]))}">{E(other.name)} {sent[0]}</a>'
 
 
-def turn_page(people: dict, p: Person, seq: int) -> str:
+def turn_page(people: dict, p: Person, seq: int, private: Private) -> str:
+    if seq in private.closed[p.name]:
+        return box('Private', f'Something in this turn was marked private. The page shows that it took place, and nothing of it.')
     t, st = p.turns[seq], steps(p.turns[seq])
+    veiled = seq in private.veiled[p.name]
     thinking = {r['output'].strip(): r['reasoning'] for r in p.reasoning if 'output' in r}
     session = p.session(seq)
     prompts = split_prompts(session) if session else []
     out = [box('What started it', rows([
         (E(kind(t['source'])), pre(t['user_input'])), ('Caused by', causes(people, p, t))]))]
-    if t.get('orientation'):
+    if veiled:
+        out.append(box('Not shown', f'Something marked private was before {E(p.name)} on this turn. What {E(p.name)} said and did openly is below; the orientation, the reasons and what came of it are left out.'))
+    if t.get('orientation') and not veiled:
         head, _, lines = t['orientation'].partition('\n')
         raw = orientation_reasoning(p, t)
         out.append(box('Orientation', f'<p class="tag" style="margin-top:0">Written by a separate model call before the first step, and given to {E(p.name)} as guidance. '
@@ -205,15 +273,17 @@ def turn_page(people: dict, p: Person, seq: int) -> str:
                        + (fold('The reasoning behind it', pre(raw)) if raw else '')))
 
     near = misses(p, seq)
-    view = t.get('companion_state') or ''
+    view = '' if private.view(p, t['source'], seq) else t.get('companion_state') or ''
     body = rows([
-        ('Came to mind', '<br>'.join(mem_link(p, n, x) for n, x in recalled(p, t)) or 'Nothing.'),
+        ('Came to mind', '<br>'.join(LEFT_OUT if private.memory(p, n) else mem_link(p, n, x) for n, x in recalled(p, t)) or 'Nothing.'),
         ('Nearly came to mind <span class="tag">matched by time</span>', '<br>'.join(
-            mem_link(p, m['note_id'], p.memories.get(m['note_id'], {}).get('text', m['note_id']))
+            (LEFT_OUT if private.memory(p, m['note_id']) else mem_link(p, m['note_id'], p.memories.get(m['note_id'], {}).get('text', m['note_id'])))
             + f' <span class="tag">ranked {m["rank"]} of {m["of"]}</span>' for m in near)),
         (f'View of {E(t["source"])}', view and fold(f'{len(view):,} characters', pre(view))),
-        ('Concerns shown', '<br>'.join(f'{E(c)} <span class="tag">{v}</span>' for c, v in concerns(t).items()) or 'None.')])
-    if prompts:
+        ('Concerns shown', '<br>'.join(f'{LEFT_OUT if private.concern(p, c) else E(c)} <span class="tag">{v}</span>' for c, v in concerns(t).items()) or 'None.')])
+    if private.since(p, seq):
+        body += '<div class="warn">The prompts are not shown: they may hold what came of something private.</div>'
+    elif prompts:
         system, user = prompts[0]
         short = [(int(n), d) for n, d in _DIGEST.findall(user) if int(n) in p.turns]
         if short:
@@ -227,29 +297,37 @@ def turn_page(people: dict, p: Person, seq: int) -> str:
             fold(f'{s.splitlines()[0][:90] if s.strip() else "(empty)"}: {len(s):,}', pre(s)) for s in parts))
     else:
         body += '<div class="warn">The prompts are not shown: chat_trace.txt and reasoning_trace.jsonl hold different numbers of turns.</div>'
-    out.append(box(f'What {E(p.name)} had at the start', body))
+    if not veiled:
+        out.append(box(f'What {E(p.name)} had at the start', body))
 
     for i, (a, back) in enumerate(st):
         did = {k: v for k, v in a.items() if k not in ('thought', 'points', 'tool')}
+        # Notes to oneself and look-ups in one's own memory are not open doings.
+        if (veiled or private.since(p, seq)) and a.get('tool') not in ('act', 'agent-say', 'respond'):
+            did, back = {'': 'Not shown: it may hold something private.'}, ''
         raw = next((r for o, r in thinking.items() if _same(o, a)), '')
-        prompt = i and i < len(prompts) and fold(f'The prompt as it was at step {i + 1}', pre('\n'.join(prompts[i])))
+        prompt = i and i < len(prompts) and not private.since(p, seq) and fold(f'The prompt as it was at step {i + 1}', pre('\n'.join(prompts[i])))
         out.append(box(f'Step {i + 1} <span class="tag">{E(a.get("tool", "unreadable action"))}</span>', rows([
-            ('Reason', E(a.get('thought', ''))),
+            ('Reason', not veiled and E(a.get('thought', ''))),
             ('Did', '<br>'.join(f'<span class="tag">{E(k)}</span> {E(v)}' for k, v in did.items() if v) or 'Nothing: ended the turn.'),
             ('Came back', back and pre(back)),
-            ('Claims and sources', a.get('points') and pre(json.dumps(a['points'], ensure_ascii=False, indent=1)))])
-            + (fold('The model\u2019s own reasoning before this step', pre(raw)) if raw else '') + (prompt or '')))
+            ('Claims and sources', not veiled and a.get('points') and pre(json.dumps(a['points'], ensure_ascii=False, indent=1)))])
+            + (fold('The model\u2019s own reasoning before this step', pre(raw)) if raw and not veiled else '') + (prompt or '')))
     if t.get('raw_response') not in ('', '(no reply)', None):
         out.append(box('The reply', f'<blockquote>{E(t["raw_response"])}</blockquote>'))
 
+    if veiled:
+        return ''.join(out)
     later = [x for s, x in sorted(p.turns.items()) if s > seq]
     after = next((x for x in later if x['source'] == t['source'] and x.get('companion_state')), None)
     change = []
-    if after and view:
+    if after and view and not private.view(p, t['source'], after['turn_seq']):
         change = [f'<span class="add">+ {E(d[2:])}</span>' if d[0] == '+' else f'<del>{E(d[2:])}</del>'
                   for d in difflib.ndiff(view.splitlines(), after['companion_state'].splitlines()) if d[0] in '+-']
     levels = []
     for c, v in concerns(t).items():
+        if private.concern(p, c):
+            continue
         n = next(((x['turn_seq'], concerns(x)[c]) for x in later if c in concerns(x)), None)
         levels.append(f'{E(c)}: {v}, ' + (f'then {n[1]} at turn {n[0]}' if n else 'not shown again'))
     out.append(box('What changed afterwards', rows([
@@ -267,7 +345,7 @@ def _same(output: str, action: dict) -> bool:
         return False
 
 
-def then_page(p: Person, seq: int) -> str:
+def then_page(p: Person, seq: int, private: Private) -> str:
     earlier, now = p.before(seq), p.turns[seq]
     views = {t['source']: t['companion_state'] for t in [*earlier, now] if t.get('companion_state')}
     known = {}
@@ -276,22 +354,24 @@ def then_page(p: Person, seq: int) -> str:
     # Memories are saved some seconds after the turn they come from.
     gone = p.gone(now['ts'])
     mems = [(n, m) for n, m in p.memories.items() if m['ts'] <= now['ts'] and m.get('source_turn_seq', 0) < seq and n not in gone]
-    return (box('Views of others', ''.join(fold(f'{who}: {len(v):,} characters', pre(v)) for who, v in views.items()) or 'None recorded.')
+    return (box('Views of others', ''.join(LEFT_OUT_VIEW.format(E(who)) if private.view(p, who, seq) else fold(f'{who}: {len(v):,} characters', pre(v)) for who, v in views.items()) or 'None recorded.')
             + box('Concerns', '<table class="left">' + ''.join(
-                f'<tr><td>{E(c)}</td><td>{v if s == seq else f"Not shown at this turn, so its level is unknown. Last known {v} at turn {s}."}</td></tr>'
+                f'<tr><td>{LEFT_OUT if private.concern(p, c) else E(c)}</td><td>{v if s == seq else f"Not shown at this turn, so its level is unknown. Last known {v} at turn {s}."}</td></tr>'
                 for c, (v, s) in known.items()) + '</table>')
             + box(f'Memories: {len(mems)}', '<table class="left">' + ''.join(
-                f'<tr><td>{mem_link(p, n, m["text"])}</td><td>turn {m.get("source_turn_seq")}</td></tr>' for n, m in reversed(mems)) + '</table>'))
+                f'<tr><td>{LEFT_OUT if private.memory(p, n) else mem_link(p, n, m["text"])}</td><td>turn {m.get("source_turn_seq")}</td></tr>' for n, m in reversed(mems)) + '</table>'))
 
 
-def memory_page(p: Person, note: str) -> str:
+def memory_page(p: Person, note: str, private: Private) -> str:
     m = p.memories.get(note)
+    if private.memory(p, note):
+        return box('Private', 'This memory comes from a turn that held something private.')
     if not m:
         return box(E(note), 'This memory is not in the files.')
     hist = [(m['ts'], m.get('source_turn_seq'), 'Saved after this turn.')]
     for s, t in p.turns.items():
         if note in [n for n, _ in recalled(p, t)]:
-            hist.append((t['ts'], s, f'Came to mind. {E(outcome(t))}.'))
+            hist.append((t['ts'], s, f'Came to mind. {"Something private" if s in private.closed[p.name] else E(outcome(t))}.'))
         hist += [(x['ts'], s, f'Nearly came to mind, ranked {x["rank"]} of {x["of"]}.') for x in misses(p, s) if x['note_id'] == note]
         if any(note in back for a, back in steps(t)):
             hist.append((t['ts'], s, 'In what a step of this turn brought back.'))
@@ -331,7 +411,7 @@ def world_page(people: dict, folder: Path, at: datetime = None) -> str:
     out.append(box(f'What happened: {len(told):,} entries' + (f', the last {ENTRIES}' if len(told) > ENTRIES else ''),
         '<p class="tag">Newest first. Open an entry to read it.</p><ul class="life">' + ''.join(
             f'<li><time>{datetime.fromisoformat(ln["time"]):%a %H:%M:%S}</time>{maker(ln)}<div>'
-            + fold(f'{ln.get("place") or "somewhere"}; taken in by {", ".join(ln["who"]) or "nobody"}', pre(ln['what'])) + '</div></li>'
+            + (LEFT_OUT if ln.get('private') else fold(f'{ln.get("place") or "somewhere"}; taken in by {", ".join(ln["who"]) or "nobody"}', pre(ln['what']))) + '</div></li>'
             for ln in told[:-ENTRIES - 1:-1]) + '</ul>'))
     if not at:
         done = {ln.get('due') for ln in whole}
@@ -349,6 +429,9 @@ def page(world: Path, q: dict) -> str:
     people = load(world)
     if m := re.fullmatch(r'\s*(\w+)\s+(\d+)\s*', q.get('go', '')):
         q = {**q, 'who': m.group(1).capitalize(), 'turn': m.group(2)}
+    record = Places(world / 'world').record() if (world / 'world' / 'people.json').exists() else []
+    private = Private(people, record)
+    said = lambda o, s: 'something private' if s in private.closed[o.name] else outcome(o.turns[s])
     all_turns = sorted(((t['ts'], p, s) for p in people.values() for s, t in p.turns.items()), key=lambda x: x[0])
     if not all_turns:
         return 'No turns in this folder.'
@@ -360,8 +443,8 @@ def page(world: Path, q: dict) -> str:
     show = q.get('show', '').split(',') if q.get('show') else list(people)
     keep = {'day': day, 'show': ','.join(show)}
     nav = ''.join(
-        f'<a class="r{" sel" if (o, s) == (p, seq) else ""}{" pass" if outcome(o.turns[s]) == "let it pass" else ""}" href="{E(url(who=o.name, turn=s, **keep))}">'
-        f'<time>{when(ts):%H:%M}</time><span>{E(o.name)} {s}</span><span>{E(kind(o.turns[s]["source"]))}<small>{o.turns[s]["iters"]} step{"s" * (o.turns[s]["iters"] != 1)}, {E(outcome(o.turns[s]))}</small></span></a>'
+        f'<a class="r{" sel" if (o, s) == (p, seq) else ""}{" pass" if said(o, s) == "let it pass" else ""}" href="{E(url(who=o.name, turn=s, **keep))}">'
+        f'<time>{when(ts):%H:%M}</time><span>{E(o.name)} {s}</span><span>{E(kind(o.turns[s]["source"]))}<small>{o.turns[s]["iters"]} step{"s" * (o.turns[s]["iters"] != 1)}, {E(said(o, s))}</small></span></a>'
         for ts, o, s in all_turns if o.name in show and f'{when(ts):%Y-%m-%d}' == day)
     has_world = (world / 'world' / 'people.json').exists()
     if view == 'world' and has_world:
@@ -370,14 +453,14 @@ def page(world: Path, q: dict) -> str:
         sub = f'{at:%A %-d %B, %H:%M:%S}' if at else 'As the files stand.'
         body = world_page(people, world / 'world', at)
     elif view == 'memory':
-        title, sub, body = f'A memory of {p.name}', q.get('id', ''), memory_page(p, q.get('id', ''))
+        title, sub, body = f'A memory of {p.name}', q.get('id', ''), memory_page(p, q.get('id', ''), private)
     elif seq not in p.turns:
         title, sub, body = f'{p.name} has no turn {seq}', f'Turns {min(p.turns)} to {max(p.turns)}.', ''
     else:
         t = p.turns[seq]
         sub = f'Ended {when(t["ts"]):%A %-d %B, %H:%M:%S}. {t["iters"]} step{"s" * (t["iters"] != 1)}.'
         title = f'{p.name}, turn {seq}' if view == 'turn' else f'{p.name} just before turn {seq}'
-        body = turn_page(people, p, seq) if view == 'turn' else then_page(p, seq)
+        body = turn_page(people, p, seq, private) if view == 'turn' else then_page(p, seq, private)
     tabs = '' if view == 'memory' or view == 'world' and not q.get('turn') else '<div class="tabs">' + ''.join(
         f'<a class="{"on" if view == v else ""}" href="{E(url(who=p.name, turn=seq, view=v, **keep))}">{x}</a>' for v, x in (('turn', 'The turn'), ('then', f'{p.name} then'), *([('world', 'The world then')] if has_world else []))) + '</div>'
     boxes = ''.join(f'<label><input type="checkbox" value="{E(n)}"{" checked" if n in show else ""} onchange="pick()"> {E(n)}</label>' for n in people)

@@ -269,3 +269,8 @@ def repair_json_string(json_str: str) -> Optional[Dict]:
         f"repair_json_string: all repair attempts exhausted; returning None. "
         f"Input head: {json_str[:200]!r}")
     return None
+
+
+def is_marked(value) -> bool:
+    """A yes/no field a model filled in: true, or the word written as text."""
+    return value is True or str(value).strip().lower() == 'true'

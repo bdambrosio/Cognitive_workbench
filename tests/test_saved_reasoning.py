@@ -29,7 +29,17 @@ def test_reasoning_goes_only_where_the_character_was_told(tmp_path, monkeypatch,
     with caplog.at_level(logging.INFO, logger='chat_loop'):
         assert her.backend.chat([{'role': 'user', 'content': 'Hello'}], max_tokens=50) == 'Good evening.'
 
-    assert 'Good evening.' in caplog.text
+    assert ('Good evening.' in caplog.text) is in_log
     assert ('A nod would do.' in caplog.text) is in_log
     f = tmp_path / 'model_reasoning.jsonl'
     assert [json.loads(line)['reasoning'] for line in f.read_text().splitlines()] == ['A nod would do.'] if in_file else not f.exists()
+
+
+def test_a_private_log_quotes_no_character_and_still_says_that_something_is_wrong():
+    import launcher
+    line = lambda name, level: logging.LogRecord(name, level, '/src/chat/concerns.py', 7, 'no match for %r', ('I sold the ring',), None)
+    out = []
+    for record in (line('chat_loop', logging.INFO), line('chat_loop', logging.WARNING), line('chat_loop', logging.ERROR)):
+        if launcher.without_words(record):
+            out.append(record.getMessage())
+    assert len(out) == 2 and 'I sold the ring' not in out[0] and 'concerns.py:7' in out[0]

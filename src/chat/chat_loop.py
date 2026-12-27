@@ -85,7 +85,7 @@ from chat.background import BackgroundMixin, HUMAN_SOURCES  # noqa: E402
 from chat.inbox import PersonFirstInbox  # noqa: E402
 from chat.actions import ActionsMixin  # noqa: E402
 from chat.notes import NotesMixin  # noqa: E402
-from chat.zenoh_io import ZenohMixin, AGENT_HOP_BUDGET  # noqa: E402
+from chat.zenoh_io import ZenohMixin, AGENT_HOP_BUDGET, PRIVATE_NOTE  # noqa: E402
 
 
 logger = logging.getLogger('chat_loop')
@@ -816,6 +816,9 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
     # at class level so it exists however the object was constructed —
     # several tests build a ChatLoop without running __init__.
     _pending_turn_seq: Optional[int] = None
+    # Whether the message being answered was marked private by its sender.
+    _came_private: bool = False
+    _turn_private: bool = False
     # One line about a turn a person stopped with Esc: how many steps it
     # completed and which tools they ran. Shown in the prompt of each later
     # turn until a turn from a person runs to its end (Jill's request,
@@ -2208,6 +2211,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 'working_log': working_log,
                 'raw_response': final_response or '',
             }
+            if self._turn_private and source in (getattr(self, '_peers', None) or []) and final_response not in ('', '(no reply)', None):
+                record['private'] = True
             # Harness provenance the turn was told about itself: which
             # commit it is running and what body it has, both injected into
             # the system prompt at session start. Recorded because claim
@@ -2411,6 +2416,9 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         self._affect.set_mode('thinking')
         self._minted_this_turn = False          # the `mint` action: one per turn
         self._turn_popup: Optional[str] = None  # `respond`'s `popup` field
+        # Whether this turn's answer to another character is private: as its
+        # `private` field says, and without one, as the message answered was.
+        self._turn_private = self._came_private
         # Background results finished since the last turn, delivered in this
         # one and no other (chat/background.py).
         self._background_turn_results = self._take_background_results()
@@ -2674,8 +2682,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # Replies are text on every route, including turns that arrived
             # by voice: the spoken branch was removed 2026-09-10 at Jill's
             # request, and putting one back is a change to tell her about.
+            private = self._turn_private and source in self._peers
             self._publish_say(
-                reply, turn_seq=turn_seq_for_reply,
+                f'(something private, to {source})' if private else reply,
+                turn_seq=turn_seq_for_reply,
                 trigger=(self._current_turn or {}).get('trigger') or source,
                 popup=self._turn_popup,
                 dispatch_result=bool(self._background_turn_results))
@@ -2686,7 +2696,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             if source in self._peers and reply != '(no reply)':
                 self._route_reply_to_peer(source, reply,
                                           self._current_turn_hops,
-                                          self._current_turn_xid)
+                                          self._current_turn_xid,
+                                          **({'private': True} if private else {}))
         self._last_reply_at = datetime.now(timezone.utc).isoformat()
         logger.info(f"[{self.character_name}] -> {source} ({act_type}): {reply!r}")
 
@@ -3272,6 +3283,9 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 img_tag = ' [+image]' if image_url else ''
                 logger.info(f"[{self.character_name}] <- {source}: {text!r} (close={close}){img_tag}")
 
+                self._came_private = bool(msg.get('private'))
+                if self._came_private:
+                    text = f'{text}\n\n({PRIVATE_NOTE})'
                 try:
                     self._process_user_turn(source, text, close,
                                             image_url=image_url, modality=modality,

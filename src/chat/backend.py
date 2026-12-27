@@ -393,7 +393,7 @@ class _ChatBackend:
 
     #: Where the model's reasoning goes, or None for the run log. When set, it
     #: is called with one record per call that produced reasoning, and the
-    #: <llm-raw> line leaves the reasoning out. OpenAI-compatible route only.
+    #: <llm-raw> line leaves the whole message out. OpenAI-compatible route only.
     reasoning_sink: Optional[Any] = None
 
     @property
@@ -1012,9 +1012,7 @@ class _ChatBackend:
                 cot_profile or '(none)',
                 'on' if grammar else 'off',
                 choice.get('finish_reason'),
-                json.dumps(_m if self.reasoning_sink is None else
-                           {k: v for k, v in _m.items() if k not in ('reasoning', 'reasoning_content')},
-                           ensure_ascii=False),
+                json.dumps(_m, ensure_ascii=False) if self.reasoning_sink is None else '(kept out of this log)',
             )
         except Exception:
             pass
