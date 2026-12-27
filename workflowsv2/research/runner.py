@@ -8,6 +8,9 @@
     runner.py answer NAME "TEXT"       answer its question, or give it a message
     runner.py pause NAME               stop it before its next session
 
+Jill starts and steers projects with her `research-project` tool
+(src/tools_projects/), which uses the functions here.
+
 Design: docs/proposals/2026-12-26-research-projects.md. A session is one
 `Subagent` loop over the tools below. It starts from the project's files, so
 a stopped process loses at most the session it was in.
@@ -42,7 +45,8 @@ from chat.subagents.research import THINK_BUDGET, THINK_NOTE  # noqa: E402
 from chat.subagents.subagent import Subagent                  # noqa: E402
 from chat.workflow import load_workflow                       # noqa: E402
 from utils.hosted_models import hosted_models                 # noqa: E402
-from workflowsv2.research import figures                      # noqa: E402
+from utils.job_report import write_report                     # noqa: E402
+from workflowsv2.research import figures, trace               # noqa: E402
 from workflowsv2.research.download import (                   # noqa: E402
     Refused, check_public, download, guard_urllib)
 
@@ -68,8 +72,9 @@ ASK_FILES, ASK_CHARS, ASK_PARALLEL, ASK_TOKENS = 20, 200_000, 4, 8192
 #: model calls in a row before the process gives up and leaves the restart
 #: to the service.
 NO_RESULT_SESSIONS = 3
-#: Reviews that found a serious problem before the project stops for a person.
-MAX_REVIEWS = 3
+#: Reviews that found a serious problem before the report is delivered with
+#: its open problems listed. A project continued after that gets as many again.
+MAX_REVIEWS = 2
 FAILED_SESSIONS = 5
 
 KINDS = ("result", "negative", "method", "problem")
@@ -88,16 +93,23 @@ model: local
 sessions: 12
 hours: 8
 web_searches: 40
+# A folder that gets a short report when the project has a question, after a
+# review, and when it ends (the inbox of an agent's job-reports sensor).
+# inbox: scenarios/jill_chat/Jill/inbox
 ---
 # {name}
 
 ## Question
 
-## Data
+## What the answer is for
 
-## What to deliver
+## What answer would change that decision
 
-## Limits on the work
+## What would make this work pointless
+
+## What counts as done
+
+## Background and data
 """
 
 
@@ -119,15 +131,17 @@ class Project:
         # they are not in state.json, which the session keeps rewriting.
         self.pause_file, self._messages = self.dir / "PAUSE", self.dir / "messages.jsonl"
 
-    def create(self) -> None:
+    def create(self, assignment: str = "") -> None:
         self.dir.mkdir(parents=True)
         for d in (self.workspace, self.runs, self.downloads, self.sessions):
             d.mkdir()
-        (self.dir / "PROJECT.md").write_text(TEMPLATE.format(name=self.name))
+        (self.dir / "PROJECT.md").write_text(
+            assignment or TEMPLATE.format(name=self.name))
         self.notebook.write_text("")
         self.save({"status": "new", "sessions": 0, "seconds": 0.0, "without_result": 0,
                    "entries": 0, "runs": 0, "web_searches": 0, "handoff": "",
-                   "messages_read": 0, "review_due": False, "reviews": 0, "question": "", "reason": "", "open_session": None,
+                   "messages_read": 0, "review_due": False, "reviews": 0,
+                   "refused": 0, "open_problems": [], "question": "", "reason": "", "open_session": None,
                    "tokens": {"calls": 0, "prompt": 0, "cached": 0, "completion": 0}})
 
     def load(self) -> Dict[str, Any]:
@@ -136,9 +150,14 @@ class Project:
         return json.loads(self._state.read_text())
 
     def save(self, state: Dict[str, Any]) -> None:
-        tmp = self._state.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, indent=1))
-        os.replace(tmp, self._state)
+        self._replace(self._state, json.dumps(state, indent=1))
+
+    @staticmethod
+    def _replace(path: Path, text: str) -> None:
+        """Another process may read the file at any moment."""
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(text)
+        os.replace(tmp, path)
 
     def assignment(self) -> tuple:
         """(limits, text) from PROJECT.md."""
@@ -159,8 +178,26 @@ class Project:
         return [json.loads(ln) for ln in self._messages.read_text().splitlines() if ln.strip()]
 
     def add_message(self, text: str) -> None:
+        """Give the project an answer or an instruction. It also becomes part
+        of the assignment: later sessions and the reviewer read only that."""
+        state = self.load()
+        if state["status"] == "waiting" and state["question"]:
+            text = f"The project asked: {state['question']}\nAnswer: {text}"
         with open(self._messages, "a") as f:
             f.write(json.dumps(f"[{now()}] {text}") + "\n")
+        path = self.dir / "PROJECT.md"
+        heading = "\n## Added after the start\n\nWhere this differs from the text above, this applies.\n"
+        with open(path, "a") as f:
+            f.write(("" if heading in path.read_text() else "\n" + heading)
+                    + f"\n[{now()}] {text}\n")
+
+    def add_hours(self, hours: int) -> None:
+        """Allow this many more hours, and two sessions for each."""
+        limits, text = self.assignment()
+        limits["hours"] += hours
+        limits["sessions"] += 2 * hours
+        self._replace(self.dir / "PROJECT.md",
+                      f"---\n{yaml.safe_dump(limits, sort_keys=False)}---\n{text}\n")
 
     def index(self) -> List[Dict[str, Any]]:
         path = self.runs / "index.jsonl"
@@ -304,8 +341,7 @@ class Session(Subagent):
             review = self.p.review_dir(s["reviews"]) / "REVIEW.md"
             parts.append("# Review of the last report you handed in\n\n" + review.read_text())
         if self.messages:
-            asked = f"You asked: {s['question']}\n\n" if s["question"] else ""
-            parts.append("# From the person who set the project\n\n" + asked
+            parts.append("# New from the person who set the project\n\n"
                          + "\n\n".join(self.messages))
         return "\n\n".join(parts) + "\n\nContinue the project."
 
@@ -547,10 +583,13 @@ class Session(Subagent):
     def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
         def logged(name: str, handler):
             def call(action: Dict[str, Any]) -> str:
+                # Read before the tool runs: it may call the model itself.
+                reasoning = getattr(self.llm_backend, "last_reasoning", None)
                 obs = (handler(action) if not self.ended else
                        "ERROR: this session has ended. Emit `respond` now.")
                 with open(self.log_path, "a") as f:
-                    f.write(json.dumps({"at": now(), "action": action, "result": obs}) + "\n")
+                    f.write(json.dumps({"at": now(), "reasoning": reasoning, "action": action,
+                                        "result": obs}) + "\n")
                 self.p.save(self.state)
                 logger.info("%s session %d: %s: %s", self.p.name, self.number, name,
                             obs.split("\n", 1)[0][:160])
@@ -569,6 +608,7 @@ class Review(Session):
         super().__init__(*args, **kw)
         self.work = self.p.review_dir(self.state.get("reviews", 0) + 1)
         self.work.mkdir(exist_ok=True)
+        self.serious: List[str] = []
 
     def last_word_note(self) -> str:
         return ("NOTE: this review is out of steps and no further tool will run. Emit "
@@ -631,7 +671,8 @@ class Review(Session):
         if not problems:
             lines += ["", "No problem found."]
         (self.work / "REVIEW.md").write_text("\n".join(lines) + "\n")
-        self.ended = "refused" if any(x["serious"] for x in problems) else "accepted"
+        self.serious = [str(x["problem"]).strip() for x in problems if x["serious"]]
+        self.ended = "refused" if self.serious else "accepted"
         return "OK: the verdict is recorded. Emit `respond` now."
 
     def _handlers(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
@@ -640,23 +681,73 @@ class Review(Session):
                 "verdict": self._verdict}
 
 
-def after_review(p: Project, state: Dict[str, Any], verdict: str, model: str) -> None:
-    """Apply a review's verdict. A review that ended without one is due again."""
-    if not verdict:
+def unread(p: Project, state: Dict[str, Any]) -> bool:
+    return len(p.messages()) > state["messages_read"]
+
+
+def after_review(p: Project, state: Dict[str, Any], review: Review, model: str) -> None:
+    """Apply a review's verdict. A review that ended without one is due again.
+    A report that is accepted, or refused for the last time, is delivered,
+    unless the person has sent something the worker has not read."""
+    if not review.ended:
         return
     state["reviews"] = state.get("reviews", 0) + 1
     state["review_due"] = False
+    state["open_problems"] = review.serious
+    state["refused"] = state.get("refused", 0) + 1 if review.serious else 0
     folder = p.review_dir(state["reviews"])
     report = (p.dir / "REPORT_UNDER_REVIEW.md").read_text()
     (folder / "REPORT.md").write_text(report)
-    if verdict == "accepted":
-        (p.dir / "REPORT.md").write_text(
-            report.rstrip() + f"\n\n## Review\n\nA separate session (model: {model}) found no "
-            "serious problem.\n\n" + (folder / "REVIEW.md").read_text())
-        state["status"] = "finished"
-    elif state["reviews"] >= MAX_REVIEWS:
-        state.update(status="stopped",
-                     reason=f"{MAX_REVIEWS} reviews in a row found a serious problem")
+    if (review.serious and state["refused"] < MAX_REVIEWS) or unread(p, state):
+        return
+    found = (f"found the serious problems below. They have not been corrected: a report is "
+             f"delivered after {MAX_REVIEWS} reviews that find one." if review.serious
+             else "found no serious problem.")
+    (p.dir / "REPORT.md").write_text(
+        report.rstrip() + f"\n\n## Review\n\nA separate session (model: {model}) {found}\n\n"
+        + (folder / "REVIEW.md").read_text())
+    state.update(status="finished", reason=(
+        f"delivered with {len(review.serious)} serious problem(s) open" if review.serious
+        else "accepted by the reviewer"))
+
+
+def notify(p: Project, state: Dict[str, Any], limits: Dict[str, Any], started: datetime,
+           failure: str = "") -> None:
+    """Leave a short report in the project's inbox, if it has one, when there
+    is something to answer or to read."""
+    if not limits.get("inbox"):
+        return
+    problems = "\n".join(f"- {' '.join(x.split())[:400]}" for x in state.get("open_problems", []))
+    if failure:
+        body = (f"has failed {FAILED_SESSIONS} times in a row to get an answer from its model. "
+                f"It keeps trying, and this is the only report of it.\n\n{failure}")
+    elif state["status"] == "waiting":
+        body = (f"has a question and does no work until it is answered:\n\n{state['question']}"
+                f"\n\nAnswer it with `message` if the answer lies within what you and Bruce "
+                f"agreed. If it touches the scope, the limits or the purpose, or shows that the "
+                f"assignment missed something, it waits on Bruce: ask him.")
+    elif state["status"] == "finished":
+        body = (f"has finished: {state['reason']}. Bruce is waiting for this one, so tell him. "
+                f"First read it with `report`. Then give him the answer, how sure it is, what it "
+                f"means for the decision he named, and which open problems could change that "
+                f"decision." + (f"\n\nOpen problems:\n{problems}" if problems else ""))
+    elif state["status"] == "stopped":
+        body = (f"has stopped without a finished report: {state['reason']}. It waits on Bruce: "
+                f"tell him, and what it had found (`status`)."
+                + (" The last instruction sent to it was not read." if unread(p, state) else ""))
+    else:
+        body = (f"was reviewed, and the reviewer found serious problems. It is working on them. "
+                f"Bruce need not be told.\n\n{problems}")
+    try:
+        write_report(REPO / limits["inbox"], f"research-{p.name}",
+                     "failed" if failure or state["status"] == "stopped" else "ok",
+                     started, f"The research project `{p.name}` {body}\n\nThe whole project has "
+                     f"used {state['seconds'] / 3600:.1f} of its {limits['hours']} hours, in "
+                     f"{state['sessions']} session(s). The times above are the last session's. Every "
+                     f"step, with its reasoning, is at file://{p.dir / 'TRACE.html'}. Give Bruce "
+                     f"that link when you tell him about this.")
+    except OSError as e:
+        logger.error("%s: the report to %s was not written: %s", p.name, limits["inbox"], e)
 
 
 def interrupted_note(p: Project, number: int) -> str:
@@ -690,14 +781,20 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
     """Run sessions until the project stops or `sessions` have been run.
     Returns the project's status; raises RuntimeError when the model keeps
     failing."""
-    held = p.lock()
-    if held is None:
+    for _ in range(10):
+        # Another process may hold it for an instant, to look at the project.
+        held = p.lock()
+        if held is not None:
+            break
+        time.sleep(0.5)
+    else:
         raise SystemExit(f"{p.name} is already being run by another process")
     done = failed = 0
     try:
         state = p.load()
         while state["status"] == "active" and (sessions is None or done < sessions):
             limits, assignment = p.assignment()
+            begun = datetime.now()
             if state["open_session"]:
                 # A review leaves no handoff, so the worker's last one is kept.
                 if not state.get("review_due"):
@@ -712,6 +809,8 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                     "; the last report was not reviewed" if state.get("review_due") else ""))
             if state["status"] != "active":
                 p.save(state)
+                if stop and state["status"] == "stopped":
+                    notify(p, state, limits, begun)
                 break
             number = state["open_session"] = state["sessions"] + 1
             p.save(state)
@@ -727,7 +826,11 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                 model = model or limits["model"]
                 session = kind(p, state, number, make_backend(model), limits, assignment,
                                model == "local", messages[state["messages_read"]:])
-                handoff = session.run(session.briefing())
+                briefing = session.briefing()
+                handoff = session.run(briefing)
+                session.log_path.with_suffix(".json").write_text(json.dumps({
+                    "kind": "review" if kind is Review else "work", "model": model,
+                    "briefing": briefing, "ending": handoff}))
             finally:
                 usage_log.removeHandler(usage)
             state["seconds"] += time.monotonic() - started
@@ -742,22 +845,35 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                 state["open_session"] = None
                 p.save(state)
                 if failed >= FAILED_SESSIONS:
+                    # The service starts this again every few minutes.
+                    if not state.get("failing"):
+                        state["failing"] = True
+                        p.save(state)
+                        notify(p, state, limits, begun, failure=handoff[:300])
                     raise RuntimeError(f"{failed} sessions in a row failed: {handoff[:300]}")
                 time.sleep(60)
                 continue
             failed, done = 0, done + 1
-            state.update(sessions=number, open_session=None)
+            state.update(sessions=number, open_session=None, failing=False)
             if kind is Review:
-                after_review(p, state, session.ended, model)
+                after_review(p, state, session, model)
             else:
-                state.update(handoff=handoff, messages_read=len(messages),
-                             review_due=session.ended == "review")
+                state.update(handoff=handoff, messages_read=len(messages))
+                # A report is reviewed once the worker has read everything
+                # the person sent.
+                state["review_due"] = session.ended == "review" and not unread(p, state)
                 state["without_result"] = 0 if session.results else state["without_result"] + 1
-                if session.ended == "question":
+                if session.ended == "question" and not unread(p, state):
                     state["status"] = "waiting"
                 else:
                     state["question"] = ""
             p.save(state)
+            try:
+                trace.write(p.dir)
+            except (OSError, ValueError, KeyError) as e:
+                logger.error("%s: TRACE.html was not written: %s", p.name, e)
+            if state["status"] != "active" or session.ended == "refused":
+                notify(p, state, limits, begun)
             logger.info("%s session %d ended (%s%s), %d result(s)", p.name, number,
                         session.exit_reason, session.ended and f", {session.ended}",
                         session.results)
@@ -775,6 +891,8 @@ def set_active(p: Project) -> bool:
     try:
         state = p.load()
         p.pause_file.unlink(missing_ok=True)
+        if state["status"] in ("finished", "stopped"):
+            state["refused"] = 0
         state.update(status="active", reason="", without_result=0)
         p.save(state)
     finally:
@@ -786,17 +904,18 @@ def project_names() -> List[str]:
     return sorted(d.name for d in PROJECTS.glob("*") if (d / "state.json").is_file())
 
 
-def show(p: Project) -> None:
+def describe(p: Project) -> str:
     s = p.load()
     t = s["tokens"]
-    print(f"{p.name}: {s['status']}" + (f" ({s['reason']})" if s["reason"] else "")
-          + f"; {s['sessions']} session(s), {s['seconds'] / 3600:.1f} h, {s['entries']} "
-            f"entries, {s['runs']} runs, {s['web_searches']} web searches, "
-            f"{t['calls']} model calls ({t['prompt']:,} tokens in, {t['completion']:,} out)")
+    text = (f"{p.name}: {s['status']}" + (f" ({s['reason']})" if s["reason"] else "")
+            + f"; {s['sessions']} session(s), {s['seconds'] / 3600:.1f} h, {s['entries']} "
+              f"entries, {s['runs']} runs, {s['web_searches']} web searches, "
+              f"{t['calls']} model calls ({t['prompt']:,} tokens in, {t['completion']:,} out)")
     if s["open_session"]:
-        print(f"  in session {s['open_session']}, or interrupted in it")
+        text += f"\n  in session {s['open_session']}, or interrupted in it"
     if s["status"] == "waiting":
-        print(f"  asks: {s['question']}")
+        text += f"\n  asks: {s['question']}"
+    return text
 
 
 def main() -> int:
@@ -826,7 +945,7 @@ def main() -> int:
         print(f"Write the assignment in {p.dir / 'PROJECT.md'}, then: runner.py run {a.name}")
     elif a.cmd == "status":
         for name in [a.name] if a.name else project_names():
-            show(Project(name))
+            print(describe(Project(name)))
     elif a.cmd == "answer":
         p = Project(a.name)
         p.load()
@@ -862,8 +981,16 @@ def main() -> int:
                       if p.load()["status"] == "active"]
             if not active:
                 return 0
+            failures = 0
             for p in active:
-                logger.info("%s: %s", p.name, run_project(p, 1))
+                try:
+                    logger.info("%s: %s", p.name, run_project(p, 1))
+                except (RuntimeError, SystemExit) as e:
+                    # The others still get their turn.
+                    logger.error("%s: %s", p.name, e)
+                    failures += 1
+            if failures == len(active):
+                return 1
     return 0
 
 

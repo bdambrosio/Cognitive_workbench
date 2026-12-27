@@ -60,7 +60,8 @@ every active project.
 - **Review.** (Added after the first pilot, approved by Bruce.) A handed-in report goes to
   a separate session, under `method/REVIEW.md`, that sees the assignment, the report and
   the evidence, and tries to show the report is wrong. A serious problem sends the project
-  back to work with the review. After three such reviews it stops for Bruce.
+  back to work with the review. After a second such review the report is delivered with
+  its open problems listed. (Until 2026-12-27 it stopped after a third.)
 - **Stopping.** It stops when the report is accepted, a question is waiting for Bruce,
   a limit in `PROJECT.md` is reached (sessions, hours, tokens, web searches), or three
   sessions in a row record no result. A negative result counts as a result.
@@ -81,5 +82,6 @@ The same project on DeepSeek 1214 afterwards would separate the model from the h
 
 ## Left out on purpose
 
-Jill starting or discussing projects (needs her agreement); package installation by the
+(Jill starting and steering projects was left out at first; she has the
+`research-project` tool for it, src/tools_projects/.) Package installation by the
 model; parallel sessions; a web page.

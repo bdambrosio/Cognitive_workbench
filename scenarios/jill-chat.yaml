@@ -87,7 +87,10 @@ characters:
     # Tools she writes, discovered after src/tools/ at startup. A new or
     # changed tool there loads at the next restart, after Bruce has read the
     # diff (src/tools_jill/README.md).
-    tool_dirs: [src/tools_jill]
+    # src/tools_projects holds research-project, which starts and steers
+    # projects run by workflowsv2/research. Only she has it: their reports
+    # go to her inbox (agreed with her 2026-12-26).
+    tool_dirs: [src/tools_jill, src/tools_projects]
 
     # Three parts: who she is, how she engages, how she operates.
     # Deliberately NOT here: state-and-proceed on underspecified

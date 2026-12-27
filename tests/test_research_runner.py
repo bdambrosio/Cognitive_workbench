@@ -226,3 +226,70 @@ def test_the_reviewer_named_in_the_assignment_does_the_review(project, monkeypat
     runner.set_active(project)
     assert runner.run_project(project, 2) == "finished"
     assert "Review the report" in models["other"].prompts[0]
+
+
+def with_inbox(project, tmp_path):
+    path = project.dir / "PROJECT.md"
+    path.write_text(path.read_text().replace(
+        "model: local\n", f"model: local\ninbox: {tmp_path / 'inbox'}\n", 1))
+    return lambda: [f.read_text() for f in (tmp_path / "inbox").glob("*.txt")]
+
+
+@needs_sandbox
+def test_after_a_second_refusal_the_report_is_delivered_with_its_open_problems(project, tmp_path):
+    reports = with_inbox(project, tmp_path)
+    status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                             verdict(True), HANDOFF, FINISH, HANDOFF, verdict(True), sessions=9)
+    final = (project.dir / "REPORT.md").read_text()
+    assert status == "finished" and "221" in final and "the count is of duplicates" in final
+    assert "have not been corrected" in final
+    assert any("has finished" in r and "the count is of duplicates" in r for r in reports())
+
+
+def test_a_question_is_reported_to_the_inbox(project, tmp_path):
+    reports = with_inbox(project, tmp_path)
+    project.play({"tool": "ask-person", "question": "Which one?"})
+    assert len(reports()) == 1 and "Which one?" in reports()[0]
+
+
+@needs_sandbox
+def test_a_later_instruction_reaches_the_reviewer_as_part_of_the_assignment(project, monkeypatch):
+    project.play(RUN, entry("There are 221 rows."))
+    project.add_message("Leave out the second part.")
+    seen = []
+    real = runner.Review.system_prompt
+    monkeypatch.setattr(runner.Review, "system_prompt",
+                        lambda self: seen.append(real(self)) or seen[-1])
+    project.play(report(221), FINISH, HANDOFF, verdict(), sessions=2)
+    assert "Leave out the second part." in seen[0]
+
+
+def test_a_stop_at_a_limit_is_reported_to_the_inbox(project, tmp_path):
+    reports = with_inbox(project, tmp_path)
+    project.play(sessions=10)
+    assert len(reports()) == 1 and "has stopped" in reports()[0]
+
+
+@needs_sandbox
+def test_an_instruction_sent_during_a_review_is_read_before_the_project_finishes(
+        project, monkeypatch):
+    real = runner.Review._verdict
+    monkeypatch.setattr(runner.Review, "_verdict", lambda self, a: (
+        project.add_message("Also give the median.") or real(self, a)))
+    status, model = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                                 verdict(), HANDOFF, HANDOFF, sessions=3)
+    assert status == "active"
+    assert "Also give the median." in model.prompts[-1]
+
+
+@needs_sandbox
+def test_the_trace_page_shows_each_steps_reasoning_and_result(project):
+    Scripted.last_reasoning = "The rows <b>may</b> repeat."
+    try:
+        project.play(RUN, entry("There are 231 rows."))
+    finally:
+        del Scripted.last_reasoning
+    page = (project.dir / "TRACE.html").read_text()
+    assert "The rows &lt;b&gt;may&lt;/b&gt; repeat." in page
+    assert "221 rows, 0.4246 mean" in page and "handoff" in page
+    assert "Continue the project" in page          # what the session was given
