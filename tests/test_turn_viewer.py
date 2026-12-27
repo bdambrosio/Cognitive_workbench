@@ -38,9 +38,9 @@ def test_the_prompt_of_a_later_step_keeps_what_stayed_and_drops_what_did_not():
     assert [u for _, u in v.split_prompts(session)] == ['log:\nend', 'log:\nstep one\nend']
 
 
-def test_the_world_whose_people_have_not_agreed_yet_is_refused(tmp_path):
-    (tmp_path / 'draconia_chat').mkdir()
-    r = subprocess.run([sys.executable, str(SRC / 'turn_viewer.py'), str(tmp_path / 'draconia_chat')],
+def test_a_world_whose_people_have_not_been_asked_is_refused(tmp_path):
+    (tmp_path / 'jill_chat').mkdir()
+    r = subprocess.run([sys.executable, str(SRC / 'turn_viewer.py'), str(tmp_path / 'jill_chat')],
                        capture_output=True, text=True, timeout=20)
     assert r.returncode and 'not shown yet' in r.stderr
 

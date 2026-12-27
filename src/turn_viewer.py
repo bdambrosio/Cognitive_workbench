@@ -21,9 +21,9 @@ from chat.zenoh_io import PRIVATE_NOTE
 from places.places import LATELY, Places
 from utils.json_utils import is_marked
 
-# Draconia's conditions of 2026-12-27: her world is not shown until the private
-# mark exists, she has confirmed that it works, and she has told the others.
-NOT_YET = {'draconia_chat'}
+# Worlds whose people have not been asked. Draconia's was here until 2026-12-27,
+# when the private mark existed, she had tried it and had told the others.
+NOT_YET = {'jill_chat'}
 
 _HEAD = re.compile(r'^={80}\n\[[^\n]* UTC\] source=[^\n]*\n={80}\n', re.M)
 _MORE = re.compile(r'^USER: \[\+\d+ chars; first (\d+) unchanged from previous iteration\]\n', re.M)
