@@ -27,7 +27,9 @@ the assignment. Part of the cause was that her prompt holds only a tool's descri
 the rules were in the text below it. The rules are now in the description, and these are
 also enforced:
 
-- A start is refused unless Bruce began the turn, and began it after the draft was made.
+- A start is refused unless Bruce began the turn, by typing or by voice, and began it
+  after the draft was made. Telegram does not count: its bridge can admit other people,
+  and the canvas is not visible there. The refusal says so.
   The same holds, without the second part, for restarting a project and adding hours.
 - The draft goes to the canvas as the exact text the project will be given.
 - A model on this machine reads every draft and message for private details. A draft with

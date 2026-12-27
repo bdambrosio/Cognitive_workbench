@@ -27,6 +27,7 @@ if _REPO not in sys.path:
     sys.path.append(_REPO)
 
 from workflowsv2.research import runner  # noqa: E402
+from chat.background import HUMAN_SOURCES  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +61,11 @@ them. Reply with only the word NONE if there is no such detail.
 
 
 def _private_details(text: str, backend) -> str:
-    """What the local model found in `text` that should not leave this
-    machine, or an empty string."""
+    """A warning that `text` holds, or may hold, something that should not
+    leave this machine, or an empty string."""
+    unchecked = "The check for private details could not be made ({}), so read the text for them."
     if backend is None or backend.is_cloud:
-        return "(not checked: no model on this machine is available. Read it yourself.)"
+        return unchecked.format("no model on this machine is available")
     try:
         # With no reasoning it flagged 4 of 6 texts that held nothing private;
         # at medium, none of 6, and both found all 6 that did (2026-12-26).
@@ -71,12 +73,22 @@ def _private_details(text: str, backend) -> str:
                              max_tokens=8192, reasoning_effort="medium").strip()
     except Exception as e:                                       # noqa: BLE001
         logger.warning(f"research-project: private-detail check failed: {e}")
-        return f"(not checked: {e}. Read it yourself.)"
-    return "" if found.strip(".").upper() == "NONE" else found or "(the check gave no answer)"
+        return unchecked.format(e)
+    if not found:
+        return unchecked.format("the model gave no answer")
+    return "" if found.strip(".").upper() == "NONE" else (
+        f"Private details found, which would go to a hosted model:\n{found}")
 
 
-def _bruce_began(turn) -> bool:
-    return bool(turn) and turn.get("kind") == "user" and turn.get("source") == "User"
+def _need_bruce(turn, what: str) -> None:
+    """Refuse unless Bruce began this turn, by typing or by voice. A Telegram
+    turn does not count: the bridge can admit other people, and the canvas
+    that shows the draft is not visible there."""
+    turn = turn or {}
+    if turn.get("kind") != "user" or turn.get("source") not in HUMAN_SOURCES:
+        raise ValueError(f"{what} needs Bruce's yes, typed in the CLI or spoken. This turn was "
+                         f"begun by {turn.get('source') or 'no one'}. If he said yes by another "
+                         f"route, ask him to repeat it there")
 
 
 def _start_service() -> str:
@@ -133,10 +145,9 @@ def _draft(p, args, turn, backend) -> dict:
     else:
         p.create(text)
     p.save({**p.load(), "drafted_at": datetime.now(timezone.utc).isoformat()})
-    warning = (f"Possible private details, which would go to a hosted model:\n{private}\n\n"
-               if private else "")
+    warning = f"{private}\n\n" if private else ""
     return {"text": ("Drafted, not started. " + warning
-                     + ("Draft it again without them. " if private else "")
+                     + ("If it holds private details, draft it again without them. " if private else "")
                      + "The text below is exactly what the project will be given. End this turn "
                        "by asking Bruce to read it and say yes or what to change; if it was not "
                        "shown on his canvas, put it in your reply. It can be started only in a "
@@ -152,7 +163,8 @@ def _start(p, args, turn, backend) -> str:
         raise ValueError(f"{p.name} has been started already")
     if not state.get("drafted_at"):
         raise ValueError(f"{p.name} was not drafted with this tool")
-    if not _bruce_began(turn) or turn["started_at"] <= state["drafted_at"]:
+    _need_bruce(turn, "a start")
+    if turn["started_at"] <= state["drafted_at"]:
         raise ValueError("Bruce has not answered since the draft was shown. Ask him to read it, "
                          "and end this turn")
     runner.set_active(p)
@@ -186,13 +198,11 @@ def _message(p, args, turn, backend) -> str:
     status = p.load()["status"]
     if status == "new":
         raise ValueError(f"{p.name} is a draft. Draft it again to change it")
-    if (hours or status not in ("active", "waiting")) and not _bruce_began(turn):
-        raise ValueError(f"{p.name} is {status}. Starting it again, or giving it more hours, "
-                         f"needs Bruce's yes, and he did not begin this turn")
+    if hours or status not in ("active", "waiting"):
+        _need_bruce(turn, f"{p.name} is {status}: starting it again, or giving it more hours,")
     private = _private_details(text, backend)
     if private:
-        raise ValueError(f"the message may hold private details, and it would go to a hosted "
-                         f"model. Reword it.\n{private}\n")
+        raise ValueError(f"the message was not sent. {private}")
     if hours:
         if p.assignment()[0]["hours"] + hours > MAX_HOURS:
             raise ValueError(f"a project may have at most {MAX_HOURS} hours in all")

@@ -76,7 +76,8 @@ def test_a_draft_starts_only_in_a_later_turn_that_bruce_began(call):
     assert call("start", during=drafting)[0] == "error"
     assert call("start", during=call.turn("sensor:job-reports"))[0] == "error"
     assert call.project().load()["status"] == "new"
-    assert call("start", during=call.turn())[0] == "ok"
+    assert call("start", during=call.turn("User@telegram:x"))[0] == "error"
+    assert call("start", during=call.turn("Voice"))[0] == "ok"
 
 
 def test_a_stopped_project_is_not_restarted_by_a_sensor_turn(call):
