@@ -241,14 +241,14 @@ class Places:
         return {**line, 'place': at, 'by': name, 'what': '', 'who': [], 'moved': True, 'at': at,
                 'area': str(m['place']).strip(), 'near': [p for p in m['near'] if p != name]}
 
-    def _ask(self, backend, instruction: str, blocks: list, check) -> dict:
+    def _ask(self, backend, instruction: str, blocks: list, check, effort: str = 'low') -> dict:
         text = '\n\n'.join(f'===== {h} =====\n{t or "Nothing."}' for h, t in blocks)
         prompt = f'{text}\n\n{instruction}'
         why = ''
         for attempt in (1, 2):
             try:
                 raw = backend.chat([{'role': 'user', 'content': prompt + why}],
-                                   max_tokens=8000, is_json=True, reasoning_effort='low',
+                                   max_tokens=8000, is_json=True, reasoning_effort=effort,
                                    timeout_s=ANSWER_WITHIN)
             except (requests.RequestException, RuntimeError) as e:
                 logger.error(f'places: the model did not answer: {e!r}')
@@ -285,6 +285,19 @@ class Places:
             if not str(h['what']).strip():
                 raise ValueError('an entry says nothing')
 
+    def _what_comes_of(self, backend, name: str, private, record: list, instruction: str, blocks: list, check) -> dict:
+        """The model's answer to an act. First without thinking, which is several
+        times quicker. That stands only if all was open, everyone there took it
+        in and nobody came or went: without thinking the model let people notice
+        what was hidden from them (rehearsals, 2026-12-27)."""
+        here = {name, *self.with_(name, record)}
+        if not private:
+            a = self._ask(backend, f"{instruction}\n\n{_PROMPTS['quick'].replace('<<name>>', name)}", blocks, check, 'none')
+            groups = [a['near'], *(h['who'] for h in a['happened']), *([a['words']['heard_by']] if 'words' in a else [])]
+            if a.get('open') is True and all({name, *g} == here for g in groups):
+                return a
+        return self._ask(backend, instruction, blocks, check)
+
     def act(self, backend, name: str, do: str = '', say: str = '', now: datetime = None,
             private: bool = None) -> str:
         """What came of it, as `name` took it in, with anything that reached
@@ -303,7 +316,7 @@ class Places:
             record = self.record()
             before = self.where(record)[name]
             instruction = '\n\n'.join(_PROMPTS[p] for p in (['act', 'words'] if say else ['act']))
-            a = self._ask(backend, instruction.replace('<<name>>', name), [
+            a = self._what_comes_of(backend, name, private, record, instruction.replace('<<name>>', name), [
                 ('THE PLACES', self._text('places.md')),
                 ('WHAT IS NOT KNOWN', self._text('hidden.md')),
                 *self._blocks(record, now),

@@ -21,9 +21,13 @@ class Model:
     def __init__(self, *replies):
         self.replies, self.asked = list(replies), []
 
-    def chat(self, messages, **_):
-        self.asked.append(messages[0]['content'])
-        r = self.replies.pop(0)
+    def chat(self, messages, reasoning_effort='', **_):
+        r = self.replies[0]
+        # A quick answer that does not say all was open is not used, and the
+        # model is asked again.
+        if reasoning_effort != 'none' or '"open": true' in json.dumps(r):
+            self.asked.append(messages[0]['content'])
+            self.replies.pop(0)
         return r if isinstance(r, str) else json.dumps(r)
 
 
@@ -227,7 +231,7 @@ def test_a_person_is_told_while_another_acts_and_by_their_own_act_when_they_act(
         def chat(self, messages, **k):
             for name in ('Draconia', 'Potter'):
                 try:
-                    heard[name] = Places(world.dir).news(name, T0)
+                    heard.setdefault(name, Places(world.dir).news(name, T0))
                 except places.Busy:
                     heard[name] = 'busy'
             return super().chat(messages, **k)
@@ -235,6 +239,27 @@ def test_a_person_is_told_while_another_acts_and_by_their_own_act_when_they_act(
     assert heard == {'Draconia': 'The bell rang.', 'Potter': 'busy'}
     assert 'The bell rang.\nPotter stood up.' in came
     assert world.news('Potter', T0) == ''
+
+
+@pytest.mark.parametrize('change, private, quick_stands', [
+    ({}, None, True),
+    ({'open': False}, None, False),                          # something was hidden
+    ({'happened': [{'what': 'Potter winked.', 'who': ['Potter']}]}, None, False),     # Draconia missed it
+    ({'near': []}, None, False),                             # somebody came or went
+    ({}, True, False)])
+def test_an_answer_given_without_thinking_stands_only_for_what_is_open(world, change, private, quick_stands):
+    """Without thinking, a rehearsed world let people see what was hidden from them."""
+    world.act(Model(did('Potter came in.', 'Potter', 'Draconia', near=['Draconia'])), 'Potter', 'come in', now=T0)
+    quick = {**did('Potter sat down.', 'Potter', 'Draconia', near=['Draconia']), 'open': True, **change}
+    quick.pop('words', None)      # nothing is said
+
+    class Two:
+        def chat(self, messages, reasoning_effort='', **_):
+            return json.dumps(quick if reasoning_effort == 'none' else
+                              did('Potter took thought and sat.', 'Potter', 'Draconia', near=['Draconia']))
+    world.act(Two(), 'Potter', 'sit down', now=T0, private=private)
+    assert (world.record()[-1]['what'] or world.record()[-2]['what']) == (
+        'Potter sat down.' if quick_stands else 'Potter took thought and sat.')
 
 
 def test_a_correction_is_known_to_the_world_and_to_nobody_in_it(world):
