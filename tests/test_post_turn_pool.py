@@ -104,3 +104,19 @@ def test_reflection_passes_send_no_reasoning_effort():
     src = Path(cl.__file__).read_text()
     assert "reasoning_effort='low'" not in src, (
         'a hardcoded reasoning_effort literal is back in chat_loop.py')
+
+
+def test_a_scenario_can_widen_the_pool_before_it_is_used(monkeypatch):
+    """`post_turn_workers: 5`: five characters' jobs run together, not two by
+    two. Changing the width of a pool in use would do nothing, so it raises."""
+    import threading
+    import pytest
+    monkeypatch.setattr(cl, '_post_turn_pool', None)
+    monkeypatch.setattr(cl, '_POST_TURN_POOL_WIDTH', 2)
+    cl.set_post_turn_workers(5)
+    together = threading.Barrier(5)
+    queues = [cl._PostTurnQueue(n) for n in 'abcde']
+    futures = [q.submit(together.wait, 5) for q in queues]
+    assert sorted(f.result() for f in futures) == [0, 1, 2, 3, 4]
+    with pytest.raises(RuntimeError):
+        cl.set_post_turn_workers(3)

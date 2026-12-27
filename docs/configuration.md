@@ -207,6 +207,9 @@ canvas and resource browser use their usual ports plus the offset. `--affect` an
 `--outputs` are refused with it. The world server, the head and `--ui` are not
 moved; `--ui` has `--ui-port`.
 
+The top-level key `post_turn_workers` (default 2) is how many jobs may run at once
+after turns, such as saving memories, for all characters of the scenario together.
+
 ## Logs
 
 `logs/character_launcher.log` plus per-surface logs under `logs/`;

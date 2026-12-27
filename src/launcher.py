@@ -864,6 +864,9 @@ def main():
               f"at {hosted.get('vllm_url') or hosted.get('base_url') or hosted.get('server')}")
 
     # Before anything that reads a port is imported or started.
+    if config_data.get('post_turn_workers') is not None:
+        from chat.chat_loop import set_post_turn_workers
+        set_post_turn_workers(int(config_data['post_turn_workers']))
     port_offset = int(config_data.get('port_offset') or 0)
     if port_offset:
         if args.affect or args.outputs:

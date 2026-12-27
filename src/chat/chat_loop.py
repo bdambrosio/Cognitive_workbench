@@ -107,9 +107,22 @@ _DEFAULT_HISTORY_LIMIT = 20
 # capacity: width 2 keeps the concurrent-request ceiling where it was
 # (2 agents x 2 threads == the server's --max-num-seqs 4) while letting one
 # agent use both slots when the other has nothing queued.
+#
+# A scenario with more characters sets its own width with the top-level key
+# `post_turn_workers`. The server now takes 16 requests at once (2026-12-27).
 _POST_TURN_POOL_WIDTH = 2
 _post_turn_pool: Optional[ThreadPoolExecutor] = None
 _post_turn_pool_lock = threading.Lock()
+
+
+def set_post_turn_workers(n: int) -> None:
+    """Set the width of the process-wide pool. Call before any character runs."""
+    global _POST_TURN_POOL_WIDTH
+    if n < 1:
+        raise ValueError(f'post_turn_workers must be at least 1, not {n}')
+    if _post_turn_pool is not None:
+        raise RuntimeError('post_turn_workers was set after the pool was in use')
+    _POST_TURN_POOL_WIDTH = n
 
 
 def _shared_post_turn_pool() -> ThreadPoolExecutor:
