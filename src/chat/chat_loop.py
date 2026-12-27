@@ -440,6 +440,12 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             if v not in ('recall', 'recall_and_save'):
                 raise ValueError(f"chat.lived_sensors: {k} is {v!r}; it must be "
                                  "'recall' or 'recall_and_save'")
+        # The model's reasoning of a character in a shared world stays out of
+        # the run log. `chat.save_reasoning: true` keeps it in the character's
+        # own memory folder instead; set it only with the character's consent.
+        self._saves_reasoning = bool((character_config.get('chat') or {}).get('save_reasoning', False))
+        if self._lived_sensors or self._saves_reasoning:
+            self.backend.reasoning_sink = self._take_reasoning
         # Autonomous concern firing (Phase C). Off by default so existing
         # benchmarks and chat scenarios behave identically — only flips on
         # when the launcher is invoked with --autonomy. Gated at the
@@ -1645,6 +1651,19 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
 
 
 
+
+    def _take_reasoning(self, record: Dict[str, Any]) -> None:
+        """Append one call's reasoning to <memory>/model_reasoning.jsonl, or
+        drop it if chat.save_reasoning is not set. Read by src/turn_viewer.py."""
+        if not self._saves_reasoning:
+            return
+        line = json.dumps({'ts': datetime.now(timezone.utc).isoformat(), 'after_turn': self._turn_seq, **record},
+                          ensure_ascii=False)
+        try:
+            with open(self._memory_dir() / 'model_reasoning.jsonl', 'a', encoding='utf-8') as f:
+                f.write(line + '\n')
+        except OSError as e:
+            logger.error(f'[{self.character_name}] reasoning not saved: {e!r}')
 
     def _load_reasoning_records(self) -> List[Dict[str, Any]]:
         """Read all per-turn records from reasoning_trace.jsonl.

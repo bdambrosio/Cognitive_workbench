@@ -92,7 +92,7 @@ reads as guidance. Jill's asks whether system status was checked and what the
 user wants (`src/character_evaluator.py`). A character with
 `chat.lived_sensors` gets another one (`src/places/orientation.py`, prompt
 `orientation` in `src/places/prompts.md`): what is going on, the state of the
-body, what the character wants, what is asked of it, and, when somebody asks
+body, what is asked of it, and, when somebody asks
 about the past, what the record says.
 
 There are no energy meters. The model works out the body from the record, the

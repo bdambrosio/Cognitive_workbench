@@ -450,6 +450,9 @@ characters:
       react_max_tokens: 12288
       history_timestamps: true
       substrate_setup: true
+      # Her model reasoning is kept in her memory folder. She agreed on
+      # 2026-12-27; the others have not been asked.
+      save_reasoning: true
       # Legs in one exchange with Potter before it is cut off (default 6).
       hop_budget: 10
       # surroundings: memories are shown. afterwards: and what stays is saved.

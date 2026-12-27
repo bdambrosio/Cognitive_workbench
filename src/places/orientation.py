@@ -2,15 +2,16 @@
 
 Takes the place of the assistant's orientation (src/character_evaluator.py)
 for characters with chat.lived_sensors. That one asks whether system status was
-checked and what a user wants; this one asks what is going on, what state the
-character's body is in, and what it wants. The result is guidance shown to the
+checked and what a user wants; this one asks what is going on and what state the
+character's body is in. It does not say what the character wants: two of the
+five asked that it should not (2026-12-27). The result is guidance shown to the
 character, and is saved in its turn record as `orientation`.
 """
 import re
 
 from places.places import _PROMPTS
 
-_LINES = (('happening', 'What is going on'), ('body', 'My body'), ('want', 'What I want'),
+_LINES = (('happening', 'What is going on'), ('body', 'My body'),
           ('asked', 'What is asked of me'), ('settled', 'What is so'))
 _BODY = re.compile(r'^- My body: (.+)$', re.M)
 

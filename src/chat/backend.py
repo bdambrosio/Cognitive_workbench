@@ -391,6 +391,11 @@ class _ChatBackend:
     def last_finish_reason(self, value: Optional[str]) -> None:
         self._finish_store().value = value
 
+    #: Where the model's reasoning goes, or None for the run log. When set, it
+    #: is called with one record per call that produced reasoning, and the
+    #: <llm-raw> line leaves the reasoning out. OpenAI-compatible route only.
+    reasoning_sink: Optional[Any] = None
+
     @property
     def last_reasoning(self) -> Optional[str]:
         """Reasoning text of the last chat() call made on the calling thread
@@ -1007,7 +1012,9 @@ class _ChatBackend:
                 cot_profile or '(none)',
                 'on' if grammar else 'off',
                 choice.get('finish_reason'),
-                json.dumps(choice.get('message') or {}, ensure_ascii=False),
+                json.dumps(_m if self.reasoning_sink is None else
+                           {k: v for k, v in _m.items() if k not in ('reasoning', 'reasoning_content')},
+                           ensure_ascii=False),
             )
         except Exception:
             pass
@@ -1028,6 +1035,9 @@ class _ChatBackend:
                 reasoning_text = reasoning_text or text
                 text = ''
         self._finish_store().reasoning = reasoning_text
+        if self.reasoning_sink is not None and reasoning_text:
+            self.reasoning_sink({'limit': max_tokens, 'seconds': round(time.monotonic() - _t0, 1),
+                                 'reasoning': reasoning_text, 'output': str(text)[:4000]})
         # Client-side stop emulation. On cloud paths we suppressed
         # body['stop'] above (xAI grok-4.3 rejects it); on local paths
         # the server already truncated and the markers won't appear
