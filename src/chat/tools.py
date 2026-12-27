@@ -341,6 +341,11 @@ class ToolsMixin:
         import inspect as _inspect
         if "exec_scope" in _inspect.signature(invoke).parameters:
             extra["exec_scope"] = getattr(self, "_exec_scope", None)
+        # Likewise `turn`: who or what started this turn, and when. For a
+        # tool that acts only after a person has replied (research-project).
+        if "turn" in _inspect.signature(invoke).parameters:
+            current = getattr(self, "_current_turn", None) or {}
+            extra["turn"] = {k: current.get(k) for k in ("kind", "source", "started_at")}
         try:
             result = invoke(
                 tool_args,
