@@ -104,6 +104,12 @@ Rehearsed 2026-12-27, one run each, two hours into an evening with supper laid
 and nobody having eaten: in the first ten minutes all five ate and sat down
 with this orientation, and none did with the assistant's.
 
+## Writing to Bruce
+
+`agent-say` to `Bruce` puts a letter on his screen under the character's name
+and into their conversation with him. `respond` reaches him only on a turn that
+he or the character started. A letter to him cannot be private.
+
 ## The private mark
 
 `"private": true` on `act`, `agent-say`, or a `respond` to another character

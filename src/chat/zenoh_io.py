@@ -26,6 +26,8 @@ from chat.concerns import _snap_rhythm_hours  # noqa: E402
 from chat.background import HUMAN_SOURCES  # noqa: E402
 from utils.json_utils import is_marked  # noqa: E402
 
+#: The name Bruce's messages and the conversation with him are kept under.
+HUMAN_ENTITY = 'User'
 #: Added to a private message as the one it goes to reads it. Kept with the
 #: text, so that it is still known when the message is read again later.
 PRIVATE_NOTE = "marked private: Bruce's screens do not show it"
@@ -353,6 +355,25 @@ class ZenohMixin:
             logger.warning(
                 f"[{self.character_name}] reply routing to {peer} failed: {e}")
 
+    def _write_to_bruce(self, body: str, private: bool) -> str:
+        """A letter to Bruce from a character in a shared world, on a turn that
+        somebody else started. `respond` goes to whoever started the turn, so
+        a Potter asked by Draconia to send Bruce a note could not (seen live
+        2026-12-27)."""
+        if not body:
+            return "ERROR: `text` is empty — nothing to send."
+        if private:
+            return ("ERROR: not sent. What you write to Bruce goes to his screen, so it "
+                    "cannot be private. Send it without `private`, or leave it.")
+        if (getattr(self, '_current_turn', None) or {}).get('source') == HUMAN_ENTITY:
+            return ("ERROR: not sent. This turn is from Bruce, so what you put in "
+                    "`respond` goes to him.")
+        self.store.record_outgoing(HUMAN_ENTITY, body, act_type='say', close=False)
+        self._append_conversation_entry('out', HUMAN_ENTITY, body, meta='act=say close=False')
+        self._publish_say(body, trigger='letter')
+        return ("OK: sent to Bruce. If he answers, it arrives later as a new turn; "
+                "finish this turn normally.")
+
     def _run_agent_say(self, to: str, text: str, private: bool = False) -> str:
         """ReAct `agent-say` backend: message a co-resident agent by name.
         Hop accounting: addressing the agent that sourced the CURRENT turn
@@ -362,6 +383,8 @@ class ZenohMixin:
         holding two interleaved conversations on 2026-08-17."""
         peers = getattr(self, '_peers', None) or []
         want = (to or '').strip().lower()
+        if want == 'bruce' and getattr(self, '_lived_sensors', None):
+            return self._write_to_bruce((text or '').strip(), private)
         target = next((p for p in peers if p.lower() == want), None)
         if target is None:
             return (f"ERROR: unknown agent {to!r}. Co-resident agents: "

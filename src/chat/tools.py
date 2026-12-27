@@ -535,7 +535,8 @@ class ToolsMixin:
             tools.append(("agent-say",
                 "`{\"thought\": \"<one terse sentence>\", \"tool\": \"agent-say\", "
                 "\"to\": <agent name>, \"text\": <string|$stepN>}` — "
-                f"send a message to a co-resident agent (available: {', '.join(peers)}). "
+                f"send a message to a co-resident agent (available: {', '.join(peers)}"
+                + (", and Bruce" if getattr(self, '_lived_sensors', None) else "") + "). "
                 "Non-terminal — the loop continues; follow with `respond` (or a silent "
                 "exit on autonomous runs) as usual. The peer processes your message as "
                 "its own turn; its reply, if any, arrives LATER as a new turn from that "

@@ -377,6 +377,25 @@ def test_what_is_marked_private_is_not_sent_to_bruce_and_the_character_is_told(t
     assert 'cannot be private' in seen[-1]
 
 
+def test_asked_by_another_to_write_to_bruce_a_character_can_and_remembers_it(tmp_path, monkeypatch):
+    potter, out = _character(tmp_path, monkeypatch, [
+        {'thought': 't', 'tool': 'agent-say', 'to': 'Bruce', 'text': 'I have no objection.'},
+        {'thought': 't', 'tool': 'respond', 'text': 'Sent.'}])
+    potter._process_user_turn('Ron', 'Send Bruce the note.', False, hops=1, xid='x')
+    assert [p['text'] for k, p in out if k == 'cognitive/Potter/action'] == ['I have no objection.', 'Sent.']
+    assert [json.loads(p['content'])['text'] for k, p in out if k == 'cognitive/Ron/sense_data'] == ['Sent.']
+    assert 'I have no objection.' in [t['text'] for t in potter._build_dialog('User', limit=5)]
+
+
+def test_a_letter_to_bruce_marked_private_is_not_sent_and_the_character_is_told(tmp_path, monkeypatch):
+    seen = []
+    potter, out = _character(tmp_path, monkeypatch, [
+        {'thought': 't', 'tool': 'agent-say', 'to': 'Bruce', 'text': 'I burned it.', 'private': True},
+        {'thought': 't', 'tool': 'respond', 'text': ''}], seen)
+    potter._process_user_turn('Ron', 'Tell Bruce.', False, hops=1, xid='x')
+    assert 'I burned it.' not in json.dumps(out) and 'cannot be private' in seen[-1]
+
+
 def _character(tmp_path, monkeypatch, actions, seen=None):
     """Potter with a scripted model, and all that he publishes, by topic."""
     from types import SimpleNamespace
