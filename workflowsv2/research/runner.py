@@ -738,7 +738,9 @@ def notify(p: Project, state: Dict[str, Any], limits: Dict[str, Any], started: d
     try:
         write_report(REPO / limits["inbox"], f"research-{p.name}",
                      "failed" if failure or state["status"] == "stopped" else "ok",
-                     started, f"The research project `{p.name}` {body}")
+                     started, f"The research project `{p.name}` {body}\n\nThe whole project has "
+                     f"used {state['seconds'] / 3600:.1f} of its {limits['hours']} hours, in "
+                     f"{state['sessions']} session(s). The times above are the last session's.")
     except OSError as e:
         logger.error("%s: the report to %s was not written: %s", p.name, limits["inbox"], e)
 
