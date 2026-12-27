@@ -174,6 +174,24 @@ _MOOD_SKIP = "- Pleasantries, mood, conversational tone (companion handles these
 _MOOD_SKIP_HUMAN = (
     "- Pleasantries, conversational tone, and a passing mood that is not "
     "about a lasting fact.\n")
+_WHAT_STAYS = """===== WHO YOU ARE =====
+{who}
+
+===== WHAT HAS JUST PASSED =====
+{passed}
+
+===== WHAT YOU THOUGHT AFTERWARDS =====
+{thoughts}
+
+You are {character}. What is written above has happened, and is over.
+
+Write what will stay with you of it, as separate memories: what happened, anything said that you will not forget, what it was to you, and how things now stand between you and whoever was there. A small thing leaves one memory, or none; a long evening may leave ten, and never more. Do not keep the same thing twice.
+
+Each memory must make sense by itself months from now: name the people, and say where, and on what day, with the date as it is written above. What was done and said must be as it is written above: get right who did it and who said it. What others meant you can only guess, and you may be wrong or unfair. Nobody else will read this.
+
+Answer with JSON and nothing else:
+{{"memories": ["<one or two sentences in the first person, at most {limit} characters>"]}}
+"""
 _MEANING_RULE_HUMAN = (
     "- What something means to {entity}: how {entity} feels about it, or why "
     "it matters to {entity}, when {entity} said so. Put it in the same memory "
@@ -596,6 +614,38 @@ class ReflectionMixin:
                            f"no usable verdict for {unchecked} of "
                            f"{len(memories)}; stored as written")
         return out
+
+    def _remember_what_passed(self, source: str) -> List[str]:
+        """Save what stays with the character of something it has just lived
+        through (chat.lived_sensors). _reflect_and_remember cannot do this: it
+        is told to watch a chat for facts about a user. Tried on one encounter
+        on 2026-12-26, it called it roleplay and kept nothing for one
+        character, and kept two garbled facts for the other."""
+        passed = next((t['text'] for t in reversed(self._build_dialog(source, limit=4))
+                       if t['source'] == source), '')
+        if not passed or not self._memories_collection_id:
+            return []
+        prompt = _WHAT_STAYS.format(
+            character=self.character_name, who=self.config.get('character') or '',
+            passed=passed, thoughts=self._turn_thoughts(source) or 'Nothing.',
+            limit=_MEMORY_TEXT_LIMIT)
+        for attempt in (1, 2):
+            result = self._llm_generate([{'role': 'user', 'content': prompt}],
+                                        max_tokens=8192, is_json=True, reasoning_effort='low')
+            answer = result.text if result.success else None
+            if isinstance(answer, str):
+                answer = repair_json_string(answer)
+            found = answer.get('memories') if isinstance(answer, dict) else None
+            if isinstance(found, list):
+                break
+            logger.warning(f"[{self.character_name}] what stays: reply {attempt} of 2 not usable")
+        else:
+            return []
+        kept = [t for t in (self._cut_logged(str(m).strip(), _MEMORY_TEXT_LIMIT, 'memory')
+                            for m in found[:10] if str(m).strip())
+                if self._remember(t, entity=self.character_name)]
+        logger.info(f"[{self.character_name}] what stays: {len(kept)} memories")
+        return kept
 
     def _reflect_and_remember(self, source: str, entity: Optional[str] = None,
                               memories: bool = True

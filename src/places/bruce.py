@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Be in the shared world yourself.
+
+    zenoh_venv/bin/python src/places/bruce.py
+
+Type what you do. Words in "double quotes" are what you say:
+
+    go to Hogsworth
+    "Good evening." 
+    cross to the window and say quietly to Draconia "Are you enjoying this?"
+
+You are shown what Bruce could see and hear, as it happens. Also:
+    /happens TEXT   make something happen: /happens it starts to snow in London
+    /where          where you are and who is with you
+    /quit
+"""
+import re
+import sys
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from chat.backend import backend_from_llm_config          # noqa: E402
+from places.places import Busy, NothingHappened, Places   # noqa: E402
+
+NAME = 'Bruce'
+PROMPT = 'you> '
+
+
+def listen(world: Places) -> None:
+    while True:
+        try:
+            text = world.news(NAME, limit=False)
+            if text:
+                print(f'\r{text}\n{PROMPT}', end='', flush=True)
+        except Busy:
+            pass
+        time.sleep(2)
+
+
+def main() -> None:
+    world = Places()
+    backend = backend_from_llm_config({'server': 'local', 'reasoning_levels': 'model'})
+    print(__doc__.split('\n\n', 2)[2].strip() + f'\n\n{world.here(NAME)}\n')
+    threading.Thread(target=listen, args=(world,), daemon=True).start()
+    while True:
+        try:
+            line = input(PROMPT).strip()
+        except (EOFError, KeyboardInterrupt):
+            return
+        word, _, rest = line.partition(' ')
+        try:
+            if not line:
+                continue
+            elif word == '/quit':
+                return
+            elif word == '/where':
+                print(world.here(NAME))
+            elif word == '/happens' and rest:
+                world.happens(backend, rest)
+                print('(it has happened)')
+            elif word.startswith('/'):
+                print('/happens TEXT, /where or /quit')
+            else:
+                said = re.findall(r'["“]([^"”]+)["”]', line)
+                do = re.sub(r'["“][^"”]+["”]', '(the words below)' if len(said) else '', line).strip()
+                if do == '(the words below)':
+                    do = ''
+                print(world.act(backend, NAME, do, ' '.join(said)))
+        except NothingHappened:
+            print('(the model gave no usable answer; nothing happened. Try again.)')
+
+
+if __name__ == '__main__':
+    main()
