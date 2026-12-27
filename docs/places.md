@@ -84,3 +84,22 @@ each fault ask:
 
 Repair the class of fault, never the single case, and remove at least as much
 as is added where that can be done.
+
+## Orientation
+
+Before every turn a separate model call writes a few lines that the character
+reads as guidance. Jill's asks whether system status was checked and what the
+user wants (`src/character_evaluator.py`). A character with
+`chat.lived_sensors` gets another one (`src/places/orientation.py`, prompt
+`orientation` in `src/places/prompts.md`): what is going on, the state of the
+body, what the character wants, what is asked of it, and, when somebody asks
+about the past, what the record says.
+
+There are no energy meters. The model works out the body from the record, the
+time, and the line it wrote about the body last time, which is read back from
+the turn record. It is also given what the character itself has done in the
+last day, because the last forty entries cover only a few minutes in company.
+
+Rehearsed 2026-12-27, one run each, two hours into an evening with supper laid
+and nobody having eaten: in the first ten minutes all five ate and sat down
+with this orientation, and none did with the assistant's.

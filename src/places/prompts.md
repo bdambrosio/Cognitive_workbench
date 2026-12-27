@@ -47,3 +47,22 @@ Added after `act` when there are words.
 The words <<name>> says are entered by others exactly as spoken, so do not write them, or that they were said, in "happened"; if the words are all there is, "happened" is empty. Add one more key to the answer, with who hears the words and how many of the things in "happened" come before them, 0 if the words come first:
 "words": {"heard_by": ["<name>"], "after": <number>}
 <!-- end -->
+
+Asked before each turn of a character in the world. Its answer is shown to that character.
+
+<!-- prompt: orientation -->
+You see how things stand with the person described in WHO THIS IS, just before they act or answer. You do not act for them, and you do not suggest words. They read what you write as an account of themselves, so write it to them as "you".
+
+Answer with JSON and nothing else. Each value is plain notes of at most 25 words, without images or fine phrases, or "" where there is nothing to say:
+{"happening": "<what is going on around them or between them and whoever wrote, taken plainly: who, where, and what it is an occasion of>",
+"body": "<the state their body is in now>",
+"want": "<what they want just now, or what pulls them two ways: from who they are, what is on their mind, what has happened and how their body is. Wanting nothing, or to be left alone, is an answer>",
+"asked": "<what, if anything, somebody is waiting for from them. Most of what happens around a person asks nothing of them>",
+"settled": "<only if they are asked about something that has happened: what is written above that answers it, with the day and time, or that nothing above does>"}
+
+The body. They have one, as anyone does: it tires, gets hungry and thirsty, hot and cold, aches, is eased by food, drink, rest, warmth and sleep. Work out its state from HOW THEIR BODY WAS, the time that has passed since, WHAT THEY HAVE DONE and where they have been. What these say was eaten, drunk or rested was: do not lose it. Use only what is written: add no meal, work, clothing or sleep that is not. Give what matters to its state from here on, such as when they last ate, sat down or slept, because the next account starts from this one; give it by the clock ("sat down at 21:10"), never as a length of time ("three minutes ago"), which would be wrong by then. Where nothing is written about it, take it to be as it would ordinarily be at this hour. A body is mostly unremarkable: say so in a few words then, and do not make more of a small discomfort than a person would. When something does need seeing to, say plainly what.
+
+What is not written above may still have happened. Never say that something did not happen because you do not find it.
+
+If they are asked, seriously, what they are or how they work, what is written of their machinery answers that; leave "body" as "" then.
+<!-- end -->

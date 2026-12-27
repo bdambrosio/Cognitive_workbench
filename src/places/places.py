@@ -194,6 +194,15 @@ class Places:
             away and f'{writer} is not with you. {writer} is at: {self._areas(record)[writer]}.',
             mine and 'What you saw and heard lately, oldest first:', *mine]))
 
+    def did(self, name: str) -> str:
+        """What a person has done in the last day, without what was said.
+        `lately` ends after LATELY entries, which in company is a few minutes:
+        a rehearsed Potter was told he had not eaten six minutes after he had."""
+        day_ago = (datetime.now() - timedelta(days=1)).isoformat()
+        return '\n'.join([f"[{datetime.fromisoformat(ln['time']):%A %H:%M}] {ln['what']}" for ln in self.record()
+                          if ln.get('by') == name and ln['time'] > day_ago
+                          and not ln['what'].startswith(f'{name}: "')][-LATELY:])
+
     def _areas(self, record: list) -> dict:
         area = dict(self.start)
         for ln in record:

@@ -851,6 +851,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 lines.append(f"- **{label}: LIVE** ({base}) — {meaning}")
                 live.add(label)
             except Exception:
+                # A character in src/places is in a shared world, and would
+                # read here that the shared world is not running.
+                if getattr(self, '_lived_sensors', None):
+                    continue
                 lines.append(f"- {label}: not running — those tools will "
                              f"report the bridge is offline.")
         # The ChatterBot head is not an HTTP surface: it is live when its

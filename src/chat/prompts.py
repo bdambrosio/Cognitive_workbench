@@ -122,12 +122,12 @@ class PromptsMixin:
     # Orientation pass (character_evaluator)
     # ------------------------------------------------------------------
 
-    def _lately(self, source: str) -> str:
+    def _lately(self, source: str, on_world_turns: bool = False) -> str:
         """For a character in a shared world (chat.lived_sensors): where it is
         and what it took in there lately. '' for others, and on a turn from
         the world itself, which says so already."""
         lived = getattr(self, '_lived_sensors', None)
-        if not lived or source in lived:
+        if not lived or (source in lived and not on_world_turns):
             return ''
         try:
             from places.places import Places
@@ -136,17 +136,60 @@ class PromptsMixin:
             logger.error(f"[{self.character_name}] where-you-are section failed: {e!r}")
             return ''
 
+    #: What the last orientation said of the body of a character in a shared
+    #: world, with the time. None until looked up in the last turn record.
+    _body: Optional[str] = None
+
+    def _lived_orientation(self, source: str, text: str) -> str:
+        """Orientation for a character in a shared world: src/places/orientation.py."""
+        from places import orientation as o
+        from places.places import Places
+        from utils.json_utils import repair_json_string
+        if self._body is None:
+            last = next((r for r in reversed(self._load_reasoning_records())
+                         if o.body_in(r.get('orientation'))), None)
+            self._body = '' if last is None else (
+                f"{datetime.fromisoformat(last['ts']).astimezone():%A %-d %B, %H:%M}: {o.body_in(last['orientation'])}")
+        own = source == self.character_name or source in self._lived_sensors
+        recent = self._build_dialog(source, limit=3)[:-1] if not own else []
+        now = datetime.now().astimezone()
+        system, user = o.messages(
+            who=self.persona, machinery=self.self_model,
+            on_mind=[str((n.get('properties') or {}).get('content') or '').strip()
+                     for _i, n, _a in self._iter_active_agent_concerns()],
+            view=self._companion_for_turn(source)[1], writer='Bruce' if source == 'User' else source,
+            lately=self._lately(source, on_world_turns=True), did=Places().did(self.character_name),
+            exchange='\n'.join(f"{t['source']}: {t['text']}" for t in recent),
+            body=self._body, now=f'{now:%A %-d %B %Y, %H:%M}', text=text)
+        ask = self._make_llm_callable('triage', reasoning_effort=self._reasoning_effort)
+        for _attempt in range(2):
+            result = ask(messages=[system, user], max_tokens=1024, is_json=True)
+            answer = result.text if result.success else None
+            answer = answer if isinstance(answer, dict) else repair_json_string(str(answer or ''))
+            if isinstance(answer, dict):
+                break
+            logger.warning(f'[{self.character_name}] orientation gave no usable answer: {str(result.text)[:300]!r}')
+        else:
+            return ''
+        block = o.render(answer)
+        if o.body_in(block):
+            self._body = f'{now:%A %-d %B, %H:%M}: {o.body_in(block)}'
+        return block
+
     def _orientation_summary(self, source: str, text: str) -> str:
         if not self.orientation_enabled:
             return ''
+        if getattr(self, '_lived_sensors', None):
+            try:
+                return self._lived_orientation(source, text)
+            except Exception as e:
+                logger.error(f'[{self.character_name}] orientation failed: {e!r}')
+                return ''
         try:
             from character_evaluator import evaluate, build_orientation_summary
             # The new message is the last of the three and is dropped below.
             recent = self._build_dialog(source, limit=3)
             recent_str = '\n'.join(f"{t['source']}: {t['text']}" for t in recent[:-1])
-            lately = self._lately(source)
-            if lately:
-                recent_str = f"{lately}\n\n{recent_str}"
             event = {
                 'event_type': 'user_text',
                 'source': source,

@@ -163,6 +163,20 @@ def concerns(t: dict) -> dict:
     return {m.group(3): m.group(2) for m in found if m}
 
 
+def orientation_reasoning(p: Person, t: dict) -> str:
+    """The model's reasoning in the call that wrote a turn's orientation: the
+    call whose answer holds sentences that stand in it."""
+    for rec in p.reasoning:
+        try:
+            answer = json.loads(rec['output'])
+        except (json.JSONDecodeError, KeyError):
+            continue
+        said = [v for v in answer.values() if isinstance(v, str) and len(v) > 20] if isinstance(answer, dict) and 'tool' not in answer else []
+        if any(' '.join(v.split()) in t['orientation'] for v in said):
+            return rec['reasoning']
+    return ''
+
+
 def causes(people: dict, p: Person, t: dict) -> str:
     other = people.get(t['source'])
     if not other:
@@ -181,8 +195,14 @@ def turn_page(people: dict, p: Person, seq: int) -> str:
     session = p.session(seq)
     prompts = split_prompts(session) if session else []
     out = [box('What started it', rows([
-        (E(kind(t['source'])), pre(t['user_input'])), ('Caused by', causes(people, p, t)),
-        ('First reading <span class="tag">(orientation, as saved)</span>', t.get('orientation') and pre(t['orientation']))]))]
+        (E(kind(t['source'])), pre(t['user_input'])), ('Caused by', causes(people, p, t))]))]
+    if t.get('orientation'):
+        head, _, lines = t['orientation'].partition('\n')
+        raw = orientation_reasoning(p, t)
+        out.append(box('Orientation', f'<p class="tag" style="margin-top:0">Written by a separate model call before the first step, and given to {E(p.name)} as guidance. '
+                       f'It is not what {E(p.name)} thought.</p>'
+                       + rows([(E(k.removeprefix('- ')), E(v)) for k, s, v in (ln.partition(': ') for ln in lines.splitlines()) if s])
+                       + (fold('The reasoning behind it', pre(raw)) if raw else '')))
 
     near = misses(p, seq)
     view = t.get('companion_state') or ''
