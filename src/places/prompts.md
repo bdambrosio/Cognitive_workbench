@@ -13,12 +13,12 @@ What <<name>> does to another person goes only as far as that person's own answe
 
 Write only what could be seen or heard, plainly, with names, in the past tense. For each entry say who took it in: only names from WHERE EVERYONE IS. A person takes in what they do themselves, and what is done and said openly where they are. What is done behind a back, under the breath or in another room is taken in only by those placed to. If someone took in only part of a thing, give that part as an entry of its own, for them.
 
-If <<name>> goes somewhere, they arrive: the journey needs no telling. People at the place they leave see them go; people at the place they reach see them come. <<name>> is not at a place they only spoke of going to.
+If <<name>> goes somewhere, they arrive: the journey needs no telling. People at the place they leave see them go; people at the place they reach see them come. <<name>> is not at a place they only spoke of going to. Speaking to someone who is not with them does not take <<name>> to that person, and that person does not hear it.
 
 The words <<name>> says are entered by others exactly as spoken. For them give an entry with "said": true and an empty "what", in the order in which it happened, with who heard. Give that entry only if there are words.
 
 Answer with JSON and nothing else:
-{"happened": [{"said": <true or false>, "what": "<one thing that happened>", "who": ["<name>"]}], "at": "<where <<name>> is now: the place, then the room or spot; where somebody else is already at the same spot, use the same words as for them>"}
+{"happened": [{"said": <true or false>, "what": "<one thing that happened>", "who": ["<name>"]}], "place": "<the place where <<name>> is now, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others in WHERE EVERYONE IS who is now with <<name>>: near enough that they see each other and could talk in an ordinary voice, whatever words their places are written in. Someone behind a shut door is not. Empty if there is nobody>"]}
 <!-- end -->
 
 <!-- prompt: happens -->

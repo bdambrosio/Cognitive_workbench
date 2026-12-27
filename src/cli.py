@@ -1033,7 +1033,8 @@ def run_cli(zenoh_session, character_names: List[str], shutdown_event: threading
 
                 # Local queries
                 if cmd == '_query':
-                    _handle_query(zenoh_session, active_character, parsed, state)
+                    _handle_query(zenoh_session, target_agent or active_character,
+                                  parsed, state)
                     continue
 
                 # Character switch

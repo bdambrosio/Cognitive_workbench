@@ -11,9 +11,10 @@ Type what you do. Words in "double quotes" are what you say:
 
 You are shown what Bruce could see and hear, as it happens. Also:
     /happens TEXT   make something happen: /happens it starts to snow in London
-    /where          where you are and who is with you
+    /where          where you are, where the others are, and where you can go
     /quit
 """
+import logging
 import re
 import sys
 import threading
@@ -41,9 +42,12 @@ def listen(world: Places) -> None:
 
 
 def main() -> None:
+    # A retried answer is for the log, not for the scene on the screen.
+    logging.basicConfig(filename=Path(__file__).resolve().parents[2] / 'logs' / 'places.log',
+                        format='%(asctime)s %(name)s %(levelname)s %(message)s')
     world = Places()
     backend = backend_from_llm_config({'server': 'local', 'reasoning_levels': 'model'})
-    print(__doc__.split('\n\n', 2)[2].strip() + f'\n\n{world.here(NAME)}\n')
+    print(__doc__.split('\n\n', 2)[2].strip() + f'\n\n{world.whereabouts(NAME)}\n')
     threading.Thread(target=listen, args=(world,), daemon=True).start()
     while True:
         try:
@@ -57,7 +61,7 @@ def main() -> None:
             elif word == '/quit':
                 return
             elif word == '/where':
-                print(world.here(NAME))
+                print(world.whereabouts(NAME))
             elif word == '/happens' and rest:
                 world.happens(backend, rest)
                 print('(it has happened)')

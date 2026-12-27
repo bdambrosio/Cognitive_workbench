@@ -11,7 +11,7 @@ The folder (scenarios/draconia_chat/world, or CW_PLACES) holds:
     places.md       what anyone may know of the places
     hidden.md       what is so but nobody has seen. Private: not for Bruce
     due.json        things that happen by themselves at a set time, optional:
-                    [{"at": "2027-01-05T17:00", "what": "...",
+                    [{"at": "2027-06-05T17:00", "what": "...",
                       "who": ["Potter"] or "in": "Hogsworth"}]
     record.jsonl    what happened, only ever added to
     seen/<name>.json  how far each person has been told
@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from chat.backend import backend_from_llm_config
 from utils.json_utils import repair_json_string
 
 logger = logging.getLogger(__name__)
@@ -60,8 +61,9 @@ def folder() -> Path:
 
 
 class Places:
-    def __init__(self, where: Path = None):
+    def __init__(self, where: Path = None, backend=None):
         self.dir = Path(where or folder())
+        self._backend = backend     # for what was set to happen; see _enter_due
         self.start = json.loads((self.dir / 'people.json').read_text())
 
     # ---- files ----
@@ -109,13 +111,45 @@ class Places:
                 at[ln['by']] = ln['at']
         return at
 
+    def with_(self, name: str, record: list = None) -> list:
+        """Who is with a person. The model says so each time somebody acts;
+        for two people, what was said last about either of them holds. Never
+        worked out from the wording of where they are."""
+        near = set()
+        for ln in self.record() if record is None else record:
+            if 'near' in ln:
+                if ln['by'] == name:
+                    near = set(ln['near'])
+                elif name in ln['near']:
+                    near.add(ln['by'])
+                else:
+                    near.discard(ln['by'])
+        return [p for p in self.start if p in near]
+
     def here(self, name: str) -> str:
         """Where a person is and who is with them, in a sentence each."""
-        at = self.where()
-        others = [p for p, place in at.items() if p != name and place == at[name]]
-        return (f"You are at: {at[name]}. "
+        others = self.with_(name)
+        return (f"You are at: {self.where()[name]}. "
                 + (f"Here with you: {', '.join(others)}." if others
                    else "None of the people you know is with you."))
+
+    def whereabouts(self, name: str) -> str:
+        """`here`, then where the others are, where one can go, and how."""
+        area = dict(self.start)
+        for ln in self.record():
+            if ln.get('moved'):
+                area[ln['by']] = ln.get('area') or ln['at']
+        away = [p for p in self.start if p != name and p not in self.with_(name)]
+        # The headings of places.md are the places; what is under a place has
+        # a lower heading.
+        places = [ln[3:].strip() for ln in self._text('places.md').splitlines()
+                  if ln.startswith('## ')]
+        return '\n'.join(filter(None, [
+            self.here(name),
+            away and 'The others: ' + '; '.join(f'{p} is at {area[p]}' for p in away) + '.',
+            places and f"Places to go: {'; '.join(places)}. An ordinary place elsewhere will do too.",
+            'To go, say so as something you do: go to Hogsworth, to the library. '
+            'It takes no time worth telling.']))
 
     # ---- what happens ----
     def _ask(self, backend, which: str, blocks: list, check, name: str = '') -> dict:
@@ -139,7 +173,9 @@ class Places:
                  f"(taken in by {', '.join(ln['who']) or 'nobody'})"
                  for ln in record if ln.get('what')][-RECORD_SHOWN:]
         return [('THE RECORD', '\n'.join(lines)),
-                ('WHERE EVERYONE IS', '\n'.join(f'{p}: {a}' for p, a in self.where(record).items())),
+                ('WHERE EVERYONE IS', '\n'.join(
+                    f"{p}: {a} (with {', '.join(self.with_(p, record)) or 'none of the others'})"
+                    for p, a in self.where(record).items())),
                 ('THE TIME', f'{now:%A %-d %B %Y, %H:%M}')]
 
     def _check(self, answer: dict) -> None:
@@ -161,8 +197,10 @@ class Places:
             if len(said) != (1 if say else 0):
                 raise ValueError(f'{len(said)} entries have "said": true; there must be '
                                  f'{"exactly one" if say else "none"}')
-            if not str(a['at']).strip():
-                raise ValueError('"at" is empty')
+            if not str(a['place']).strip() or not str(a['at']).strip():
+                raise ValueError('"place" or "at" is empty')
+            if not set(a['near']) <= set(self.start) - {name}:
+                raise ValueError(f'"near" may name only the others in WHERE EVERYONE IS: {a["near"]}')
 
         with self.lock():
             now = now or datetime.now()
@@ -174,7 +212,8 @@ class Places:
                 *self._blocks(record, now),
                 (f'WHAT {name} DOES NOW', '\n'.join(filter(None, [
                     do and f'Sets out to do: {do}', say and f'Says: "{say}"'])))], check, name)
-            at = str(a['at']).strip()
+            area = str(a['place']).strip()
+            at = f"{area}, {str(a['at']).strip()}"
             # The model may forget that a person sees what they themselves do.
             if not any(name in h['who'] or h.get('said') for h in a['happened']):
                 for h in a['happened']:
@@ -185,9 +224,10 @@ class Places:
                 lines.append({'time': now.isoformat(timespec='seconds'), 'place': at, 'by': name,
                               'what': f'{name}: "{say}"' if h.get('said') else str(h['what']).strip(),
                               'who': who})
-            if at != before:
+            if at != before or set(a['near']) != set(self.with_(name, record)):
                 lines.append({'time': now.isoformat(timespec='seconds'), 'place': at, 'by': name,
-                              'what': '', 'who': [], 'moved': True, 'at': at})
+                              'what': '', 'who': [], 'moved': True, 'at': at, 'area': area,
+                              'near': list(a['near'])})
             self._add(lines)
             seen = self.seen(name)
             text = self._told(name, seen['told'])
@@ -214,7 +254,6 @@ class Places:
             return
         record = self.record()
         done = {ln.get('due') for ln in record}
-        at = self.where(record)
         for d in json.loads(file.read_text()):
             when = datetime.fromisoformat(d['at'])
             key = f"{d['at']} {d['what']}"
@@ -222,9 +261,23 @@ class Places:
             # not reach anyone.
             if key in done or not when <= now < when + timedelta(hours=1):
                 continue
-            who = d.get('who') or [p for p, a in at.items() if a.startswith(d['in'])]
-            self._add([{'time': now.isoformat(timespec='seconds'), 'by': '',
-                        'place': d.get('in', ''), 'what': d['what'], 'who': who, 'due': key}])
+            line = {'time': now.isoformat(timespec='seconds'), 'by': '',
+                    'place': d.get('in', ''), 'due': key}
+            if d.get('who'):
+                self._add([{**line, 'what': d['what'], 'who': d['who']}])
+                continue
+            # Who is there to see it is for the model to say.
+            self._backend = self._backend or backend_from_llm_config(
+                {'server': 'local', 'reasoning_levels': 'model'})
+            try:
+                a = self._ask(self._backend, 'happens', [
+                    ('THE PLACES', self._text('places.md')), *self._blocks(record, now),
+                    ('WHAT HAPPENS NOW', f"At {d['in']}, for whoever of them is there, and "
+                                         f"for nobody if none is: {d['what']}")], self._check)
+            except NothingHappened:
+                continue    # asked again at the next look
+            self._add([{**line, 'what': str(h['what']).strip(), 'who': h['who']}
+                       for h in a['happened']] or [{**line, 'what': '', 'who': []}])
 
     # ---- what a person is told ----
     def _mine(self, name: str, after: int) -> list:
@@ -260,8 +313,7 @@ class Places:
         """That it has gone quiet, once for each silence and person, when
         others are there. Whoever acted longest ago is asked first."""
         record = self.record()
-        at = self.where(record)
-        others = [p for p, place in at.items() if p != name and place == at[name]]
+        others = self.with_(name, record)
         mine = [ln for ln in record if ln['what'] and name in ln['who']]
         if not others or not mine or seen.get('lull') == mine[-1]['id']:
             return ''
