@@ -2318,6 +2318,7 @@ class ConcernsMixin:
             'via': 'retire',
             'reason': reason[:600],
             'self_minted': bool(props.get('self_minted')),
+            'follow_up': bool(props.get('system_spawned')),
         })
         return (f"OK: retired {nid} (act={activation:.2f}, "
                 f"{'self-minted' if props.get('self_minted') else 'not self-minted'}): {text[:200]}\n"
