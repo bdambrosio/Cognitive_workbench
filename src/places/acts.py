@@ -11,29 +11,35 @@ LONGEST = 45
 
 def settle(world, backend, name: str, do: str, say: str, at, private) -> tuple:
     """Ask what comes of an act and enter that. The answer, and when it began.
-    People's answers are worked out at the same time. One is entered only if
-    the company it was given for is still so; the third time nobody else can
-    enter anything meanwhile. (In a queue each of five waited about 50 seconds:
-    rehearsals, 2026-12-27.)"""
+    People's answers are worked out at the same time, and nobody waits for
+    another's. (In a queue each of five waited about 50 seconds: rehearsals,
+    2026-12-27.)"""
     began = time.monotonic()
-    for _ in range(2):
+    for last in (False, True):
         with world.lock('-files'):
-            record = world.record()
-        a = world.what_comes_of(backend, name, do, say, record, at or datetime.now())
+            then = world.record()
+        a = world.what_comes_of(backend, name, do, say, then, at or datetime.now())
         with world.lock():
-            if not _company_changed(world, name, a, record, world.record()):
+            if _fits(world, name, a, then, world.record()) or last:
                 world.enter(name, say, private, a, at)
                 return a, began
-    with world.lock():
-        a = world.what_comes_of(backend, name, do, say, world.record(), at or datetime.now())
-        world.enter(name, say, private, a, at)
-    return a, began
 
 
-def _company_changed(world, name: str, a: dict, then: list, now: list) -> bool:
-    """Whether somebody joined or left `name`, or those `name` goes to."""
-    joins = set(a['near']) - set(world.with_(name, then))
-    return any(set(world.with_(p, then)) != set(world.with_(p, now)) for p in {name, *joins})
+def _fits(world, name: str, a: dict, then: list, now: list) -> bool:
+    """Put into the answer who came to `name` and who left while it was worked
+    out. Who came takes in nothing of it, and who left nothing either. False if
+    `name` goes to others and their company has changed: it is asked again."""
+    old, new, near = set(world.with_(name, then)), set(world.with_(name, now)), set(a['near'])
+    goes = near != old and f"{str(a['place']).strip()}, {str(a['at']).strip()}" != world.where(then)[name]
+    if goes:
+        return all(set(world.with_(p, then)) == set(world.with_(p, now)) for p in near - old)
+    left = old - new
+    a['near'] = [p for p in world.start if p in (near - left) | (new - old)]
+    for h in a['happened']:
+        h['who'] = [p for p in h['who'] if p not in left]
+    if 'words' in a:
+        a['words']['heard_by'] = [p for p in a['words']['heard_by'] if p not in left]
+    return True
 
 
 def wait_out(answer: dict, began: float) -> None:

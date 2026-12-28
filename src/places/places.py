@@ -55,9 +55,9 @@ LATELY = 40
 #: And of what the world itself did that day, such as a ball beginning, most
 #: entries besides those. They say what an evening was.
 EVENTS = 12
-#: Seconds the model may take over one answer. Nobody else can act meanwhile.
-#: The backend tries a call that timed out twice more.
-ANSWER_WITHIN = 45
+#: Seconds the model may take over one answer. With five people acting most take
+#: 15 and some 40. The backend starts a call that timed out again, twice.
+ANSWER_WITHIN = 90
 _damage_logged = set()
 
 

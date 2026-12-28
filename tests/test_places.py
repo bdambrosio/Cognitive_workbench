@@ -253,20 +253,34 @@ def test_people_are_answered_at_the_same_time(world):
     assert {ln['what'] for ln in world.record() if ln['what']} == {'Potter came in.', 'Draconia sat down.', 'Potter sat down.'}
 
 
-def test_an_answer_is_worked_out_again_if_somebody_came_meanwhile(world):
-    """Words meant for one person must not be entered as if nobody had come in."""
-    first = did('Potter spoke.', 'Potter', heard_by=['Potter'])
+class Meanwhile(Model):
+    """Somebody else acts while the first answer is worked out."""
+    def __init__(self, world, other, *replies):
+        super().__init__(*replies)
+        self.world, self.other = world, other
 
-    class WhileAsked(Model):
-        def chat(self, messages, **k):
-            if len(self.replies) == 2:
-                Places(world.dir).act(Model(did('Draconia came in.', 'Draconia', 'Potter', near=['Potter'])), 'Draconia', 'go in')
-            return super().chat(messages, **k)
-    model = WhileAsked(first, did('Potter saw her and said it low.', 'Potter', near=['Draconia'], heard_by=['Potter']))
+    def chat(self, messages, **k):
+        if self.other:
+            (name, reply), self.other = self.other, None
+            Places(self.world.dir).act(Model(reply), name, 'go')
+        return super().chat(messages, **k)
+
+
+def test_who_comes_in_during_an_act_is_there_afterwards_and_did_not_hear_it(world):
+    model = Meanwhile(world, ('Draconia', did('Draconia came in.', 'Draconia', 'Potter', near=['Potter'])),
+                      did('Potter spoke.', 'Potter', heard_by=['Potter']))
     world.act(model, 'Potter', 'speak', 'She must never know.')
-    told = [ln['what'] for ln in world.record()]
-    assert 'Potter spoke.' not in told and 'Potter saw her and said it low.' in told
-    assert 'Draconia came in.' in model.asked[1]
+    assert world.with_('Potter') == ['Draconia'] and world.with_('Draconia') == ['Potter']
+    assert [ln['who'] for ln in world.record() if 'never know' in ln['what']] == [['Potter']]
+
+
+def test_who_has_left_during_an_act_did_not_hear_it(world):
+    world.act(Model(did('Potter came in.', 'Potter', 'Draconia', near=['Draconia'])), 'Potter', 'come in')
+    model = Meanwhile(world, ('Draconia', did('Draconia left.', 'Draconia', 'Potter', at='Hogsworth, the garden')),
+                      did('Potter sat down.', 'Potter', 'Draconia', near=['Draconia'], heard_by=['Potter', 'Draconia']))
+    world.act(model, 'Potter', 'sit down', 'Stay a moment.')
+    assert world.with_('Potter') == []
+    assert all(ln['who'] == ['Potter'] for ln in world.record() if ln['what'] in ('Potter sat down.', 'Potter: "Stay a moment."'))
 
 
 def test_an_act_keeps_only_the_one_who_did_it_until_it_is_over(world):
