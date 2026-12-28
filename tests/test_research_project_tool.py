@@ -8,7 +8,8 @@ import pytest
 
 PATH = Path(__file__).resolve().parents[1] / "src/tools_projects/research-project/tool.py"
 PARTS = {"question": "How loud?", "decision": "Where to put it", "threshold": "Above 45 dBA",
-         "pointless_if": "No measurements", "done_when": "A table"}
+         "pointless_if": "No measurements", "done_when": "A table",
+         "example": "A made-up unit gives 47 dBA at night"}
 
 
 @pytest.fixture
@@ -112,3 +113,22 @@ def test_a_report_comes_with_its_last_review_while_work_goes_on(call):
     p.save({**p.load(), "reviews": 1})
     text = call("report")[1]
     assert "43 dBA" in text and "The distance was 1 metre." in text
+
+
+def test_the_approach_page_is_answered_only_in_a_later_turn_that_bruce_began(call):
+    call("draft", **PARTS)
+    call("start")
+    p = call.project()
+    p.approach.write_text("I will read brochures.")
+    p.approach_doubts.write_text("Brochures are not measurements.")
+    p.save({**p.load(), "status": "waiting", "approach": "asked", "question": "Is it right?"})
+    assert call("message", text="Yes.")[0] == "error"          # he has not been shown it
+    showing = call.turn()
+    page = call("report", during=showing)[1]
+    assert "I will read brochures." in page and "Brochures are not measurements." in page
+    assert call("message", during=showing, text="Yes.")[0] == "error"
+    assert call("message", during=call.turn("sensor:job-reports"), text="Yes.")[0] == "error"
+    assert p.load()["status"] == "waiting"
+    assert call("message", text="No, measurements only.")[0] == "ok"
+    assert p.load()["status"] == "active" and p.load()["approach"] == "answered"
+    assert "measurements only" in p.assignment()[1]

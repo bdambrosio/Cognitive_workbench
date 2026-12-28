@@ -42,7 +42,8 @@ PARTS = {"question": "Question",
          "decision": "What the answer is for",
          "threshold": "What answer would change that decision",
          "pointless_if": "What would make this work pointless",
-         "done_when": "What counts as done"}
+         "done_when": "What counts as done",
+         "example": "One made-up case, from start to finish"}
 
 
 PRIVATE_CHECK = """The text below will be sent to an outside company. Find what it says about
@@ -122,7 +123,7 @@ def _hours(value, default=None):
 
 def _limits(hours: int) -> dict:
     # A session may last 45 minutes; most have ended sooner.
-    return {"hours": hours, "sessions": max(6, math.ceil(hours * 2))}
+    return {"hours": hours, "sessions": max(8, math.ceil(hours * 2))}
 
 
 def _draft(p, args, turn, backend) -> dict:
@@ -200,6 +201,12 @@ def _message(p, args, turn, backend) -> str:
     status = p.load()["status"]
     if status == "new":
         raise ValueError(f"{p.name} is a draft. Draft it again to change it")
+    if status == "waiting" and p.load().get("approach") == "asked":
+        _need_bruce(turn, "the answer to the approach page")
+        shown = p.load().get("approach_shown_at")
+        if not shown or turn["started_at"] <= shown:
+            raise ValueError("Bruce has not answered since the approach page was shown. Show it "
+                             "with `report`, ask him, and end this turn")
     if hours or status not in ("active", "waiting"):
         _need_bruce(turn, f"{p.name} is {status}: starting it again, or giving it more hours,")
     private = _private_details(text, backend)
@@ -223,8 +230,23 @@ def _pause(p, args, turn, backend) -> str:
     return "It will pause when the current session ends, usually within 45 minutes."
 
 
-def _report(p, args, turn, backend) -> str:
+def _approach_page(p, state) -> dict:
+    page = (f"{p.approach.read_text()}\n\nDOUBTS THAT REMAIN (a model on this machine checked "
+            f"the page)\n\n{p.approach_doubts.read_text()}")
+    p.save({**state, "approach_shown_at": datetime.now(timezone.utc).isoformat()})
+    return {"text": "The approach page, which waits for Bruce. End this turn by asking him whether "
+                    "the case it follows is what he meant and whether the work may go on; if the "
+                    "page was not shown on his canvas, put it in your reply. Say which doubts "
+                    "matter for his decision.\n\n" + page,
+            "display": ('<pre style="white-space:pre-wrap;font-family:inherit">'
+                        + html.escape(f"APPROACH OF {p.name}, WAITING FOR YOUR ANSWER\n\n{page}")
+                        + "</pre>")}
+
+
+def _report(p, args, turn, backend):
     state = p.load()
+    if state["status"] == "waiting" and state.get("approach") == "asked":
+        return _approach_page(p, state)
     final, handed_in = p.dir / "REPORT.md", p.dir / "REPORT_UNDER_REVIEW.md"
     if state["status"] == "finished" and final.is_file():
         path, note = final, f"The finished report ({state['reason']})."

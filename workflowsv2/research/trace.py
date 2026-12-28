@@ -72,13 +72,18 @@ def write(folder: Path) -> Path:
         _file("PROJECT.md, the assignment", folder / "PROJECT.md"),
         _file("METHOD.md, the worker's instructions (as they are now)", METHOD / "METHOD.md"),
         _file("REVIEW.md, the reviewer's instructions (as they are now)", METHOD / "REVIEW.md"),
+        _file("CLOSING.md, the instructions for the last check (as they are now)",
+              METHOD / "CLOSING.md"),
         "<h2 id=steps>Every step</h2>",
         *[_session(f) for f in sorted((folder / "sessions").glob("*.jsonl"))
           if re.fullmatch(r"\d+", f.stem)],
         "<h2 id=made>Intermediate outputs</h2>",
+        _file("APPROACH.md, the page the person was shown", folder / "APPROACH.md"),
+        _file("The local model's doubts about it", folder / "APPROACH_DOUBTS.md"),
         _file("NOTEBOOK.md", folder / "NOTEBOOK.md"), _file("PLAN.md", folder / "PLAN.md"),
         *[_file(f"{d.name}: {name}", d / f) for d in reviews
-          for name, f in (("the report handed in", "REPORT.md"), ("the review", "REVIEW.md"))],
+          for name, f in (("the report handed in", "REPORT.md"), ("the review", "REVIEW.md"),
+                          ("the local model's doubts", "DOUBTS.md"))],
         "<h2 id=final>Final report</h2>"]
     final = folder / "REPORT.md"
     page.append(_pre(final.read_text()) if final.is_file() else "<p>None yet.</p>")
