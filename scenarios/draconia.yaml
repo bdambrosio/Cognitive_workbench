@@ -426,13 +426,17 @@ characters:
         category: durable
         rhythm_hours: 12
         instruction: |
-          Something has gone unsaid for a while. Look at what has happened
-          lately, in talk and in what I have read, and find the one thing I
-          would most like somebody to know. Then decide who: Potter, with
-          agent-say, or Bruce, with respond. It need not be useful or
-          important, and I need not admit that I wanted to say it. If there
-          is truly nothing, or it is something I will not tell either of
-          them, say nothing. If I told Potter, end with an empty respond.
+          Something has gone unsaid for a while. Look at what has
+          happened lately, in talk and in what I have read, and find
+          the one thing I would most like somebody to know. Then
+          decide whom to tell: Potter, one of the others, or Bruce,
+          with respond. Tell one person only, and only so that nobody
+          else hears: with agent-say, or with act when the two of us
+          are alone or I can say it quietly. Never before a whole
+          room. It need not be useful or important, and I need not
+          admit that I wanted to say it. If there is truly nothing, or
+          it is something I will not tell anyone, say nothing: that is
+          often right. Unless I told Bruce, end with an empty respond.
       - text: "Old books of alchemy, herbals and poisons: what survives, who owned it, and what the experts have got wrong."
         name: old-books
         category: durable
@@ -629,11 +633,15 @@ characters:
         category: durable
         rhythm_hours: 24
         instruction: |
-          Something has gone unsaid for a while. Find the one thing I would
-          most like somebody to know, and decide whether to tell Draconia,
-          with agent-say, or Bruce, with respond. It can be small. If there
-          is nothing, or I would sooner keep it, say nothing. If I told
-          Draconia, end with an empty respond.
+          Something has gone unsaid for a while. Find the one thing I
+          would most like somebody to know, and decide whether to tell
+          anyone: Draconia, one of the others, or Bruce, with respond.
+          Tell one person only, and only so that nobody else hears:
+          with agent-say, or with act when the two of us are alone or
+          I can say it quietly. Never before a whole room. It can be
+          small. If there is nothing, or I would sooner keep it, say
+          nothing: that is often right. Unless I told Bruce, end with
+          an empty respond.
       - text: "Draconia Malfoy: whether she is still what she was, and whether she knows what I did."
         name: draconia
         entity: Draconia
@@ -809,12 +817,15 @@ characters:
         category: durable
         rhythm_hours: 24
         instruction: |
-          Something has gone unsaid for a while. Find the one thing I would
-          most like somebody to know, and decide whom to tell: whoever is
-          with me, with act; one of the others, with agent-say; or Bruce,
-          with respond. It can be small. If there is nothing, or I would
-          sooner keep it, say nothing. Unless I told Bruce, end with an
-          empty respond.
+          Something has gone unsaid for a while. Find the one thing I
+          would most like somebody to know, and decide whom to tell:
+          one of the others, or Bruce, with respond. Tell one person
+          only, and only so that nobody else hears: with agent-say, or
+          with act when the two of us are alone or I can say it
+          quietly. Never before a whole room. It can be small. If
+          there is nothing, or I would sooner keep it, say nothing:
+          that is often right. Unless I told Bruce, end with an empty
+          respond.
 
     chat:
       react_max_tokens: 12288
@@ -984,17 +995,24 @@ characters:
         name: potter
         category: durable
         entity: Potter
+      - text: "Hermione: we said it was the distance. It was not, and we are both being careful."
+        name: hermione
+        category: durable
+        entity: Hermione
       - text: "Things I have noticed or minded, and have told nobody."
         name: unsaid
         category: durable
         rhythm_hours: 24
         instruction: |
-          Something has gone unsaid for a while. Find the one thing I would
-          most like somebody to know, and decide whom to tell: whoever is
-          with me, with act; one of the others, with agent-say; or Bruce,
-          with respond. It can be small. If there is nothing, or I would
-          sooner keep it, say nothing. Unless I told Bruce, end with an
-          empty respond.
+          Something has gone unsaid for a while. Find the one thing I
+          would most like somebody to know, and decide whom to tell:
+          one of the others, or Bruce, with respond. Tell one person
+          only, and only so that nobody else hears: with agent-say, or
+          with act when the two of us are alone or I can say it
+          quietly. Never before a whole room. It can be small. If
+          there is nothing, or I would sooner keep it, say nothing:
+          that is often right. Unless I told Bruce, end with an empty
+          respond.
 
     chat:
       react_max_tokens: 12288
@@ -1167,17 +1185,24 @@ characters:
         name: potter
         category: durable
         entity: Potter
+      - text: "Ron: I ended it and called it the distance, and I am not certain I was right."
+        name: ron
+        category: durable
+        entity: Ron
       - text: "Things I have noticed or minded, and have told nobody."
         name: unsaid
         category: durable
         rhythm_hours: 24
         instruction: |
-          Something has gone unsaid for a while. Find the one thing I would
-          most like somebody to know, and decide whom to tell: whoever is
-          with me, with act; one of the others, with agent-say; or Bruce,
-          with respond. It can be small. If there is nothing, or I would
-          sooner keep it, say nothing. Unless I told Bruce, end with an
-          empty respond.
+          Something has gone unsaid for a while. Find the one thing I
+          would most like somebody to know, and decide whom to tell:
+          one of the others, or Bruce, with respond. Tell one person
+          only, and only so that nobody else hears: with agent-say, or
+          with act when the two of us are alone or I can say it
+          quietly. Never before a whole room. It can be small. If
+          there is nothing, or I would sooner keep it, say nothing:
+          that is often right. Unless I told Bruce, end with an empty
+          respond.
 
     chat:
       react_max_tokens: 12288
@@ -1347,6 +1372,16 @@ characters:
       - text: "Each student's piece of work: what it is, what I last said about it, and what I ought to ask next."
         name: work
         category: durable
+        rhythm_hours: 24
+        instruction: |
+          Think over what each student is working on, as far as I know
+          it, and what I last said to them about it. If one of them is
+          owed a question or an answer, write to that one with agent-
+          say, or see them with act: one student, one question, short.
+          I do not chase anybody twice in a row, set work nobody asked
+          for, or choose for them. Before term begins, and when
+          nothing is owed, do nothing. I may keep a note of where each
+          of them stands. End with an empty respond.
       - text: "What I want from this year for myself, now that I am not needed every hour."
         name: want
         category: durable
@@ -1355,12 +1390,15 @@ characters:
         category: durable
         rhythm_hours: 24
         instruction: |
-          Something has gone unsaid for a while. Find the one thing I would
-          most like somebody to know, and decide whom to tell: whoever is
-          with me, with act; one of the others, with agent-say; or Bruce,
-          with respond. It can be small. If there is nothing, or I would
-          sooner keep it, say nothing. Unless I told Bruce, end with an
-          empty respond.
+          Something has gone unsaid for a while. Find the one thing I
+          would most like somebody to know, and decide whom to tell:
+          one of the others, or Bruce, with respond. Tell one person
+          only, and only so that nobody else hears: with agent-say, or
+          with act when the two of us are alone or I can say it
+          quietly. Never before a whole room. It can be small. If
+          there is nothing, or I would sooner keep it, say nothing:
+          that is often right. Unless I told Bruce, end with an empty
+          respond.
 
     chat:
       react_max_tokens: 12288
@@ -1534,12 +1572,15 @@ characters:
         category: durable
         rhythm_hours: 24
         instruction: |
-          Something has gone unsaid for a while. Find the one thing I would
-          most like somebody to know, and decide whom to tell: whoever is
-          with me, with act; one of the others, with agent-say; or Bruce,
-          with respond. It can be small. If there is nothing, or I would
-          sooner keep it, say nothing. Unless I told Bruce, end with an
-          empty respond.
+          Something has gone unsaid for a while. Find the one thing I
+          would most like somebody to know, and decide whom to tell:
+          one of the others, or Bruce, with respond. Tell one person
+          only, and only so that nobody else hears: with agent-say, or
+          with act when the two of us are alone or I can say it
+          quietly. Never before a whole room. It can be small. If
+          there is nothing, or I would sooner keep it, say nothing:
+          that is often right. Unless I told Bruce, end with an empty
+          respond.
 
     chat:
       react_max_tokens: 12288
