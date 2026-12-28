@@ -488,10 +488,15 @@ class Places:
             if (not mine or mine[-1]['id'] > seen['told']
                     or now - datetime.fromisoformat(mine[-1]['time']) < OVER_AFTER):
                 return ''
-            out, head = [], None
-            for ln in mine:
-                if ln['place'] != head:
-                    head = ln['place']
+            out, head, ids, at = [], None, {ln['id'] for ln in mine}, self.start[name]
+            for ln in self.record():
+                if ln.get('moved') and ln['by'] == name:
+                    at = ln['at']
+                if ln['id'] not in ids:
+                    continue
+                # An entry has the place where its doer ended up, not who saw it.
+                if (place := ln['place'] if ln['by'] in ('', name) else at) != head:
+                    head = place
                     out.append(f"\n[{datetime.fromisoformat(ln['time']):%A %-d %B, %H:%M}"
                                + (f', {head}]' if head else ']'))
                 out.append(as_told(ln))

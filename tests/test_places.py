@@ -79,6 +79,15 @@ def test_what_is_told_once_is_not_told_again_after_a_restart(world):
     assert Places(world.dir).over('Draconia', later) == ''
 
 
+def test_who_sees_somebody_leave_remembers_it_where_they_were_themselves(world):
+    world.act(Model(did('Draconia went out on the terrace.', 'Draconia', 'Potter', at='Hogsworth, the terrace')),
+              'Draconia', do='go out on the terrace', now=T0)
+    world.news('Potter', T0)
+    later = T0 + timedelta(minutes=20)
+    assert world.over('Potter', later) == '[Saturday 2 January, 15:00, Hogsworth, the library]\nDraconia went out on the terrace.'
+    assert 'the terrace]' in world.over('Draconia', later)
+
+
 def test_it_is_not_over_while_things_still_happen(world):
     world.act(Model(did('Potter coughed.', 'Potter')), 'Potter', do='cough', now=T0)
     world.act(Model(did('Potter sat.', 'Potter')), 'Potter', do='sit', now=T0 + timedelta(minutes=10))
