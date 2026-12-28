@@ -1,6 +1,7 @@
-"""What the model answers when somebody acts, and how long the act takes them."""
+"""How an act is settled and how long it takes the one who does it."""
 import logging
 import time
+from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
@@ -8,19 +9,31 @@ logger = logging.getLogger(__name__)
 LONGEST = 45
 
 
-def what_comes_of(world, backend, name: str, private, record: list, instruction: str, blocks: list, check) -> dict:
-    """The model's answer to an act. First without thinking, which is several
-    times quicker. That stands only if all was open, everyone there took it in
-    and nobody came or went: without thinking the model let people notice what
-    was hidden from them (rehearsals, 2026-12-27)."""
-    from places.places import _PROMPTS
-    here = {name, *world.with_(name, record)}
-    if not private:
-        a = world._ask(backend, f"{instruction}\n\n{_PROMPTS['quick'].replace('<<name>>', name)}", blocks, check, 'none')
-        groups = [a['near'], *(h['who'] for h in a['happened']), *([a['words']['heard_by']] if 'words' in a else [])]
-        if a.get('open') is True and all({name, *g} == here for g in groups):
-            return a
-    return world._ask(backend, instruction, blocks, check)
+def settle(world, backend, name: str, do: str, say: str, at, private) -> tuple:
+    """Ask what comes of an act and enter that. The answer, and when it began.
+    People's answers are worked out at the same time. One is entered only if
+    the company it was given for is still so; the third time nobody else can
+    enter anything meanwhile. (In a queue each of five waited about 50 seconds:
+    rehearsals, 2026-12-27.)"""
+    began = time.monotonic()
+    for _ in range(2):
+        with world.lock('-files'):
+            record = world.record()
+        a = world.what_comes_of(backend, name, do, say, record, at or datetime.now())
+        with world.lock():
+            if not _company_changed(world, name, a, record, world.record()):
+                world.enter(name, say, private, a, at)
+                return a, began
+    with world.lock():
+        a = world.what_comes_of(backend, name, do, say, world.record(), at or datetime.now())
+        world.enter(name, say, private, a, at)
+    return a, began
+
+
+def _company_changed(world, name: str, a: dict, then: list, now: list) -> bool:
+    """Whether somebody joined or left `name`, or those `name` goes to."""
+    joins = set(a['near']) - set(world.with_(name, then))
+    return any(set(world.with_(p, then)) != set(world.with_(p, now)) for p in {name, *joins})
 
 
 def wait_out(answer: dict, began: float) -> None:

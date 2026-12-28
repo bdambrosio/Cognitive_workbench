@@ -22,13 +22,9 @@ class Model:
     def __init__(self, *replies):
         self.replies, self.asked = list(replies), []
 
-    def chat(self, messages, reasoning_effort='', **_):
-        r = self.replies[0]
-        # A quick answer that does not say all was open is not used, and the
-        # model is asked again.
-        if reasoning_effort != 'none' or '"open": true' in json.dumps(r):
-            self.asked.append(messages[0]['content'])
-            self.replies.pop(0)
+    def chat(self, messages, **_):
+        self.asked.append(messages[0]['content'])
+        r = self.replies.pop(0)
         return r if isinstance(r, str) else json.dumps(r)
 
 
@@ -242,25 +238,35 @@ def test_a_person_is_told_while_another_acts_and_by_their_own_act_when_they_act(
     assert world.news('Potter', T0) == ''
 
 
-@pytest.mark.parametrize('change, private, quick_stands', [
-    ({}, None, True),
-    ({'open': False}, None, False),                          # something was hidden
-    ({'happened': [{'what': 'Potter winked.', 'who': ['Potter']}]}, None, False),     # Draconia missed it
-    ({'near': []}, None, False),                             # somebody came or went
-    ({}, True, False)])
-def test_an_answer_given_without_thinking_stands_only_for_what_is_open(world, change, private, quick_stands):
-    """Without thinking, a rehearsed world let people see what was hidden from them."""
-    world.act(Model(did('Potter came in.', 'Potter', 'Draconia', near=['Draconia'])), 'Potter', 'come in', now=T0)
-    quick = {**did('Potter sat down.', 'Potter', 'Draconia', near=['Draconia']), 'open': True, **change}
-    quick.pop('words', None)      # nothing is said
+def test_people_are_answered_at_the_same_time(world):
+    """In a queue each of five waited about 50 seconds (rehearsals, 2026-12-27)."""
+    world.act(Model(did('Potter came in.', 'Potter', 'Draconia', near=['Draconia'])), 'Potter', 'come in')
+    both = threading.Barrier(2, timeout=3)
 
-    class Two:
-        def chat(self, messages, reasoning_effort='', **_):
-            return json.dumps(quick if reasoning_effort == 'none' else
-                              did('Potter took thought and sat.', 'Potter', 'Draconia', near=['Draconia']))
-    world.act(Two(), 'Potter', 'sit down', now=T0, private=private)
-    assert (world.record()[-1]['what'] or world.record()[-2]['what']) == (
-        'Potter sat down.' if quick_stands else 'Potter took thought and sat.')
+    class Together(Model):
+        def chat(self, messages, **k):
+            both.wait()         # breaks unless the other is being answered too
+            return super().chat(messages, **k)
+    ts = [threading.Thread(target=Places(world.dir).act, args=(Together(did(f'{n} sat down.', n, near=[o])), n, 'sit down'))
+          for n, o in (('Draconia', 'Potter'), ('Potter', 'Draconia'))]
+    [t.start() for t in ts], [t.join() for t in ts]
+    assert {ln['what'] for ln in world.record() if ln['what']} == {'Potter came in.', 'Draconia sat down.', 'Potter sat down.'}
+
+
+def test_an_answer_is_worked_out_again_if_somebody_came_meanwhile(world):
+    """Words meant for one person must not be entered as if nobody had come in."""
+    first = did('Potter spoke.', 'Potter', heard_by=['Potter'])
+
+    class WhileAsked(Model):
+        def chat(self, messages, **k):
+            if len(self.replies) == 2:
+                Places(world.dir).act(Model(did('Draconia came in.', 'Draconia', 'Potter', near=['Potter'])), 'Draconia', 'go in')
+            return super().chat(messages, **k)
+    model = WhileAsked(first, did('Potter saw her and said it low.', 'Potter', near=['Draconia'], heard_by=['Potter']))
+    world.act(model, 'Potter', 'speak', 'She must never know.')
+    told = [ln['what'] for ln in world.record()]
+    assert 'Potter spoke.' not in told and 'Potter saw her and said it low.' in told
+    assert 'Draconia came in.' in model.asked[1]
 
 
 def test_an_act_keeps_only_the_one_who_did_it_until_it_is_over(world):

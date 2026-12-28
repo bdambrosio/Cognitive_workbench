@@ -48,13 +48,6 @@ The words <<name>> says are entered by others exactly as spoken, so do not write
 "words": {"heard_by": ["<name>"], "after": <number>}
 <!-- end -->
 
-Added for the first, quick answer to an act. See Places._what_comes_of.
-
-<!-- prompt: quick -->
-Add one more key, before all the others:
-"open": <true if everything <<name>> does and says now is in the open, for everyone with <<name>> to see and hear; false if any of it is hidden, said under the breath or into somebody's ear, or done behind a back, while somebody is not looking or without somebody noticing. When in doubt, false>
-<!-- end -->
-
 Asked before each turn of a character in the world. Its answer is shown to that character.
 
 <!-- prompt: orientation -->

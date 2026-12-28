@@ -243,14 +243,14 @@ class Places:
         return {**line, 'place': at, 'by': name, 'what': '', 'who': [], 'moved': True, 'at': at,
                 'area': str(m['place']).strip(), 'near': [p for p in m['near'] if p != name]}
 
-    def _ask(self, backend, instruction: str, blocks: list, check, effort: str = 'low') -> dict:
+    def _ask(self, backend, instruction: str, blocks: list, check) -> dict:
         text = '\n\n'.join(f'===== {h} =====\n{t or "Nothing."}' for h, t in blocks)
         prompt = f'{text}\n\n{instruction}'
         why = ''
         for attempt in (1, 2):
             try:
                 raw = backend.chat([{'role': 'user', 'content': prompt + why}],
-                                   max_tokens=8000, is_json=True, reasoning_effort=effort,
+                                   max_tokens=8000, is_json=True, reasoning_effort='low',
                                    timeout_s=ANSWER_WITHIN)
             except (requests.RequestException, RuntimeError) as e:
                 logger.error(f'places: the model did not answer: {e!r}')
@@ -294,7 +294,7 @@ class Places:
         it, None if they did not say. `takes_time`: return when it is over.
         Others can act meanwhile."""
         with self.lock(f'-{name}'):
-            answer, began = self._enter_act(backend, name, (do or '').strip(), (say or '').strip(), now, private)
+            answer, began = acts.settle(self, backend, name, (do or '').strip(), (say or '').strip(), now, private)
             if takes_time:
                 acts.wait_out(answer, began)
             with self.lock('-files'):
@@ -304,49 +304,45 @@ class Places:
                 self._save_seen(name, seen)
         return f'{text or "Nothing came of it that you could see or hear."}\n\n{self.here(name)}'
 
-    def _enter_act(self, backend, name: str, do: str, say: str, now, private) -> tuple:
-        """Ask what comes of it and enter that. The answer, and when it began."""
-
+    def what_comes_of(self, backend, name: str, do: str, say: str, record: list, now: datetime) -> dict:
         def check(a):
             self._check(a)
             self._known(a['near'] + (a['words']['heard_by'] if say else []))
             if not str(a['place']).strip() or not str(a['at']).strip():
                 raise ValueError('"place" or "at" is empty')
 
-        with self.lock():
-            began = time.monotonic()
-            now = now or datetime.now()
-            record = self.record()
-            before = self.where(record)[name]
-            instruction = '\n\n'.join(_PROMPTS[p] for p in (['act', 'words'] if say else ['act']))
-            a = acts.what_comes_of(self, backend, name, private, record, instruction.replace('<<name>>', name), [
-                ('THE PLACES', self._text('places.md')),
-                ('WHAT IS NOT KNOWN', self._text('hidden.md')),
-                *self._blocks(record, now),
-                (f'WHAT {name} DOES NOW', '\n'.join(filter(None, [
-                    do and f'Sets out to do: {do}', say and f'Says: "{say}"'])))], check)
-            line = {'time': now.isoformat(timespec='seconds'), 'by': name}
-            moved = self._moved(line, name, a)
-            if private:     # not where somebody goes, only what they do and say
-                line['private'] = True
-            happened = a['happened']
-            # The model may forget that a person sees what they themselves do.
-            if not any(name in h['who'] for h in happened):
-                happened = [{**h, 'who': [name, *h['who']]} for h in happened]
-            if say:
-                after = a['words'].get('after')
-                happened.insert(after if isinstance(after, int) else len(happened),
-                                {'what': f'{name}: "{say}"',
-                                 'who': list(dict.fromkeys([name, *a['words']['heard_by']]))})
-            circle = self._circle(name, record, now) if private is None else set()
-            lines = [{**line, 'place': moved['at'], 'what': str(h['what']).strip(), 'who': h['who'],
-                      **({'private': True} if circle and set(h['who']) <= circle else {})}
-                     for h in happened]
-            if moved['at'] != before or set(moved['near']) != set(self.with_(name, record)):
-                lines.append(moved)
-            with self.lock('-files'):
-                self._add(lines)
-        return a, began
+        instruction = '\n\n'.join(_PROMPTS[p] for p in (['act', 'words'] if say else ['act']))
+        return self._ask(backend, instruction.replace('<<name>>', name), [
+            ('THE PLACES', self._text('places.md')),
+            ('WHAT IS NOT KNOWN', self._text('hidden.md')),
+            *self._blocks(record, now),
+            (f'WHAT {name} DOES NOW', '\n'.join(filter(None, [
+                do and f'Sets out to do: {do}', say and f'Says: "{say}"'])))], check)
+
+    def enter(self, name: str, say: str, private, a: dict, at) -> None:
+        now, record = at or datetime.now(), self.record()
+        before = self.where(record)[name]
+        line = {'time': now.isoformat(timespec='seconds'), 'by': name}
+        moved = self._moved(line, name, a)
+        if private:     # not where somebody goes, only what they do and say
+            line['private'] = True
+        happened = a['happened']
+        # The model may forget that a person sees what they themselves do.
+        if not any(name in h['who'] for h in happened):
+            happened = [{**h, 'who': [name, *h['who']]} for h in happened]
+        if say:
+            after = a['words'].get('after')
+            happened.insert(after if isinstance(after, int) else len(happened),
+                            {'what': f'{name}: "{say}"',
+                             'who': list(dict.fromkeys([name, *a['words']['heard_by']]))})
+        circle = self._circle(name, record, now) if private is None else set()
+        lines = [{**line, 'place': moved['at'], 'what': str(h['what']).strip(), 'who': h['who'],
+                  **({'private': True} if circle and set(h['who']) <= circle else {})}
+                 for h in happened]
+        if moved['at'] != before or set(moved['near']) != set(self.with_(name, record)):
+            lines.append(moved)
+        with self.lock('-files'):
+            self._add(lines)
 
     def _circle(self, name: str, record: list, now: datetime) -> set:
         """Those who took in the last private thing that reached a person from
