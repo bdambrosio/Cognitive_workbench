@@ -2,6 +2,7 @@
 import json
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -227,7 +228,7 @@ def test_a_person_is_told_while_another_acts_and_by_their_own_act_when_they_act(
         def chat(self, messages, **k):
             for name in ('Draconia', 'Potter'):
                 try:
-                    heard[name] = Places(world.dir).news(name, T0)
+                    heard.setdefault(name, Places(world.dir).news(name, T0))
                 except places.Busy:
                     heard[name] = 'busy'
             return super().chat(messages, **k)
@@ -235,6 +236,70 @@ def test_a_person_is_told_while_another_acts_and_by_their_own_act_when_they_act(
     assert heard == {'Draconia': 'The bell rang.', 'Potter': 'busy'}
     assert 'The bell rang.\nPotter stood up.' in came
     assert world.news('Potter', T0) == ''
+
+
+def test_people_are_answered_at_the_same_time(world):
+    """In a queue each of five waited about 50 seconds (rehearsals, 2026-12-27)."""
+    world.act(Model(did('Potter came in.', 'Potter', 'Draconia', near=['Draconia'])), 'Potter', 'come in')
+    both = threading.Barrier(2, timeout=3)
+
+    class Together(Model):
+        def chat(self, messages, **k):
+            both.wait()         # breaks unless the other is being answered too
+            return super().chat(messages, **k)
+    ts = [threading.Thread(target=Places(world.dir).act, args=(Together(did(f'{n} sat down.', n, near=[o])), n, 'sit down'))
+          for n, o in (('Draconia', 'Potter'), ('Potter', 'Draconia'))]
+    [t.start() for t in ts], [t.join() for t in ts]
+    assert {ln['what'] for ln in world.record() if ln['what']} == {'Potter came in.', 'Draconia sat down.', 'Potter sat down.'}
+
+
+class Meanwhile(Model):
+    """Somebody else acts while the first answer is worked out."""
+    def __init__(self, world, other, *replies):
+        super().__init__(*replies)
+        self.world, self.other = world, other
+
+    def chat(self, messages, **k):
+        if self.other:
+            (name, reply), self.other = self.other, None
+            Places(self.world.dir).act(Model(reply), name, 'go')
+        return super().chat(messages, **k)
+
+
+def test_who_comes_in_during_an_act_is_there_afterwards_and_did_not_hear_it(world):
+    model = Meanwhile(world, ('Draconia', did('Draconia came in.', 'Draconia', 'Potter', near=['Potter'])),
+                      did('Potter spoke.', 'Potter', heard_by=['Potter']))
+    world.act(model, 'Potter', 'speak', 'She must never know.')
+    assert world.with_('Potter') == ['Draconia'] and world.with_('Draconia') == ['Potter']
+    assert [ln['who'] for ln in world.record() if 'never know' in ln['what']] == [['Potter']]
+
+
+def test_who_has_left_during_an_act_did_not_hear_it(world):
+    world.act(Model(did('Potter came in.', 'Potter', 'Draconia', near=['Draconia'])), 'Potter', 'come in')
+    model = Meanwhile(world, ('Draconia', did('Draconia left.', 'Draconia', 'Potter', at='Hogsworth, the garden')),
+                      did('Potter sat down.', 'Potter', 'Draconia', near=['Draconia'], heard_by=['Potter', 'Draconia']))
+    world.act(model, 'Potter', 'sit down', 'Stay a moment.')
+    assert world.with_('Potter') == []
+    assert all(ln['who'] == ['Potter'] for ln in world.record() if ln['what'] in ('Potter sat down.', 'Potter: "Stay a moment."'))
+
+
+def test_an_act_keeps_only_the_one_who_did_it_until_it_is_over(world):
+    """A remark of twenty seconds took none, and five people did more than the
+    world could keep up with (rehearsal, 2026-12-27)."""
+    began, over = time.monotonic(), {}
+    long = {**did('Potter crossed the hall.', 'Potter', 'Draconia'), 'takes': 1.5}
+
+    def potter():
+        over['told'] = world.act(Model(long), 'Potter', 'cross the hall', takes_time=True)
+        over['Potter'] = time.monotonic() - began
+    t = threading.Thread(target=potter)
+    t.start()
+    time.sleep(.3)
+    Places(world.dir).act(Model(did('Draconia rang a bell.', 'Draconia', 'Potter')), 'Draconia', 'ring')
+    over['Draconia'] = time.monotonic() - began
+    t.join()
+    assert over['Draconia'] < 1.2 and over['Potter'] >= 1.5
+    assert over['told'].startswith('Potter crossed the hall.\nDraconia rang a bell.')
 
 
 def test_a_correction_is_known_to_the_world_and_to_nobody_in_it(world):
