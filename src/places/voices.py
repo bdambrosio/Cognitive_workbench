@@ -40,6 +40,8 @@ def answers(world, backend, prompt: str, name: str, do: str, say: str, a: dict, 
                 raise ValueError(f"only these answer: {to}")
             if not (str(r['does']).strip() or str(r['says']).strip()):
                 raise ValueError('an answer has neither "does" nor "says"')
+            if str(r['does']).strip() and not set(r['name'].split()) & set(re.findall(r'\w+', r['does'])):
+                raise ValueError(f"\"does\" must begin with the name: {r['does']}")
     x = world._ask(backend, prompt.replace('<<name>>', name).replace('<<them>>', ', '.join(to)), [
         ('THE PLACES', places), ('WHAT PASSED BEFORE THEM', '\n'.join(open_[-SHOWN:])),
         (f'WHAT {name} DOES NOW', '\n'.join(filter(None, [do, say and f'{name}: "{say}"'])))], check)
