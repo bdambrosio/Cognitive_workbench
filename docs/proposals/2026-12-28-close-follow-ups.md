@@ -41,6 +41,12 @@ A claim check that is open at the restart has no marker, and neither has what is
 it if it is cut off later. These could be retired until they close. That is usually within
 half a day, and longer if related talk keeps raising them.
 
+## Jill's answer, 2026-12-28 23:42 UTC
+
+Accepted. She would keep claim checks closed to her: she would be both the worker and
+the judge. She asked for one addition to the tool description, now made: for a message
+that did not reach another agent, done means delivered, not written.
+
 ## Trial
 
 14 days from the restart. Count from the autonomy log and the record of deleted concerns:
