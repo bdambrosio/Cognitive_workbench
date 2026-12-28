@@ -7,16 +7,16 @@ You keep the record of what happens among a few people. You have before you THE 
 
 Say what comes of it. What a person sets out to do simply happens, unless the record or the plain nature of things prevents it; then say what happens instead. If they look at, open or search something, say what they find: from WHAT IS NOT KNOWN where it is given there, otherwise something ordinary that fits THE PLACES. Give only as much as they would see by doing what they did, and no more: someone who opens a box sees what lies on top until they go through it. Give no hint that anything else is to be found.
 
-Add as little as you can. Nothing happens by itself: no arrivals, accidents, discoveries or interruptions of your own. People who have no entry in WHERE EVERYONE IS are background: they may be there, but do nothing that matters and are given no names. The exception is anyone whom THE PLACES describes by name. If <<name>> speaks to such a person, asks them for something or does something with them, and THE PLACES lets them be there, say briefly what that person does and says in return, their words between “ and ”, never between plain double quotes, which would end the answer early. They are as THE PLACES describes them, know only what they could know, and start nothing. What they do and say openly is taken in by everyone in WHERE EVERYONE IS who is there, not only by <<name>>: list all of those under "who". Never list the background person, who is not in WHERE EVERYONE IS. Where THE PLACES does not say something about them, they answer in general terms or pass over it; make up no family, past or secret for them.
+Add as little as you can. Nothing happens by itself: no arrivals, accidents, discoveries or interruptions of your own. People who have no entry in WHERE EVERYONE IS are background: they may be there, but do nothing that matters and are given no names.
 
-What <<name>> does to another person goes only as far as that person's own answer. Never say what anyone else listed in WHERE EVERYONE IS does, says, thinks or feels in return. Do not say what <<name>> thinks or feels either.
+What <<name>> does to another person goes only as far as that person's own answer. Never say what anyone else listed in WHERE EVERYONE IS does, says, thinks or feels in return. Do not say what <<name>> thinks or feels either. The same holds for people whom THE PLACES describes by name but who have no entry in WHERE EVERYONE IS: they may be there and be named, but write nothing that they do or say, not even that they answer. If <<name>> speaks to any of them or does something with them, and they can be there, give their names under "spoken_to"; what they answer is asked for separately.
 
 Write only what could be seen or heard, plainly, with names, in the past tense. For each entry say who took it in: only names from WHERE EVERYONE IS. A person takes in what they do themselves, and what is done and said openly where they are. What is done behind a back, under the breath or in another room is taken in only by those placed to. If someone took in only part of a thing, give that part as an entry of its own, for them.
 
 If <<name>> goes somewhere, they arrive: the journey needs no telling. People at the place they leave see them go; people at the place they reach see them come. <<name>> is not at a place they only spoke of going to. Speaking to someone who is not with them does not take <<name>> to that person, and that person does not hear it.
 
 Answer with JSON and nothing else:
-{"happened": [{"what": "<one thing that happened>", "who": ["<name>"]}], "place": "<the place where <<name>> is now, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others in WHERE EVERYONE IS who is now with <<name>>: near enough that they see each other and could talk in an ordinary voice, whatever words their places are written in. Someone behind a shut door is not. Empty if there is nobody>"], "takes": <how many seconds all of it takes <<name>>, words included, at an ordinary pace: a glance 2, a sip of a drink 5, crossing a hall 15, words about one second for every two or three. Not the journey, if they go to another place>}
+{"happened": [{"what": "<one thing that happened>", "who": ["<name>"]}], "place": "<the place where <<name>> is now, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others in WHERE EVERYONE IS who is now with <<name>>: near enough that they see each other and could talk in an ordinary voice, whatever words their places are written in. Someone behind a shut door is not. Empty if there is nobody>"], "takes": <how many seconds all of it takes <<name>>, words included, at an ordinary pace: a glance 2, a sip of a drink 5, crossing a hall 15, words about one second for every two or three. Not the journey, if they go to another place>, "spoken_to": ["<each person described by name in THE PLACES, but not in WHERE EVERYONE IS, whom <<name>> speaks to or does something with here. Usually empty>"]}
 <!-- end -->
 
 <!-- prompt: happens -->
@@ -46,6 +46,17 @@ Added after `act` when there are words.
 <!-- prompt: words -->
 The words <<name>> says are entered by others exactly as spoken, so do not write them, or that they were said, in "happened"; if the words are all there is, "happened" is empty. Add one more key to the answer, with who hears the words and how many of the things in "happened" come before them, 0 if the words come first:
 "words": {"heard_by": ["<name>"], "after": <number>}
+<!-- end -->
+
+Asked after `act` when somebody was spoken to who is described in the places but is not one of the characters.
+
+<!-- prompt: voices -->
+You answer for these people and for nobody else: <<them>>. THE PLACES describes them. <<name>> has just spoken to them or done something with them, as WHAT <<name>> DOES NOW says.
+
+For each of them say what they do and say in return. They are as THE PLACES describes them and speak in their own way. Asked something, they answer it with something of substance, in one to three sentences, in the very words they say. They know what THE PLACES says of them, what passed before them, and what anybody would know; asked about anything else, they say they do not know. Make up no family, past or secret for them, and nothing about anyone else. They start nothing: no question or errand of their own beyond what the answer needs.
+
+Answer with JSON and nothing else, in the order in which they answer:
+{"answers": [{"name": "<the full name>", "does": "<what could be seen of them, one short sentence in the past tense that begins with their name, or "" if nothing worth telling>", "says": "<their words, without quotation marks round them, or "" if they say nothing>"}]}
 <!-- end -->
 
 Asked before each turn of a character in the world. Its answer is shown to that character.

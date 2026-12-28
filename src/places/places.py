@@ -32,7 +32,7 @@ from pathlib import Path
 import requests
 
 from chat.backend import backend_from_llm_config
-from places import acts
+from places import acts, voices
 from utils.json_utils import repair_json_string
 
 logger = logging.getLogger(__name__)
@@ -277,13 +277,7 @@ class Places:
                 ('THE TIME', f'{now:%A %-d %B %Y, %H:%M}')]
 
     def _known(self, names: list) -> None:
-        """Take out the background people THE PLACES names: nothing is told to
-        them. Any other name that is not, or may be meant for, one of ours is an error."""
-        ours, text = {w for p in self.start for w in p.split()}, self._text('places.md')
-        names[:] = [n for n in names if n in self.start or ours & set(n.split())
-                    or not re.search(rf'\b{re.escape(n)}\b', text)]
-        if unknown := [n for n in names if n not in self.start]:
-            raise ValueError(f'not people in WHERE EVERYONE IS: {unknown}')
+        voices.leave_out(names, self.start, self._text('places.md'))
 
     def _check(self, answer: dict) -> None:
         for h in answer['happened']:
@@ -317,12 +311,13 @@ class Places:
                 raise ValueError('"place" or "at" is empty')
 
         instruction = '\n\n'.join(_PROMPTS[p] for p in (['act', 'words'] if say else ['act']))
-        return self._ask(backend, instruction.replace('<<name>>', name), [
+        a = self._ask(backend, instruction.replace('<<name>>', name), [
             ('THE PLACES', self._text('places.md')),
             ('WHAT IS NOT KNOWN', self._text('hidden.md')),
             *self._blocks(record, now),
             (f'WHAT {name} DOES NOW', '\n'.join(filter(None, [
                 do and f'Sets out to do: {do}', say and f'Says: "{say}"'])))], check)
+        return {**a, 'answers': voices.answers(self, backend, _PROMPTS['voices'], name, do, say, a, record)}
 
     def enter(self, name: str, say: str, private, a: dict, at) -> None:
         now, record = at or datetime.now(), self.record()
@@ -343,7 +338,7 @@ class Places:
         circle = self._circle(name, record, now) if private is None else set()
         lines = [{**line, 'place': moved['at'], 'what': str(h['what']).strip(), 'who': h['who'],
                   **({'private': True} if circle and set(h['who']) <= circle else {})}
-                 for h in happened]
+                 for h in [*happened, *a['answers']]]
         if moved['at'] != before or set(moved['near']) != set(self.with_(name, record)):
             lines.append(moved)
         with self.lock('-files'):

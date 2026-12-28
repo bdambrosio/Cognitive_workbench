@@ -35,7 +35,7 @@ def _fits(world, name: str, a: dict, then: list, now: list) -> bool:
         return all(set(world.with_(p, then)) == set(world.with_(p, now)) for p in near - old)
     left = old - new
     a['near'] = [p for p in world.start if p in (near - left) | (new - old)]
-    for h in a['happened']:
+    for h in a['happened'] + a['answers']:
         h['who'] = [p for p in h['who'] if p not in left]
     if 'words' in a:
         a['words']['heard_by'] = [p for p in a['words']['heard_by'] if p not in left]

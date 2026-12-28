@@ -118,6 +118,18 @@ def test_somebody_the_places_name_may_be_there_but_a_person_misnamed_is_asked_ag
         world.act(Model(wrong, wrong), 'Draconia', do='wave', now=T0)
 
 
+def test_somebody_described_in_the_places_answers_all_who_heard_and_is_shown_nothing_hidden(world):
+    (world.dir / 'places.md').write_text('## Hogsworth\nUna Kerr has a room here.')
+    world.act(Model(did('Potter hid the key.', 'Potter')), 'Potter', do='hide the key unseen', now=T0)
+    asked = did('', near=['Potter'], heard_by=['Potter'])
+    model = Model({**asked, 'spoken_to': ['Una Kerr']},
+                  {'answers': [{'name': 'Una Kerr', 'does': 'Una Kerr looked up.', 'says': 'Charms.'}]})
+    world.act(model, 'Draconia', say='What are you writing, Una?', now=T0)
+    assert world.news('Potter', T0) == ('Draconia: "What are you writing, Una?"\n'
+                                        'Una Kerr looked up.\nUna Kerr: "Charms."')
+    assert 'brass key' in model.asked[0] and 'key' not in model.asked[1]
+
+
 def test_people_acting_at_once_keep_one_record(world):
     def go(name):
         world.act(Model(did(f'{name} stood.', name)), name, do='stand', now=T0)
