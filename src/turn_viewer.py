@@ -348,16 +348,15 @@ def _same(output: str, action: dict) -> bool:
 def then_page(p: Person, seq: int, private: Private) -> str:
     earlier, now = p.before(seq), p.turns[seq]
     views = {t['source']: t['companion_state'] for t in [*earlier, now] if t.get('companion_state')}
-    known = {}
-    for t in [*earlier, now]:
-        known.update({c: (v, t['turn_seq']) for c, v in concerns(t).items()})
     # Memories are saved some seconds after the turn they come from.
     gone = p.gone(now['ts'])
     mems = [(n, m) for n, m in p.memories.items() if m['ts'] <= now['ts'] and m.get('source_turn_seq', 0) < seq and n not in gone]
     return (box('Views of others', ''.join(LEFT_OUT_VIEW.format(E(who)) if private.view(p, who, seq) else fold(f'{who}: {len(v):,} characters', pre(v)) for who, v in views.items()) or 'None recorded.')
-            + box('Concerns', '<table class="left">' + ''.join(
-                f'<tr><td>{LEFT_OUT if private.concern(p, c) else E(c)}</td><td>{v if s == seq else f"Not shown at this turn, so its level is unknown. Last known {v} at turn {s}."}</td></tr>'
-                for c, (v, s) in known.items()) + '</table>')
+            # Only what this turn was shown. The trace does not say when a
+            # concern ended, so an earlier one may be long gone.
+            + box('Concerns shown at this turn', '<table class="left">' + ''.join(
+                f'<tr><td>{LEFT_OUT if private.concern(p, c) else E(c)}</td><td>{v}</td></tr>'
+                for c, v in concerns(now).items()) + '</table>' if concerns(now) else 'None.')
             + box(f'Memories: {len(mems)}', '<table class="left">' + ''.join(
                 f'<tr><td>{LEFT_OUT if private.memory(p, n) else mem_link(p, n, m["text"])}</td><td>turn {m.get("source_turn_seq")}</td></tr>' for n, m in reversed(mems)) + '</table>'))
 

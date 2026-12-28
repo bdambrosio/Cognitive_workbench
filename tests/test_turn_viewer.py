@@ -61,6 +61,18 @@ def test_the_world_is_shown_as_it_stood_then_and_never_what_nobody_has_seen(tmp_
     assert 'brass key' not in then + now
 
 
+def test_a_concern_that_a_turn_was_not_shown_is_not_listed_as_hers_then(tmp_path):
+    """Draconia's page listed concerns of her first day after they had ended (2026-12-27)."""
+    m = tmp_path / 'w' / 'Ann' / 'memory'
+    m.mkdir(parents=True)
+    (m / 'reasoning_trace.jsonl').write_text('\n'.join(json.dumps(
+        {'turn_seq': n, 'ts': f'2026-12-27T10:0{n}:00+00:00', 'source': 'User', 'iters': 1, 'user_input': 'x', 'working_log': '',
+         'raw_response': 'x', 'recall_hits': [], 'prefix_trace_refs': [], 'orientation': '', 'active_concerns': [c]})
+        for n, c in ((1, '[agent 0.40] Read the papers'), (2, '[agent 0.70] Mend the roof'))))
+    then = v.page(tmp_path / 'w', {'who': 'Ann', 'turn': '2', 'view': 'then'})
+    assert 'Mend the roof' in then and 'Read the papers' not in then
+
+
 def test_nothing_marked_private_is_on_any_page_and_the_rest_still_is(tmp_path):
     w = tmp_path / 'w'
     turn = lambda n, **k: {'turn_seq': n, 'ts': f'2026-12-27T10:0{n}:00+00:00', 'source': 'sensor:surroundings', 'iters': 1,
