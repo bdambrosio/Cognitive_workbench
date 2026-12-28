@@ -779,6 +779,8 @@ def test_suspect_spawn_fires_on_suspect(tmp_path):
     assert "Silent" in instruction
     assert kwargs["category"] == "one_shot"
     assert kwargs["skip_recurrence"] is True
+    # What makes `retire` refuse it.
+    assert kwargs["extra_properties"]["claim_check"] is True
     assert stub.autonomy_events[0]["via"] == "suspect_verification"
 
 

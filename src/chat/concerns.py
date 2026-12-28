@@ -2283,7 +2283,10 @@ class ConcernsMixin:
         """The `retire` action (2026-10-30, agreed with Jill, Bruce's go):
         abandon one active agent concern by id. Replaces reflection's
         text-matched close path, which closed the wrong concern on
-        2026-10-30. Seeds and system-spawned concerns are refused. Whether
+        2026-10-30. Refused: seeds, and checks of the agent's own claims
+        with their follow-ups. Other follow-up work may be retired: until
+        2026-12-28 it was refused too, so work finished in an ordinary turn
+        stayed open and was run again. Whether
         the user agreed is the agent's judgement, stated in the tool
         description; the code cannot see it. The observation echoes the
         retired concern so a wrong id is caught in the same turn."""
@@ -2298,9 +2301,9 @@ class ConcernsMixin:
         text = str(props.get('content', '') or '').strip()
         if props.get('seed'):
             return f"ERROR: {nid} is a seed concern and cannot be retired: {text[:140]}"
-        if props.get('system_spawned'):
-            return (f"ERROR: {nid} is system-spawned follow-up work; it closes itself "
-                    f"when the work completes: {text[:140]}")
+        if props.get('claim_check'):
+            return (f"ERROR: {nid} is a check of your own claims; it closes itself "
+                    f"when the check has been made: {text[:140]}")
         if props.get('status') != 'active':
             return f"ERROR: {nid} is already {props.get('status')}: {text[:140]}"
         activation = float(props.get('activation', 0.0) or 0.0)
@@ -2461,7 +2464,7 @@ class ConcernsMixin:
                 serviced (resets the pressure clock) without running
                 ReAct. Triage cannot close or abandon a concern.
         finished — the work is done; dispatched so the agent can retire
-                it. Offered only for a concern the agent may retire.
+                it. Not offered for seeds or system-spawned work.
         fire  — dispatch as usual. Also the failure default: an LLM error
                 or unparseable verdict preserves pre-triage behavior.
         """
@@ -3036,12 +3039,8 @@ class ConcernsMixin:
                 # otherwise — 'system_spawned' below was dropped for its
                 # whole life until the allowlist was fixed 2026-08-16).
                 'activation': _AGENT_CONCERN_FIRE_THRESHOLD,
-                # Same argument as for claim audits: the exchange that
-                # spawned this cannot contain assent to drop it — the user
-                # said nothing at all. Observed 2026-08-16: reflection
-                # abandoned a yield continuation 20s after triage fired it,
-                # and the work survived only by winning the race. It closes
-                # on satisfaction; `retire` refuses it.
+                # Exempt from the population cap, and not open to `revise`.
+                # The agent may `retire` it once the work is done.
                 'system_spawned': True,
                 # The live continuation. Retired by the NEXT yield; see the
                 # supersession loop above for why this needs its own flag
@@ -3146,9 +3145,10 @@ class ConcernsMixin:
                 # dispatching, so a concern spawned during a fire cannot
                 # appear in that same tick's batch.
                 'activation': _AGENT_CONCERN_FIRE_THRESHOLD,
-                # See _spawn_concern_from_user_yield: continuation work is
-                # machine-scheduled, so `retire` refuses it.
                 'system_spawned': True,
+                # What is left of a claim check is still a claim check, and
+                # the parent may be deleted before this one runs.
+                'claim_check': bool(parent_props.get('claim_check')),
             },
         )
         if not new_id:

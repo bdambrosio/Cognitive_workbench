@@ -744,31 +744,24 @@ def test_user_yield_spawns_fresh_concern(loop):
     assert loop._root_concern_id(nid) == nid
 
 
-def test_retire_cannot_abandon_a_yield_continuation(loop):
-    """The agent must not retire continuation work.
-
-    Observed live 2026-08-16 in an isolated single-agent world: a
-    user-turn yield spawned Note_4 at 16:29:11, triage fired it at
-    16:29:34 reflection abandoned it — 20s into the fire. The work
-    survived only because dispatch had already won the race; a slower
-    tick would have lost the continuation silently. Both yield spawn
-    paths carry `system_spawned`, and `retire` (which replaced the
-    reflection close path 2026-10-30) refuses it.
-    """
+def test_the_agent_can_retire_follow_up_work(loop):
+    """On 2026-12-28 an answer arrived in an ordinary turn, and the agent was
+    refused when it tried to close the follow-up that waited for it."""
     _mute_indexer(loop)
-
-    for nid, label in (
-            (loop._spawn_concern_from_user_yield('the remainder'),
-             'user-turn yield'),
-            (loop._create_successor_concern(make_concern(loop), 'more work'),
-             'autonomous successor')):
-        assert nid, label
-        props = loop.resource_manager.get_resource(nid)['properties']
-        assert props['system_spawned'] is True, label
-
-        assert loop._run_retire(nid, 'done with it').startswith('ERROR'), label
+    for nid in (loop._spawn_concern_from_user_yield('the remainder'),
+                loop._create_successor_concern(make_concern(loop), 'more work')):
+        assert loop._run_retire(nid, 'done in an earlier turn').startswith('OK')
         assert loop.resource_manager.get_resource(
-            nid)['properties']['status'] == 'active', label
+            nid)['properties']['status'] == 'abandoned'
+
+
+def test_what_is_left_of_a_claim_check_cannot_be_retired(loop):
+    _mute_indexer(loop)
+    check = make_concern(loop, extra={'system_spawned': True, 'claim_check': True,
+                                      'category': 'one_shot'})
+    rest = loop._create_successor_concern(check, 'the claims not yet checked')
+    assert loop._run_retire(rest, 'done').startswith('ERROR')
+    assert loop.resource_manager.get_resource(rest)['properties']['status'] == 'active'
 
 
 def test_user_yield_empty_next_spawns_nothing(loop):

@@ -1027,12 +1027,14 @@ class InfospaceResourceManager:
                           # so _bump_agent_concerns_on_input skips them.
                           'polled',
                           # Machine-scheduled follow-up work (claim audits,
-                          # yield continuations) that the agent must not
-                          # retire — see _run_retire.
+                          # yield continuations).
                           # Missing here until 2026-08-16, so the flag was
                           # dropped at create_note time and that guard never
                           # fired: zero notes on disk carried it.
                           'system_spawned',
+                          # A check of the agent's own claims, or what is left
+                          # of one: `retire` refuses it.
+                          'claim_check',
                           # The live continuation of a yielded leg. Marks the
                           # ONE concern carrying the remainder so the next
                           # yield can retire it: system_spawned alone cannot

@@ -126,11 +126,11 @@ def test_retire_abandons_the_named_concern_only_and_echoes_it(loop, tmp_path):
     assert "retire" in _REACT_TOOLS
 
 
-def test_retire_refuses_seeds_system_spawned_and_user_concerns(loop, tmp_path):
+def test_retire_refuses_seeds_claim_checks_and_user_concerns(loop, tmp_path):
     loop._memory_dir = lambda: tmp_path
     a, b, c, u = _populate(loop)
     sys_nid = _note(loop, "Collection_ac", {"kind": "agent_concern", "status": "active", "activation": 0.5,
-                                             "seed": False, "system_spawned": True, "instruction": "x",
+                                             "seed": False, "system_spawned": True, "claim_check": True, "instruction": "x",
                                              "content": "verify suspect claims"}, "verify suspect claims")
     for nid in (a, sys_nid, u, "Note_nonexistent"):
         assert loop._run_retire(nid, "no reason").startswith("ERROR")
