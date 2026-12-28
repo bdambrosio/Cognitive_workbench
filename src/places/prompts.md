@@ -16,7 +16,7 @@ Write only what could be seen or heard, plainly, with names, in the past tense. 
 If <<name>> goes somewhere, they arrive: the journey needs no telling. People at the place they leave see them go; people at the place they reach see them come. <<name>> is not at a place they only spoke of going to. Speaking to someone who is not with them does not take <<name>> to that person, and that person does not hear it.
 
 Answer with JSON and nothing else:
-{"happened": [{"what": "<one thing that happened>", "who": ["<name>"]}], "place": "<the place where <<name>> is now, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others in WHERE EVERYONE IS who is now with <<name>>: near enough that they see each other and could talk in an ordinary voice, whatever words their places are written in. Someone behind a shut door is not. Empty if there is nobody>"]}
+{"happened": [{"what": "<one thing that happened>", "who": ["<name>"]}], "place": "<the place where <<name>> is now, called exactly what its heading in THE PLACES calls it, if it is one of those>", "at": "<the room or spot there>", "near": ["<each of the others in WHERE EVERYONE IS who is now with <<name>>: near enough that they see each other and could talk in an ordinary voice, whatever words their places are written in. Someone behind a shut door is not. Empty if there is nobody>"], "takes": <how many seconds all of it takes <<name>>, words included, at an ordinary pace: a glance 2, a sip of a drink 5, crossing a hall 15, words about one second for every two or three. Not the journey, if they go to another place>}
 <!-- end -->
 
 <!-- prompt: happens -->

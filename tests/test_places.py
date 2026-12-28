@@ -2,6 +2,7 @@
 import json
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -260,6 +261,25 @@ def test_an_answer_given_without_thinking_stands_only_for_what_is_open(world, ch
     world.act(Two(), 'Potter', 'sit down', now=T0, private=private)
     assert (world.record()[-1]['what'] or world.record()[-2]['what']) == (
         'Potter sat down.' if quick_stands else 'Potter took thought and sat.')
+
+
+def test_an_act_keeps_only_the_one_who_did_it_until_it_is_over(world):
+    """A remark of twenty seconds took none, and five people did more than the
+    world could keep up with (rehearsal, 2026-12-27)."""
+    began, over = time.monotonic(), {}
+    long = {**did('Potter crossed the hall.', 'Potter', 'Draconia'), 'takes': 1.5}
+
+    def potter():
+        over['told'] = world.act(Model(long), 'Potter', 'cross the hall', takes_time=True)
+        over['Potter'] = time.monotonic() - began
+    t = threading.Thread(target=potter)
+    t.start()
+    time.sleep(.3)
+    Places(world.dir).act(Model(did('Draconia rang a bell.', 'Draconia', 'Potter')), 'Draconia', 'ring')
+    over['Draconia'] = time.monotonic() - began
+    t.join()
+    assert over['Draconia'] < 1.2 and over['Potter'] >= 1.5
+    assert over['told'].startswith('Potter crossed the hall.\nDraconia rang a bell.')
 
 
 def test_a_correction_is_known_to_the_world_and_to_nobody_in_it(world):

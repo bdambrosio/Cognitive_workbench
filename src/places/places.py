@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -31,6 +32,7 @@ from pathlib import Path
 import requests
 
 from chat.backend import backend_from_llm_config
+from places import acts
 from utils.json_utils import repair_json_string
 
 logger = logging.getLogger(__name__)
@@ -285,25 +287,25 @@ class Places:
             if not str(h['what']).strip():
                 raise ValueError('an entry says nothing')
 
-    def _what_comes_of(self, backend, name: str, private, record: list, instruction: str, blocks: list, check) -> dict:
-        """The model's answer to an act. First without thinking, which is several
-        times quicker. That stands only if all was open, everyone there took it
-        in and nobody came or went: without thinking the model let people notice
-        what was hidden from them (rehearsals, 2026-12-27)."""
-        here = {name, *self.with_(name, record)}
-        if not private:
-            a = self._ask(backend, f"{instruction}\n\n{_PROMPTS['quick'].replace('<<name>>', name)}", blocks, check, 'none')
-            groups = [a['near'], *(h['who'] for h in a['happened']), *([a['words']['heard_by']] if 'words' in a else [])]
-            if a.get('open') is True and all({name, *g} == here for g in groups):
-                return a
-        return self._ask(backend, instruction, blocks, check)
-
     def act(self, backend, name: str, do: str = '', say: str = '', now: datetime = None,
-            private: bool = None) -> str:
-        """What came of it, as `name` took it in, with anything that reached
-        them before it and that they had not been told. `private`: True or
-        False as the person marked it, None if they did not say."""
-        do, say = (do or '').strip(), (say or '').strip()
+            private: bool = None, takes_time: bool = False) -> str:
+        """What came of it, as `name` took it in, with anything else that had
+        reached them by its end. `private`: True or False as the person marked
+        it, None if they did not say. `takes_time`: return when it is over.
+        Others can act meanwhile."""
+        with self.lock(f'-{name}'):
+            answer, began = self._enter_act(backend, name, (do or '').strip(), (say or '').strip(), now, private)
+            if takes_time:
+                acts.wait_out(answer, began)
+            with self.lock('-files'):
+                seen = self.seen(name)
+                text = self._told(name, seen['told'])
+                seen['told'] = self.record()[-1]['id'] if self.record() else 0
+                self._save_seen(name, seen)
+        return f'{text or "Nothing came of it that you could see or hear."}\n\n{self.here(name)}'
+
+    def _enter_act(self, backend, name: str, do: str, say: str, now, private) -> tuple:
+        """Ask what comes of it and enter that. The answer, and when it began."""
 
         def check(a):
             self._check(a)
@@ -311,12 +313,13 @@ class Places:
             if not str(a['place']).strip() or not str(a['at']).strip():
                 raise ValueError('"place" or "at" is empty')
 
-        with self.lock(f'-{name}'), self.lock():
+        with self.lock():
+            began = time.monotonic()
             now = now or datetime.now()
             record = self.record()
             before = self.where(record)[name]
             instruction = '\n\n'.join(_PROMPTS[p] for p in (['act', 'words'] if say else ['act']))
-            a = self._what_comes_of(backend, name, private, record, instruction.replace('<<name>>', name), [
+            a = acts.what_comes_of(self, backend, name, private, record, instruction.replace('<<name>>', name), [
                 ('THE PLACES', self._text('places.md')),
                 ('WHAT IS NOT KNOWN', self._text('hidden.md')),
                 *self._blocks(record, now),
@@ -343,11 +346,7 @@ class Places:
                 lines.append(moved)
             with self.lock('-files'):
                 self._add(lines)
-                seen = self.seen(name)
-                text = self._told(name, seen['told'])
-                seen['told'] = self.record()[-1]['id'] if self.record() else 0
-                self._save_seen(name, seen)
-        return f'{text or "Nothing came of it that you could see or hear."}\n\n{self.here(name)}'
+        return a, began
 
     def _circle(self, name: str, record: list, now: datetime) -> set:
         """Those who took in the last private thing that reached a person from

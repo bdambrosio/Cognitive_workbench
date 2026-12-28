@@ -10,7 +10,8 @@ def react_invoke(args, *, character_name, backend, logger=None, **_):
         return {'status': 'ok', 'text': Places().whereabouts(character_name)}
     try:
         return {'status': 'ok', 'text': Places().act(
-            backend, character_name, do, say, private=None if args.get('private') is None else is_marked(args['private']))}
+            backend, character_name, do, say, private=None if args.get('private') is None else is_marked(args['private']),
+            takes_time=True)}
     except NothingHappened:
         return {'status': 'error', 'text': 'That did not happen: nothing came of it and nobody '
                                            'saw or heard it. You can try once more.'}
