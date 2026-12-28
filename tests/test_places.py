@@ -98,6 +98,17 @@ def test_an_unusable_answer_changes_nothing(world):
     assert world.record() == []
 
 
+def test_somebody_the_places_name_may_be_there_but_a_person_misnamed_is_asked_again(world):
+    (world.dir / 'places.md').write_text('## Hogsworth\nUna Kerr has a room here. Professor Potter teaches.')
+    world.act(Model(did('Una Kerr nodded.', 'Draconia', 'Una Kerr', 'Potter', near=['Potter', 'Una Kerr'],
+                        heard_by=['Una Kerr', 'Potter'])), 'Draconia', do='turn to Una', say='Well?', now=T0)
+    assert world.news('Potter', T0) == 'Una Kerr nodded.\nDraconia: "Well?"'
+    assert world.with_('Draconia') == ['Potter']
+    wrong = did('Draconia waved.', 'Draconia', 'Professor Potter', near=['Potter'])
+    with pytest.raises(NothingHappened):
+        world.act(Model(wrong, wrong), 'Draconia', do='wave', now=T0)
+
+
 def test_people_acting_at_once_keep_one_record(world):
     def go(name):
         world.act(Model(did(f'{name} stood.', name)), name, do='stand', now=T0)

@@ -277,8 +277,12 @@ class Places:
                 ('THE TIME', f'{now:%A %-d %B %Y, %H:%M}')]
 
     def _known(self, names: list) -> None:
-        unknown = [w for w in names if w not in self.start]
-        if unknown:
+        """Take out the background people THE PLACES names: nothing is told to
+        them. Any other name that is not, or may be meant for, one of ours is an error."""
+        ours, text = {w for p in self.start for w in p.split()}, self._text('places.md')
+        names[:] = [n for n in names if n in self.start or ours & set(n.split())
+                    or not re.search(rf'\b{re.escape(n)}\b', text)]
+        if unknown := [n for n in names if n not in self.start]:
             raise ValueError(f'not people in WHERE EVERYONE IS: {unknown}')
 
     def _check(self, answer: dict) -> None:
@@ -307,7 +311,8 @@ class Places:
     def what_comes_of(self, backend, name: str, do: str, say: str, record: list, now: datetime) -> dict:
         def check(a):
             self._check(a)
-            self._known(a['near'] + (a['words']['heard_by'] if say else []))
+            self._known(a['near'])
+            self._known(a['words']['heard_by'] if say else [])
             if not str(a['place']).strip() or not str(a['at']).strip():
                 raise ValueError('"place" or "at" is empty')
 
@@ -362,8 +367,8 @@ class Places:
         def check(a):
             self._known(a['who'] if which == 'happens' else [])
             for m in a.setdefault('moved', []):
-                self._known([m['name'], *m['near']])
-                str(m['place']), str(m['at'])
+                self._known(m['near'])
+                self.start[m['name']], str(m['place']), str(m['at'])    # an error if missing
         a = self._ask(backend, _PROMPTS[which], [
             ('THE PLACES', self._text('places.md')), *self._blocks(record, now),
             ('WHAT IS WRITTEN NOW', text)], check)
