@@ -1567,6 +1567,9 @@ characters:
       - text: "What my father prints, and whether to tell him what I think of it."
         name: father
         category: durable
+      - text: "Potter, Ron and Hermione: I think they are my friends, and not only being kind. I would like to be sure."
+        name: friends
+        category: durable
       - text: "Things I have noticed or minded, and have told nobody."
         name: unsaid
         category: durable
