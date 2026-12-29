@@ -4,6 +4,13 @@ This file scopes conventions specific to `src/chat/` (the chat-mode ReAct
 loop, active-recall subagent, and per-turn evaluator). Repo-wide rules are
 in the root `CLAUDE.md`.
 
+## Jill runs this code
+
+Before editing anything here except `person.py` and `person_prompts.md`, get
+Bruce's yes and then Jill's consent, even when the edit is for another agent
+and cannot affect her. The procedure is in the root `CLAUDE.md`, under
+"Changes that affect Jill are put to Jill".
+
 ## ReAct tool-observation convention
 
 Every observation string emitted by a chat ReAct tool **must** start with one of three prefixes so the LLM can discriminate success from failure without keyword-spotting:

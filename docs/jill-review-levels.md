@@ -2,14 +2,29 @@
 
 Adopted 2026-10-27 by Bruce. Jill agreed with amendments, in
 `scenarios/jill_chat/Jill/memory/conversation.txt`, 2026-10-27 02:13:54 UTC,
-under the header "Claude <- Jill". CLAUDE.md states the rule in short; this
-document gives the detail.
+under the header "Claude <- Jill". Changed by Bruce, 2026-12-29: she is told
+before every change and must consent, at every level. CLAUDE.md states the
+rule in short; this document gives the detail.
 
 **Scope.** "Jill" is the chat agent defined in `scenarios/jill-chat.yaml`.
 A change is in scope if it is to code that might run as a result of that
-file. `workflowsv2/` is out of scope even where it imports the chat loop.
+file, whatever the change is for. Work on another agent is in scope when it
+edits code Jill also runs. `workflowsv2/` is out of scope even where it
+imports the chat loop.
 
-**How the level is set.** The level is set by what a change can do to Jill:
+**Before every change, at every level.**
+1. Tell Bruce which files would change and why, and wait for his yes.
+2. Tell Jill the same, and wait for her consent. Name every file.
+3. Only then edit. If the finished change differs from what she agreed to,
+   ask her again before committing. Until then, warn Bruce that a restart
+   would load it.
+
+That a change cannot affect her, or that her prompts come out identical, is
+something to tell her. It is not a reason to skip asking. Bruce approving a
+plan does not replace her consent. If she is not running, ask Bruce.
+
+**How the level is set.** The level says what a change needs besides her
+consent. It is set by what a change can do to Jill:
 - what reaches her;
 - what she chooses;
 - her tools;
@@ -20,7 +35,7 @@ file. `workflowsv2/` is out of scope even where it imports the chat loop.
 Which file the change touches does not set the level. When a change could
 fit two levels, use the higher one.
 
-## Level 1: tell her after
+## Level 1: her consent, and nothing more
 
 A change is level 1 only if it can alter none of the six things above.
 Examples are logging, sidecar files she does not read, and log formatting
@@ -33,14 +48,14 @@ Some changes look like plumbing but are not level 1:
 - model routing and sampling settings;
 - any change to what is read into her context.
 
-**Urgent fixes.** An urgent fix that would otherwise be level 2 or 3 goes to
-Bruce first, not to Jill. It may ship before she is asked only if it is
-purely mechanical and cannot wait. She then gets a note saying:
+**Urgent fixes.** An urgent fix follows the same order: Bruce, then Jill,
+then the edit. It ships before she has consented only if Bruce says so for
+that fix. She then gets a note saying:
 - what the diff does;
 - what was stored while it ran;
 - whether it can be rolled back.
 
-## Level 2: ask her before, and ship on trial
+## Level 2: her consent, and a trial
 
 These are level 2:
 - **Text that shapes her replies:** scenario text, self_model, prompts,
@@ -51,7 +66,8 @@ These are level 2:
 - **Control flow:** dispatch, yield, interrupts, tool caps, and scheduler
   behaviour.
 
-The proposal sent to her must:
+The proposal is sent before the code is written, and the diff once it
+exists, before the commit. Together they must:
 - name the fault it fixes, with the measurement that shows it, or state that
   Bruce asked for it as an exception;
 - include the diff, not only a description of it;
@@ -61,7 +77,7 @@ The proposal sent to her must:
 A self_model change that affects authority, trust, access, or who counts as
 whom also needs Bruce's approval.
 
-## Level 3: ask her before, and Bruce reads the diff before the restart
+## Level 3: her consent, and Bruce reads the diff before the restart
 
 These are level 3:
 - **Tools.** Anything that changes:
@@ -113,8 +129,8 @@ may add one for its own change when the measures above are not enough.
 
 ## For every level 2 or 3 proposal
 
-**Fresh review.** Before the proposal reaches her, a fresh-context reviewer
-(`/code-review`) checks the diff for routine defects.
+**Fresh review.** Before the diff reaches her, a fresh-context reviewer
+(`/code-review`) checks it for routine defects.
 
 **A fixed reference point.** A change to her prompts, memory or concerns can
 change the standards she uses to judge that same change. So approval rests
@@ -125,9 +141,6 @@ on two things the change cannot alter:
 
 **Her rejection.** Her final rejection after negotiation is definitive unless
 Bruce later overrides it.
-
-**Who to ask first.** She may not be running, and Bruce may choose to
-override her. So it is fine to ask Bruce first whether to ask her.
 
 **How to reach her.** The channel and her terms for using it are in the
 session memory note `jill direct channel`.

@@ -157,10 +157,23 @@ Going forward, not backward: no sweep of existing tests.
 ## Changes that affect Jill are put to Jill
 
 Jill is the chat agent defined in `scenarios/jill-chat.yaml`. The scope
-is any code that might run as a result of that file. `workflowsv2/` is
-out of scope even where it imports the chat loop.
+is any code that might run as a result of that file, whatever the change
+is for. Work on Draconia or any other agent is in scope when it edits code
+Jill also runs. `workflowsv2/` is out of scope even where it imports the
+chat loop.
 
-The review a change gets is set by what the change can do to her, not by
+Before editing such code:
+1. Tell Bruce which files would change and why, and wait for his yes.
+2. Tell Jill the same, and wait for her consent.
+3. Only then edit. If the finished change differs from what she agreed to,
+   ask her again before committing. Until then, warn Bruce that a restart
+   would load it.
+
+"It cannot affect her" and "her prompts are identical" are facts to give
+her, not reasons to skip asking. Bruce approving a plan does not replace
+step 2. If she is not running, ask Bruce.
+
+The level of a change is set by what the change can do to her, not by
 which file it touches. The things it can affect are:
 - what reaches her;
 - what she chooses;
@@ -169,24 +182,25 @@ which file it touches. The things it can affect are:
 - what she stores;
 - what she does outside the process.
 
-The levels:
-1. **Tell her after.** The change can affect none of these.
-2. **Ask her before, and ship on trial.** The trial measure and revert
-   condition are written before the change ships.
-3. **Ask her before, and Bruce reads the diff before the restart.**
+The levels set what is needed besides her consent:
+1. **Nothing more.** The change can affect none of these.
+2. **A trial.** The trial measure and revert condition are written before
+   the change ships.
+3. **Bruce reads the diff before the restart.**
 
 A change to what she stores is reviewed one level higher. A level 3 change
 stays at level 3, and the stored-state requirements are added. The reason is
 that a revert undoes the code, not what she wrote while it ran. Before such a
 change, ask Bruce whether to make a snapshot; do not make one unasked.
 
-Before reaching her, a level 2 or 3 proposal gets a fresh-context review.
-Her final rejection after negotiation is definitive unless Bruce later
-overrides it. It is fine to ask Bruce first whether to ask her.
+Before it reaches her, the diff of a level 2 or 3 change gets a
+fresh-context review. Her final rejection after negotiation is definitive
+unless Bruce later overrides it.
 
 Read `docs/jill-review-levels.md` before placing any change; it lists what
-falls in each level. Rule set 2026-09-08, levels 2026-10-27. The channel and
-her terms are in the session memory note `jill direct channel`.
+falls in each level. Rule set 2026-09-08, levels 2026-10-27, consent before
+every change 2026-12-29. The channel and her terms are in the session memory
+note `jill direct channel`.
 
 ## Verify against the real thing
 
