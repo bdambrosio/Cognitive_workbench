@@ -535,8 +535,7 @@ class ToolsMixin:
             tools.append(("agent-say",
                 "`{\"thought\": \"<one terse sentence>\", \"tool\": \"agent-say\", "
                 "\"to\": <agent name>, \"text\": <string|$stepN>}` — "
-                f"send a message to a co-resident agent (available: {', '.join(peers)}"
-                + (", and Bruce" if getattr(self, '_lived_sensors', None) else "") + "). "
+                f"send a message to a co-resident agent (available: {', '.join(peers)}). "
                 "Non-terminal — the loop continues; follow with `respond` (or a silent "
                 "exit on autonomous runs) as usual. The peer processes your message as "
                 "its own turn; its reply, if any, arrives LATER as a new turn from that "
@@ -546,10 +545,7 @@ class ToolsMixin:
                 "delivered back to that agent automatically; agent-say would "
                 "double-send. Exchanges carry a hard hop budget, so long ping-pong "
                 "conversations get cut off: make each message complete and "
-                "self-contained rather than chatty."
-                + (" With `\"private\": true` Bruce is not shown what it says, only that "
-                   "something private was sent; the one it goes to can read it."
-                   if getattr(self, '_lived_sensors', None) else "")))
+                "self-contained rather than chatty."))
         # Self-minted concerns (2026-09-10, agreed with Jill). Offered in every
         # turn since 2026-09-22, fires included; live since 2026-10-04.
         from chat.concerns import (_MINT_RHYTHM_MIN_HOURS, _MINT_RHYTHM_MAX_HOURS,
@@ -677,16 +673,20 @@ class ToolsMixin:
             "Non-terminal — the loop continues."))
         # Background work (2026-10-01, agreed with Jill): an existing tool run
         # on a thread, its result delivered into the next turn.
+        no_inspect = 'inspect' in (self._omitted_tools or [])
         tools.append(("dispatch",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"dispatch\", "
-            "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\"|\"research\", "
+            "\"label\": <short name>, \"run\": "
+            + ("" if no_inspect else "\"inspect\"|") + "\"search-web\"|\"research\", "
             "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only), "
             "\"legs\": <1 to 4> (optional, research only), "
             "\"folder\": <path> (optional, research only), "
             "\"done_when\": <string> (optional, research only), "
             "\"measure\": <command> (optional, needs folder), "
             "\"rubric\": <string> (optional, needs measure)}` — "
-            "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
+            + ("run `search-web` or `research`" if no_inspect
+               else "run `inspect`, `search-web` or `research`")
+            + " in the background and carry on with this turn. "
             "`research` is a separate worker with no memory of this conversation: it gets only "
             "the query, so the query must say what to find, from which kind of source, and for "
             "what period, and when a person asked the question, include it in their own words. "
@@ -853,11 +853,7 @@ class ToolsMixin:
             "this run. If you owe work you have not started, either start it now or exit "
             "with `yield`; do NOT `respond` with a progress report on work that has not "
             "happened. Saying 'I haven't started this yet' is always available and always "
-            "better than inventing a status."
-            + (" When you answer one of the others, `\"private\": true` keeps what you write "
-               "from Bruce's screen. An answer to a private message is private unless you "
-               "put `\"private\": false`. What you write to Bruce himself cannot be private."
-               if getattr(self, '_lived_sensors', None) and getattr(self, '_peers', None) else "")))
+            "better than inventing a status."))
         from chat.react import REACT_MAX_ITERS
         tools.append(("yield",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"yield\", "

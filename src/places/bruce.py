@@ -1,91 +1,95 @@
 #!/usr/bin/env python3
-"""Be in the shared world yourself.
+"""Be in the shared world yourself: python src/places/bruce.py WORLD
 
-    zenoh_venv/bin/python src/places/bruce.py
+Letters to you appear as they come. To write one, begin with a name:
 
-Type what you do. Words in "double quotes" are what you say:
+    Potter: Thank you for yours. I arrive on Sunday.
 
-    go to Hogsworth
-    "Good evening." 
-    cross to the window and say quietly to Draconia "Are you enjoying this?"
-
-You are shown what Bruce could see and hear, as it happens. Also:
-    /happens TEXT   make something happen. They read it as you write it:
-                    /happens It began to snow in London.
-    /correct TEXT   put right something the world has wrong; nobody notices it:
-                    /correct three of the boxes are open, not two
-    /where          where you are, where the others are, and where you can go
+For a longer one, give the name and the colon alone, then the letter, then a
+line with only a full stop. Also:
+    /post FILE   send the letter in a file, from whoever its first line names.
+                 The file begins "From: Hogsworth", "To: Potter, Ron", and an
+                 empty line. This is how the school writes.
     /quit
+Letters written to the school are shown to you as well.
 """
-import logging
-import re
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from places.places import Busy, NothingHappened, Places, local_model   # noqa: E402
+from places.places import Places   # noqa: E402
+from places.worlds import WORLDS, hold   # noqa: E402
 
 NAME = 'Bruce'
 PROMPT = 'you> '
 
 
+def post(world: Places, file: Path) -> dict:
+    head, _, text = file.read_text().partition('\n\n')
+    fields = dict(ln.split(':', 1) for ln in head.splitlines())
+    if set(fields) != {'From', 'To'} or not text.strip():
+        raise ValueError(f'{file} must begin with "From: ..." and "To: ...", then an empty line and the letter.')
+    by, to = world.addressee(fields['From']), [world.addressee(n) for n in fields['To'].split(',')]
+    if not by or not all(to):
+        raise ValueError(f'{file} names somebody who is not in this world.')
+    return world.letter(by, to, text.strip())
+
+
+def show(entry: dict) -> str:
+    to = '' if entry['to'] == [NAME] else f' to {", ".join(entry["to"])}'
+    return f'--- {datetime.fromisoformat(entry["time"]):%A %H:%M}, a letter from {entry["by"]}{to}:\n{entry["text"]}\n---'
+
+
 def listen(world: Places) -> None:
-    busy_since = None
     while True:
-        try:
-            text = world.news(NAME, limit=False)
-            busy_since = None
-            if text:
-                print(f'\r{text}\n{PROMPT}', end='', flush=True)
-        except Busy:
-            busy_since = busy_since or time.monotonic()
-            if time.monotonic() - busy_since > 20:
-                print(f'\r(somebody is still in the middle of something)\n{PROMPT}', end='', flush=True)
-                busy_since = time.monotonic()
+        for name in (NAME, *world.others):
+            while entry := world.take(name, limit=0):
+                print(f'\r{show(entry)}\n{PROMPT}', end='', flush=True)
         time.sleep(2)
 
 
-def main() -> None:
-    # A retried answer is for the log, not for the scene on the screen.
-    logging.basicConfig(filename=Path(__file__).resolve().parents[2] / 'logs' / 'places.log',
-                        format='%(asctime)s %(name)s %(levelname)s %(message)s')
-    world = Places()
-    backend = local_model()
-    print(__doc__.split('\n\n', 2)[2].strip() + f'\n\n{world.whereabouts(NAME)}\n')
-    threading.Thread(target=listen, args=(world,), daemon=True).start()
-    while True:
-        try:
-            line = input(PROMPT).strip()
-        except (EOFError, KeyboardInterrupt):
-            return
-        word, _, rest = line.partition(' ')
-        try:
-            if not line:
-                continue
-            elif word == '/quit':
+def read_letter() -> str:
+    lines = []
+    while (line := input()) != '.':
+        lines.append(line)
+    return '\n'.join(lines).strip()
+
+
+def main(argv: list) -> None:
+    if len(argv) != 1:
+        raise SystemExit(__doc__)
+    folder = WORLDS / argv[0]
+    world = Places(folder / 'world')
+    print(__doc__.split('\n\n', 1)[1])
+    with hold(folder):
+        threading.Thread(target=listen, args=(world,), daemon=True).start()
+        while True:
+            try:
+                line = input(PROMPT).strip()
+                word, _, rest = line.partition(' ')
+                name, colon, text = line.partition(':')
+                if not line:
+                    continue
+                if word == '/quit':
+                    return
+                if word == '/post' and rest:
+                    print('(sent to ' + ', '.join(post(world, Path(rest).expanduser())['to']) + ')')
+                elif line.startswith('/') or not colon:
+                    print('Begin with a name and a colon, or use /post FILE or /quit.')
+                elif not (to := world.addressee(name)) or to == NAME:
+                    print(f'You can write to {", ".join(n for n in [*world.people, *world.others] if n != NAME)}.')
+                elif text := text.strip() or read_letter():
+                    world.letter(NAME, [to], text)
+                    print(f'(sent to {to})')
+            except (OSError, ValueError) as e:
+                print(f'Not sent: {e}')
+            except (EOFError, KeyboardInterrupt):
                 return
-            elif word == '/where':
-                print(world.whereabouts(NAME))
-            elif word == '/happens' and rest:
-                world.happens(backend, rest)
-                print('(it has happened)')
-            elif word == '/correct' and rest:
-                world.correct(backend, rest)
-                print('(it is so)')
-            elif word.startswith('/'):
-                print('/happens TEXT, /correct TEXT, /where or /quit')
-            else:
-                said = re.findall(r'["“]([^"”]+)["”]', line)
-                do = re.sub(r'["“][^"”]+["”]', '(the words below)' if len(said) else '', line).strip()
-                if do == '(the words below)':
-                    do = ''
-                print(world.act(backend, NAME, do, ' '.join(said)))
-        except NothingHappened:
-            print('(the model gave no usable answer; nothing happened. Try again.)')
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

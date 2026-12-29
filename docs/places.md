@@ -1,135 +1,136 @@
 # The places
 
-A small shared world in which the characters of `scenarios/draconia.yaml` and
-Bruce can act, meet and remember it. Code: `src/places/`, the `act` tool
-(`src/tools_places/act`), the sensors `surroundings` and `afterwards`, and the
-setting `chat.lived_sensors` ([configuration.md](configuration.md)).
+A small shared world, and the people of `scenarios/draconia.yaml` who live in
+it. The agents are those people. They are not playing them (Bruce,
+2026-12-29), and the whole of the chat agent's machinery works for their lives.
 
 **What it is for (Bruce, 2026-12-26):** a few people with a history together
 that shows in how they behave. The world itself stays small. Events come from
-the world (real clock, calendar, weather, what each person decides to do) and
-from Bruce as director. No model invents events.
+the real clock, from what each person decides to do, and from Bruce. No model
+invents events.
 
-It follows AllTheWorldAPlay, an earlier project that grew to about 18,000
-lines of engine by repairing one fault at a time. Read this page before
-changing the code.
+## Four rules
 
-## The boundary
+1. A person remembers with their own memory. What they forget is forgotten.
+   Neither the world nor the programmer repairs it.
+2. The world gives a person only what their senses reach now, or what they
+   look at. It never gives history.
+3. Whatever a person hears, reads or sees happen becomes a full turn: recall,
+   orientation, their view of the other person, memories, concerns.
+4. Nothing a person reads says or implies that they are an AI or a part being
+   played.
 
-Code keeps who exists, where they are said to be, the time, and who took in
-what. The model judges everything else in plain language. Code never works
-anything out from the wording of what the model wrote.
+If a change would break one of these, do not make it. Take it to Bruce.
 
-## One holder for each fact
+## State of the work
+
+Only letters exist. Rooms, and the tools to speak, go somewhere, look and do
+something in them, come next. The people have not been told of them.
+
+## How a letter becomes a turn
+
+1. The writer uses `write`, or answers a letter with `respond`. The letter is
+   added to `log.jsonl` and to the writer's own conversation with the reader.
+2. The reader's `surroundings` sensor looks every ten seconds whether something
+   waits. If so it queues one wake-up, which says nothing about the letter.
+3. When the wake-up is handled, the reader takes the one oldest letter waiting.
+   It becomes an ordinary turn whose source is the writer. Later wake-ups that
+   find nothing end there.
+4. After the turn, one model call writes what the reader now makes of each
+   person who took part and what is settled between them. A second writes
+   memories, and anything new on their mind.
+
+Letters wait in the log while the world is stopped. Each person has at most 120
+such turns an hour; nothing else stops two people from answering each other for
+ever, and what is over the limit waits.
+
+A turn that a person starts, because something on their mind came round,
+reaches nobody unless they use `write`. It leaves memories only if they did.
+
+## Where things are
 
 | Fact | Holder |
 |---|---|
-| What happened, who took it in, what became of things | `record.jsonl`, only added to |
-| Who is with whom | `near`, given by the model at each act. The text of a location is only for reading |
-| What the places are | `places.md`: each `##` heading is a place |
-| What is so but nobody has seen | `hidden.md` |
-| What is set to happen | `due.json` |
-| What someone remembers, thinks or wants | their own memory and concerns; the world never reads them |
-| What someone claims in talk or a letter | nobody: it is only what they said |
+| Who there is, where they are, who else can be written to | `world/people.json` |
+| What happened and whom it reached | `world/log.jsonl`, only added to. For delivery, Bruce and the viewer; no prompt is built from it |
+| How far each person has taken things in | `world/seen/<name>.json` |
+| What someone remembers, thinks or wants | `<name>/` and `resources/<name>/`; the world never reads them |
 
-The files are in `scenarios/draconia_chat/world/`, which git ignores. They and
-the record are private.
+These are folders of one world, `scenarios/<world>/`, which git ignores.
+
+| Code | What it does |
+|---|---|
+| `src/chat/person.py` | A person: `ChatLoop` with its own texts and one way in |
+| `src/chat/person_prompts.md` | Every text a person reads, or a model reads on their behalf, except the sheet |
+| `scenarios/draconia.yaml` | The sheets |
+| `src/places/places.py` | The world |
+| `src/places/worlds.py` | New worlds, snapshots |
+| `src/places/bruce.py` | Bruce's place in the world |
+| `src/turn_viewer.py` | Shows Bruce what each did and why |
+
+`person.py` replaces the texts of the base class that speak of a user, an
+assistant or an agent. When a prompt is added to the base class, check whether
+a person would read it.
+
+## Running a world
+
+```
+python src/places/worlds.py new NAME
+cd src && python launcher.py draconia.yaml --world-name NAME --autonomy
+python src/places/bruce.py NAME
+python src/turn_viewer.py scenarios/NAME
+```
+
+`new` copies `scenarios/hogsworth_start`, which holds `people.json` and the
+invitations. In `bruce.py`, `/post FILE` sends one. `worlds.py snapshot NAME
+LABEL` keeps a stopped world in `/data/places_snapshots`, and `worlds.py restore
+NAME-LABEL NEW` brings it back under a new name. Because the clock is real, the
+people of a restored world find that days have passed.
+
+`scenarios/draconia_chat` is the world from before 2026-12-29. It stays stopped
+and is not touched.
+
+## The sheets
+
+`character` is written in the first person and holds only what the person knows
+of themselves. What is so and they do not know goes under `unnoticed`, which
+only the orientation call reads; it is told never to pass it on. Until
+2026-12-28 each sheet said that the character was an AI and knew it, and asked
+directly, Draconia said so. Changing only the text around the sheet did not
+help.
+
+None of the six can read this project. Draconia has a shell that sees only her
+own scratch folder.
+
+## Orientation
+
+Before every turn a separate model call writes a few lines that the person
+reads: what is going on, how their body is, what they feel drawn to, what is
+asked of them. It is given their own recent turns and nothing from the log. The
+state of the body is carried from one account to the next, and is kept nowhere
+else.
 
 ## Not to be built without Bruce's decision
 
-Each of these was built in AllTheWorldAPlay and later removed, or caused more
-faults than it cured.
+Each of these was built in AllTheWorldAPlay, an earlier project that grew to
+about 18,000 lines of engine by repairing one fault at a time, and was later
+removed there or caused more faults than it cured.
 
 - A map, distances or travel time.
-- A list of things, or of who holds what. The record says it.
 - Lists of actions or of their results.
 - Hunger, sleep, money, dangers.
 - A model that plans, directs or criticises.
 - A check of what people say, or any check that rejects an answer for its
-  sense. An answer is asked for again only when it cannot be entered: a name
-  that is not a person here, or a missing field.
+  sense.
 - Lives for people in the background.
-
-Two limits make growth visible: one model call for each act, and `places.py`
-under 500 lines (Bruce, 2026-12-27; it was 350, and the file is about 450).
-
-## Keeping it sound
-
-The model reads its own earlier entries, so a wrong one becomes a fact.
-
-1. **Copies.** `places-backup.timer` copies `scenarios/draconia_chat` to
-   `/data/places_backup` every day and keeps sixty.
-2. **Corrections are added.** In `src/places/bruce.py`, `/correct TEXT` enters
-   what is so. The model holds to it over other entries, it can put right
-   where somebody is, and nobody in the world takes it in. Entries are never
-   edited or deleted.
-3. **A new chapter,** at the end of January 2027 or at 3,000 entries. Not
-   built. The record is condensed into one page of how things stand, which
-   replaces it, and the old record is archived. Put the same questions to the
-   world before and after, and show Bruce where the answers differ.
-4. **Nobody's memories are put right.** Someone who remembers an evening
-   differently is a person, not a fault.
 
 ## When something goes wrong
 
-Do not repair it while people are in the world, unless nobody can act or
+Somebody who forgets, misremembers or is unfair is a person, not a fault.
+Report it and leave it.
+
+Do not repair a fault while people are in the world, unless nobody can act or
 something is being lost. Put it on a list and review the list as a whole. For
-each fault ask:
-
-1. Where does it enter: what the model was told, the instruction, the form of
-   the answer, or the model?
-2. What else has the same cause?
-3. Would the repair add a second holder, or a check that rejects?
-4. Is it better left alone?
-
-Repair the class of fault, never the single case, and remove at least as much
-as is added where that can be done.
-
-## Orientation
-
-Before every turn a separate model call writes a few lines that the character
-reads as guidance. Jill's asks whether system status was checked and what the
-user wants (`src/character_evaluator.py`). A character with
-`chat.lived_sensors` gets another one (`src/places/orientation.py`, prompt
-`orientation` in `src/places/prompts.md`): what is going on, the state of the
-body, what the character feels drawn to, what is asked of it, and, when somebody asks
-about the past, what the record says.
-
-There are no energy meters. The model works out the body from the record, the
-time, and the line it wrote about the body last time, which is read back from
-the turn record. It is also given what the character itself has done in the
-last day, because the last forty entries cover only a few minutes in company.
-
-Rehearsed 2026-12-27, one run each, two hours into an evening with supper laid
-and nobody having eaten: in the first ten minutes all five ate and sat down
-with this orientation, and none did with the assistant's.
-
-## Writing to Bruce
-
-`agent-say` to `Bruce` puts a letter on his screen under the character's name
-and into their conversation with him. `respond` reaches him only on a turn that
-he or the character started. A letter to him cannot be private.
-
-## The private mark
-
-`"private": true` on `act`, `agent-say`, or a `respond` to another character
-keeps the words from Bruce's screens. It does not change who sees or hears the
-thing, and the others are told that it was marked. An answer to a private
-message is private unless it says `"private": false`. So is an answer in person
-within five minutes, if nobody takes it in but those who took in the private
-thing. A `respond` to Bruce
-cannot be private: it is refused and the character is told.
-
-What honours it:
-
-- the command line, the popups and the canvas: `(something private, to Ron)`;
-- the turn viewer (`Private` in `src/turn_viewer.py`): a turn in which
-  something private was done or arrived is closed. A turn with something
-  private before the character shows what was openly said and done and none of
-  the thinking. Memories, concerns and views that followed are left out;
-- the run log, by `private_log: true` in the scenario;
-- `src/places/bruce.py` does not need to: it shows only what reached Bruce, and
-  if he is in the room and hears it, he has heard it.
-
-What it does not do: the files under `scenarios/` hold everything in plain
-text, and a character may repeat a private thing openly.
+each fault ask where it enters (what the model was told, the instruction, the
+form of the answer, or the model), what else has the same cause, and whether it
+is better left alone. Repair the class of fault, never the single case.

@@ -397,8 +397,11 @@ class BackgroundMixin:
         query = str(query or '').strip()
         if not label:
             return "ERROR: dispatch needs a `label` to tag its result with"
-        if tool not in DISPATCHABLE:
-            return (f"ERROR: dispatch runs {' or '.join(DISPATCHABLE)}, "
+        # A tool the scenario omits is not to be had this way either.
+        runs = [t for t in DISPATCHABLE
+                if t not in (getattr(self, '_omitted_tools', None) or [])]
+        if tool not in runs:
+            return (f"ERROR: dispatch runs {' or '.join(runs)}, "
                     f"not {tool!r}")
         if not query:
             return "ERROR: dispatch needs a `query` for the tool"

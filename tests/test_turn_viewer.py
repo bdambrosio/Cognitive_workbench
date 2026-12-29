@@ -26,10 +26,9 @@ def _world(tmp_path):
 
 
 def test_a_replaced_memory_is_there_before_it_was_replaced_and_not_after(tmp_path):
-    people = v.load(_world(tmp_path))
-    ann, private = people['Ann'], v.Private(people, [])
-    assert 'bread is on Monday' in v.then_page(ann, 2, private) and 'Tuesday' not in v.then_page(ann, 2, private)
-    assert 'bread is on Tuesday' in v.then_page(ann, 3, private) and 'Monday' not in v.then_page(ann, 3, private)
+    ann = v.load(_world(tmp_path))['Ann']
+    assert 'bread is on Monday' in v.then_page(ann, 2) and 'Tuesday' not in v.then_page(ann, 2)
+    assert 'bread is on Tuesday' in v.then_page(ann, 3) and 'Monday' not in v.then_page(ann, 3)
 
 
 def test_the_prompt_of_a_later_step_keeps_what_stayed_and_drops_what_did_not():
@@ -45,22 +44,6 @@ def test_a_world_whose_people_have_not_been_asked_is_refused(tmp_path):
     assert r.returncode and 'not shown yet' in r.stderr
 
 
-def test_the_world_is_shown_as_it_stood_then_and_never_what_nobody_has_seen(tmp_path):
-    w = _world(tmp_path)
-    (w / 'world').mkdir()
-    (w / 'world' / 'people.json').write_text(json.dumps({'Ann': 'the garden', 'Ben': 'the garden'}))
-    (w / 'world' / 'hidden.md').write_text('a brass key in box three')
-    local = lambda s: v.when(f'2026-12-27T10:{s}+00:00').replace(tzinfo=None).isoformat()
-    move = {'by': 'Ann', 'what': '', 'who': [], 'moved': True, 'at': 'the attic', 'near': []}
-    (w / 'world' / 'record.jsonl').write_text('\n'.join(json.dumps(x) for x in (
-        {'id': 1, 'time': local('01:30'), 'by': 'Ann', 'place': 'the garden', 'what': 'Ann sang.', 'who': ['Ben']},
-        {'id': 2, 'time': local('02:30'), **move})))
-    then, now = v.page(w, {'who': 'Ann', 'turn': '2', 'view': 'world'}), v.page(w, {'view': 'world'})
-    assert 'the attic' not in then and 'the attic' in now
-    assert 'Ann 2</a>' in then.split('Ann sang.')[0].rsplit('<li>', 1)[1]     # sung during her second turn
-    assert 'brass key' not in then + now
-
-
 def test_a_concern_that_a_turn_was_not_shown_is_not_listed_as_hers_then(tmp_path):
     """Draconia's page listed concerns of her first day after they had ended (2026-12-27)."""
     m = tmp_path / 'w' / 'Ann' / 'memory'
@@ -73,46 +56,40 @@ def test_a_concern_that_a_turn_was_not_shown_is_not_listed_as_hers_then(tmp_path
     assert 'Mend the roof' in then and 'Read the papers' not in then
 
 
-def test_nothing_marked_private_is_on_any_page_and_the_rest_still_is(tmp_path):
-    w = tmp_path / 'w'
-    turn = lambda n, **k: {'turn_seq': n, 'ts': f'2026-12-27T10:0{n}:00+00:00', 'source': 'sensor:surroundings', 'iters': 1,
-                           'user_input': 'the band played', 'working_log': '', 'raw_response': '(no reply)', 'recall_hits': [],
-                           'active_concerns': [], 'prefix_trace_refs': [], 'orientation': '', **k}
-    act = lambda **a: '--- iter 1 ---\nACTION: ' + json.dumps({'tool': 'act', **a}) + '\n$step1: OK: done'
-    files = {
-        'Ann': ([turn(1, working_log=act(thought='openly', say='Lovely punch tonight.')),
-                 turn(2, working_log=act(thought='SECRET reason', say='SECRET I sold the ring', private=True)),
-                 turn(3, prefix_trace_refs=[2], orientation='## O\n- What is going on: SECRET told Ben of the ring',
-                      working_log=act(thought='SECRET is out', say='Shall we dance again?')),
-                 turn(4, source='Ben', user_input='SECRET answer from Ben', private=True, raw_response='SECRET reply')],
-                [{'event': 'write', 'note_id': 'Note_1', 'text': 'SECRET I told Ben', 'source_turn_seq': 2}]),
-        'Ben': ([turn(1),
-                 turn(2, user_input='Ann: "SECRET I sold the ring" (marked private)'),
-                 turn(3, recall_hits=['[Note_7] SECRET she sold it'], working_log=act(thought='SECRET poor Ann', do='bowed to Ann'))],
-                [{'event': 'write', 'note_id': 'Note_7', 'text': 'SECRET she sold it', 'source_turn_seq': 2}])}
-    for name, (turns, memories) in files.items():
-        m = w / name / 'memory'
-        m.mkdir(parents=True)
-        (m / 'reasoning_trace.jsonl').write_text('\n'.join(map(json.dumps, turns)))
-        (m / 'memories.jsonl').write_text('\n'.join(json.dumps({'ts': '2026-12-27T10:02:10+00:00', **e}) for e in memories))
-        (m / 'model_reasoning.jsonl').write_text('\n'.join(json.dumps(
-            {'output': json.dumps({'tool': 'act', 'thought': x, 'say': y}), 'reasoning': 'SECRET thinking'})
-            for x, y in [('SECRET is out', 'Shall we dance again?')]))
+def test_a_letter_can_be_followed_from_the_turn_that_wrote_it_to_what_it_changed(tmp_path):
+    """What each makes of the others was not stored with a turn, so a changed
+    view could not be traced to the letter that changed it."""
+    w = _world(tmp_path)
+    ann = w / 'Ann' / 'memory'
+    letter = {'id': 1, 'time': '2026-12-27T10:00:30+00:00', 'by': 'Ben', 'kind': 'letter', 'to': ['Ann'], 'text': 'question 2'}
     (w / 'world').mkdir()
-    (w / 'world' / 'people.json').write_text(json.dumps({'Ann': 'the hall', 'Ben': 'the hall'}))
-    entry = lambda i, what, **k: json.dumps({'id': i, 'time': f'2026-12-27T10:0{i}:00+00:00', 'by': 'Ann', 'place': 'the hall',
-                                             'who': ['Ann', 'Ben'], 'what': what, **k})
-    (w / 'world' / 'record.jsonl').write_text('\n'.join([
-        entry(1, 'Ann: "Lovely punch tonight."'), entry(2, 'Ann: "SECRET I sold the ring"', private=True),
-        entry(3, 'Ann: "Shall we dance again?"')]) + '\n')
+    (w / 'world' / 'people.json').write_text(json.dumps({'people': {'Ann': 'in Bath', 'Ben': 'in York'}, 'others': []}))
+    (w / 'world' / 'log.jsonl').write_text(json.dumps(letter) + '\n' + json.dumps({**letter, 'id': 2, 'text': 'nobody has read this'}))
+    (w / 'world' / 'seen').mkdir()
+    (w / 'world' / 'seen' / 'Ann.json').write_text(json.dumps({'id': 1, 'turns': []}))
+    ben = w / 'Ben' / 'memory'
+    ben.mkdir(parents=True)
+    (ben / 'reasoning_trace.jsonl').write_text(json.dumps(
+        {'turn_seq': 7, 'ts': '2026-12-27T10:00:40+00:00', 'source': 'Ben', 'autonomous': True, 'iters': 2, 'user_input': 'Ann', 'raw_response': 'Done.',
+         'recall_hits': [], 'active_concerns': [],
+         'working_log': '--- iter 1 ---\nACTION: {"thought": "I miss her.", "tool": "write", "to": "Ann", "text": "question 2"}\n$step1: OK: sent'}))
+    turns = [json.loads(ln) for ln in (ann / 'reasoning_trace.jsonl').read_text().splitlines()]
+    (ann / 'reasoning_trace.jsonl').write_text('\n'.join(json.dumps({**t, 'source': 'Ben'}) for t in turns))
+    (ann / 'views.jsonl').write_text(json.dumps({'ts': '2026-12-27T10:02:20+00:00', 'turn_seq': 2, 'of': 'Ben', 'before': 'He is cold.', 'view': 'He is shy.',
+                                                 'settled_before': '', 'settled': '- We meet on Sunday.'}))
 
-    pages = [v.page(w, q) for q in (
-        {'view': 'world'}, *({'who': n, 'turn': str(s), 'view': view} for n, last in (('Ann', 4), ('Ben', 3))
-                             for s in range(1, last + 1) for view in ('turn', 'then', 'world')),
-        {'who': 'Ann', 'view': 'memory', 'id': 'Note_1'}, {'who': 'Ben', 'view': 'memory', 'id': 'Note_7'})]
+    hers = v.page(w, {'who': 'Ann', 'turn': '2'})
+    assert 'Ben 7</a>' in hers and 'letter from Ben' in hers
+    assert '<del>He is cold.</del>' in hers and '+ He is shy.' in hers and '+ - We meet on Sunday.' in hers
+    assert 'He is shy.' not in v.page(w, {'who': 'Ann', 'turn': '1'}) + v.page(w, {'who': 'Ann', 'turn': '2', 'view': 'then'})
+    assert 'He is shy.' in v.page(w, {'who': 'Ann', 'turn': '3', 'view': 'then'})
+    assert 'I miss her.' in v.page(w, {'who': 'Ben', 'turn': '7'})
+    everything = v.page(w, {'view': 'world'})
+    assert everything.count('not yet read') == 1 and 'not yet read' in everything.split('nobody has read this')[0]
 
-    assert not [i for i, x in enumerate(pages) if 'SECRET' in x]
-    assert pages[0].count('something private') >= 1
-    assert 'Lovely punch tonight.' in v.page(w, {'who': 'Ann', 'turn': '1'})
-    assert 'Shall we dance again?' in v.page(w, {'who': 'Ann', 'turn': '3'})
-    assert 'Shall we dance again?' in pages[0]
+
+def test_a_world_from_before_the_restart_can_still_be_opened(tmp_path):
+    w = _world(tmp_path)
+    (w / 'world').mkdir()
+    (w / 'world' / 'people.json').write_text(json.dumps({'Ann': 'the garden'}))
+    assert 'question 3' in v.page(w, {'who': 'Ann', 'turn': '3'})

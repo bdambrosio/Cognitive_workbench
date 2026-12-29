@@ -29,6 +29,7 @@ class ConversationStore:
         self.logger = logger
 
         self.collection_name = "conversation"
+        self.retention = _CONVERSATION_RETENTION
         self._dialog_counter = 0
         self._current_dialog_id: Dict[str, str] = {}
         self._active_dialogs: Dict[str, bool] = {}
@@ -99,7 +100,7 @@ class ConversationStore:
         self._trim_collection()
         return True
 
-    def _trim_collection(self, retain: int = _CONVERSATION_RETENTION) -> None:
+    def _trim_collection(self) -> None:
         """Drop oldest Notes from the conversation collection beyond the
         retention cap, deleting the underlying Note resources too. The
         collection content list is insertion-ordered (oldest first) per
@@ -113,9 +114,9 @@ class ConversationStore:
             if not collection:
                 return
             current = (collection.get("properties") or {}).get("content") or []
-            if not isinstance(current, list) or len(current) <= retain:
+            if not isinstance(current, list) or len(current) <= self.retention:
                 return
-            to_remove = current[:-retain]
+            to_remove = current[:-self.retention]
             self._remove_notes_from_collection(to_remove, delete_notes=True)
         except Exception as e:
             self.logger.warning(f'conversation collection trim failed: {e}')
@@ -264,7 +265,8 @@ class ConversationStore:
             return False
         return turn.get("act_type") == "ask" and turn.get("direction") == "out"
 
-    def _get_all_entity_turns(self, entity: str) -> List[Dict[str, Any]]:
+    def _get_all_entity_turns(self, entity: Optional[str]) -> List[Dict[str, Any]]:
+        """The turns with one entity, or with None those with everyone."""
         collection_id = self._ensure_conversation_collection()
         if not collection_id:
             return []
@@ -282,7 +284,7 @@ class ConversationStore:
             turn = self._parse_turn_note(note_id)
             if not turn:
                 continue
-            if self._normalize_entity(turn.get("entity")) != entity:
+            if entity and self._normalize_entity(turn.get("entity")) != entity:
                 continue
             turns.append(turn)
         return turns
@@ -303,3 +305,7 @@ class ConversationStore:
         if limit <= 0:
             return []
         return turns[-limit:]
+
+    def get_recent_turns_with_everyone(self, limit: int) -> List[Dict[str, Any]]:
+        """The last turns with anyone at all, in the order they happened."""
+        return self._get_all_entity_turns(None)[-limit:] if limit > 0 else []

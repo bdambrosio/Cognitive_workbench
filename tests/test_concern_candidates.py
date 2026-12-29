@@ -383,9 +383,8 @@ def test_expectation_rows_are_written_on_change_only(loop, tmp_path, monkeypatch
 
 
 def test_wip_prompt_asks_for_the_expect_line(loop):
-    import inspect
-    src = inspect.getsource(C.ConcernsMixin._update_concern_wip)
-    assert "'EXPECT: '" in src and "last line" in src
+    text = ' '.join(loop._wip_text().split())
+    assert "'EXPECT: '" in text and "last line" in text
 
 
 # ── fire-side expectation checks (2026-09-08) ─────────────────────────
