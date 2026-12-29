@@ -44,7 +44,8 @@ def doubts(assignment: str, text: str, backend) -> Tuple[bool, str]:
             logger.warning("%s: the check failed: %s", name, e)
             return ""
         # The form asked for: a last heading PROBLEMS, then the list or NONE.
-        heads = list(re.finditer(r"^\W*problems\W*?(?=$|\bnone\b)", answer, re.I | re.M))
+        heads = list(re.finditer(r"^[\W\d]*(?:PROBLEMS\b(?: FOUND)?|(?i:problems)\W*$)",
+                                 answer, re.M))
         if not heads:
             logger.warning("%s: the check gave no PROBLEMS heading", name)
         return answer[heads[-1].end():].strip(" \n*#:") if heads else ""

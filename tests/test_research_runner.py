@@ -386,11 +386,14 @@ def test_a_project_begun_before_the_single_correction_survives_a_lost_review(pro
 def test_a_page_the_person_calls_wrong_is_revised_and_shown_again(project):
     project.save({**project.load(), "approach": "due"})
     assert project.play(approach("Read the days."))[0] == "waiting"
+    project.save({**project.load(), "approach_shown_at": "2026-12-28T00:00:00+00:00"})
     project.add_message("No, the nights.")
     status, model = project.play(FINISH, approach("Read the nights."), go_ahead=False)
     assert "No, the nights." in model.prompts[0]
     assert "has not answered the approach page" in model.prompts[1]
     assert status == "waiting" and project.load()["approach"] == "asked"
+    # Jill's tool refuses an answer until this page too has been shown.
+    assert not project.load().get("approach_shown_at")
 
 
 def test_a_session_that_fails_after_handing_in_the_page_still_waits_for_the_person(project, tmp_path):
@@ -428,6 +431,8 @@ class Checker:
     ("Steps.\n\nPROBLEMS\nNONE", "PROBLEMS: NONE.", "unused", False),
     ("## Problems\n\n1. The nights are left out.", "PROBLEMS\nNONE", "1. The nights.", True),
     ("PROBLEMS\nNONE. All of it fits.", "PROBLEMS\nNONE", "NONE", False),
+    ("3. PROBLEMS\n1. The nights are left out.", "PROBLEMS\nNONE", "1. The nights.", True),
+    ("PROBLEMS: The nights are left out.", "PROBLEMS\nNONE", "1. The nights.", True),
     ("It was cut off before the", "PROBLEMS\nNONE", "unused", False),
 ])
 def test_what_counts_as_a_doubt_of_the_local_model(fit, rules, merged, found):

@@ -602,6 +602,8 @@ class Session(Subagent):
                     "the page why not where it is wrong. Then hand the page in again.\n\n"
                     + self.p.approach_doubts.read_text())
         self.state["approach"], self.ended = "asked", "question"
+        # Set by Jill's tool. A revised page has not been shown yet.
+        self.state.pop("approach_shown_at", None)
         self.state["question"] = ("Is the case followed on the approach page what you meant, "
                                   "and may the work go on as the page says?")
         return "OK: the page goes to the person. Emit `respond` now with the handoff."
