@@ -7,7 +7,8 @@ memory's business.
 At present the only thing that happens is a letter. The folder
 (scenarios/<world>/world, named by CW_PLACES) holds:
     people.json       {"people": {name: where they are},
-                       "others": [who can also be written to, such as the school]}
+                       "others": [who can also be written to, such as the school],
+                       "also_called": {name: [other names that find them]}}
     log.jsonl         every event, only ever added to: id, time, by, kind, to,
                       text. For delivery, for Bruce and for src/turn_viewer.py;
                       no prompt of a character is built from it
@@ -42,6 +43,7 @@ class Places:
         whole = json.loads((self.dir / 'people.json').read_text())
         self.people = whole['people']
         self.others = whole.get('others') or []
+        self.also_called = whole.get('also_called') or {}
 
     # ---- files ----
     @contextmanager
@@ -90,7 +92,8 @@ class Places:
     def addressee(self, to: str) -> str:
         """The one who is meant by a name on an envelope, full or short, or ''."""
         words = {w.casefold() for w in to.replace(',', ' ').split()}
-        found = [n for n in [*self.people, *self.others] if n.casefold() in words]
+        found = [n for n in [*self.people, *self.others]
+                 if words & {w.casefold() for w in (n, *self.also_called.get(n, []))}]
         return found[0] if len(found) == 1 else ''
 
     def letter(self, by: str, to: list, text: str) -> dict:

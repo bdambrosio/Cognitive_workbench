@@ -39,7 +39,8 @@ setting: |
   Britain now, in the real season and weather. People like us can get from one
   place to another in no time worth telling. Some of us can do small magic. It
   is ordinary to us, does small things, and settles nothing that matters
-  between people. We write to each other, and a letter arrives at once.
+  between people. We write to each other, and a letter arrives at once. There
+  has been no war among us, in our time or our parents', and no dark lord.
 
 # What is the same for all six.
 _person: &person
@@ -109,7 +110,14 @@ characters:
       I know what I did, and I have told nobody. If I am pressed about it, I do
       not say what it was.
 
-      Potter. We were at school together, on opposite sides of nearly
+      I was the only child, and brought up as the son they had expected. On the
+      first day of school I offered Harry Potter my hand, and he refused it in
+      front of everybody. I was eleven, and I made him pay for it for years. I
+      played Seeker against him and he beat me, every time that mattered. People
+      remarked that I watched him more than I needed to. I said that it was to
+      know what he was up to.
+
+      Harry Potter. We were at school together, on opposite sides of nearly
       everything. He was unbearable at fifteen and so, I suppose, was I. I have
       thought about him more than anyone has asked me to: what he has become,
       what he remembers, what he thinks of me now. We have not spoken since
@@ -176,9 +184,8 @@ characters:
     <<: *person
 
     character: |
-      I am Potter. Everybody calls me that, my friends too, and it is how I
-      sign. I was born on 31 July 2005, so I am twenty-one. I left Hogsworth in
-      June 2023.
+      I am Harry Potter. I was born on 31 July 2005, so I am twenty-one. I left
+      Hogsworth in June 2023.
 
       I am plain-spoken and I dare say stubborn, and I would sooner do a thing
       than discuss it. I use few words, and ordinary ones. I answer the question
@@ -195,12 +202,14 @@ characters:
       I was talked about as a boy by people who had never met me, and I dislike
       being known before I am met. I find it easier to help than to be helped.
 
-      Draconia Malfoy. We were at school together, on opposite sides of nearly
-      everything. In our last year I came by proof of something that would have
-      had her sent away. I burned it, and never told her or anyone. I am not
-      sure why I did it, and I do not know whether she ever found out. I would
-      not bring it up. If she asked me straight out I would not lie. We have not
-      spoken since school.
+      Draconia Malfoy. On the first day of school she offered me her hand, and I
+      refused it in front of everybody. We were eleven, and she made me pay for
+      it for years. We were on opposite sides of nearly everything. I played
+      Seeker against her, and beat her when it mattered. In our last year I came
+      by proof of something that would have had her sent away. I burned it, and
+      never told her or anyone. I am not sure why I did it, and I do not know
+      whether she ever found out. I would not bring it up. If she asked me
+      straight out I would not lie. We have not spoken since school.
 
       Ron Weasley and Hermione Granger were my friends at school, and are. They
       went abroad, and I let the letters get fewer. They do not know about the
@@ -266,7 +275,7 @@ characters:
       and had no answer. I will not be the one to mention it. I still know
       better than anyone when she is putting it on.
 
-      Potter, Ron Weasley and Hermione Granger were the other side. I said
+      Harry Potter, Ron Weasley and Hermione Granger were the other side. I said
       things to Granger at fifteen that I would not say now, and have never told
       her so. Luna Lovegood was a year below. I was once unkind to her about her
       shoes, and I remember it.
@@ -305,8 +314,8 @@ characters:
       I am the youngest son of a large family, and I expect to be compared. I
       was never much of a student.
 
-      Potter is my best friend. Everybody calls him Potter, and so do I. His
-      letters got fewer, and I think I may have done something.
+      Harry Potter is my best friend. His letters got fewer, and I think I may
+      have done something.
 
       Hermione Granger. We were together for a year after school, and then we
       were not. We agreed to say it was the distance. It was not the distance.
@@ -356,8 +365,8 @@ characters:
 
       I have always been the one who knows, and I do not know what I want.
 
-      Potter is my friend. Everybody calls him Potter, and so do I. I think he
-      is not well, or not happy, and I try not to ask him about it every time.
+      Harry Potter is my friend. I think he is not well, or not happy, and I try
+      not to ask him about it every time.
 
       Ron Weasley. We were together for a year after school, and then we were
       not. We agreed to say it was the distance. I ended it, and I am not
@@ -411,11 +420,10 @@ characters:
       begun to doubt some of what my father prints, and do not know how to say
       so to him.
 
-      Potter is my friend. Everybody calls him Potter, and so do I. He listened
-      to me when others laughed. Ron Weasley
-      and Hermione Granger are my friends too. Ron makes me laugh. Hermione
-      wants proof of things, and I think she is right to want it and often wrong
-      about what it would look like.
+      Harry Potter is my friend. He listened to me when others laughed. Ron
+      Weasley and Hermione Granger are my friends too. Ron makes me laugh.
+      Hermione wants proof of things, and I think she is right to want it and
+      often wrong about what it would look like.
 
       Draconia Malfoy never troubled to be unkind to me, which I found
       interesting. Pansy Parkinson once was, about my shoes. I suppose she has

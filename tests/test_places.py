@@ -50,6 +50,15 @@ def test_a_damaged_line_stops_nobody_and_the_next_letter_is_whole(world):
     assert [e['text'] for e in world.log()] == ['Before.', 'After.\u2028Still the same letter.']
 
 
+def test_a_letter_finds_somebody_by_any_of_their_names_and_nobody_by_two_peoples(world):
+    """The sheets say Harry Potter, and a letter to "Harry" was refused."""
+    file = world.dir / 'people.json'
+    file.write_text(json.dumps({**json.loads(file.read_text()), 'also_called': {'Potter': ['Harry'], 'Ron': ['Weasley']}}))
+    w = Places(world.dir)
+    assert [w.addressee(n) for n in ('Harry', 'Harry Potter', 'Mr Weasley', 'Ron Weasley', 'Bruce')] == ['Potter', 'Potter', 'Ron', 'Ron', 'Bruce']
+    assert [w.addressee(n) for n in ('Harry and Ron', 'Neville', '')] == ['', '', '']
+
+
 def test_there_is_no_world_unless_one_is_named(monkeypatch):
     """The old default was the live folder, so a test run could write into it."""
     monkeypatch.delenv('CW_PLACES', raising=False)
