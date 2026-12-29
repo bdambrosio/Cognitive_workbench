@@ -85,6 +85,17 @@ each fault ask:
 Repair the class of fault, never the single case, and remove at least as much
 as is added where that can be done.
 
+## They are people
+
+Nothing a character reads says that it is an AI, a character or a part being
+played (Bruce, 2026-12-28). Until then each sheet said "is an AI with a
+character, and knows it", and asked directly, Draconia said so. Changing only
+the text around the sheet did not help; the sheet decides it. For a character with
+`chat.lived_sensors`, `src/chat/prompts.py` speaks of its life, memories and
+what is on its mind, and `src/chat/reflection.py` neither checks for role play
+nor writes its memories from outside. None of the six can read code. Draconia
+has a shell that sees only its own scratch folder. Keep new text to this.
+
 ## Orientation
 
 Before every turn a separate model call writes a few lines that the character

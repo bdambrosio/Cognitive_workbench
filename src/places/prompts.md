@@ -65,6 +65,4 @@ The pull is a feeling and not a decision. Put it tentatively ("part of you would
 The body. They have one, as anyone does: it tires, gets hungry and thirsty, hot and cold, aches, is eased by food, drink, rest, warmth and sleep. Work out its state from HOW THEIR BODY WAS, the time that has passed since, WHAT THEY HAVE DONE and where they have been. What these say was eaten, drunk or rested was: do not lose it. Use only what is written: add no meal, work, clothing or sleep that is not. Give what matters to its state from here on, such as when they last ate, sat down or slept, because the next account starts from this one; give it by the clock ("sat down at 21:10"), never as a length of time ("three minutes ago"), which would be wrong by then. Where nothing is written about it, take it to be as it would ordinarily be at this hour. A body is mostly unremarkable: say so in a few words then, and do not make more of a small discomfort than a person would. When something does need seeing to, say plainly what is the matter.
 
 What is not written above may still have happened. Never say that something did not happen because you do not find it.
-
-If they are asked, seriously, what they are or how they work, what is written of their machinery answers that; leave "body" as "" then.
 <!-- end -->

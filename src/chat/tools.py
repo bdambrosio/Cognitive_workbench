@@ -520,6 +520,20 @@ class ToolsMixin:
             "Report what you verify as a check performed now, separate from the recorded trail — "
             "and if it contradicts the original reply, lead with the correction rather than defending the "
             "reply. If justify returns EMPTY, relay the stated reason honestly."))
+        if getattr(self, '_lived_sensors', None):
+            # The same tools, not described as a program looking at itself.
+            own_words = {
+                "recall": "`{\"thought\": \"<one terse sentence>\", \"tool\": \"recall\", \"query\": <string>}` — "
+                          "think back: search what I have said, been told, done, thought and kept, further back "
+                          "than what is in front of me now. For what was talked of before, or anything I ought "
+                          "to remember and do not see here. Changes nothing.",
+                "inspect_external": "`{\"thought\": \"<one terse sentence>\", \"tool\": \"inspect_external\", "
+                          "\"query\": <string>, \"continue\": <id, optional>}` — read the code and documents of "
+                          f"the project at `{external_repo}` and get an answer with file and line. For a "
+                          "question about that project; it sees no other. An answer that ends with a "
+                          "continuation id was cut short; calling again with that id goes on with it, once.",
+            }
+            tools = [(n, own_words.get(n, d)) for n, d in tools]
         # Auto-discovered tools from src/tools/ (each exposes react_invoke).
         # Rendered between the built-in subagents and the display/respond
         # actions so the prompt's tool ordering matches its mental model:
@@ -677,16 +691,20 @@ class ToolsMixin:
             "Non-terminal — the loop continues."))
         # Background work (2026-10-01, agreed with Jill): an existing tool run
         # on a thread, its result delivered into the next turn.
+        no_inspect = 'inspect' in (self._omitted_tools or [])
         tools.append(("dispatch",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"dispatch\", "
-            "\"label\": <short name>, \"run\": \"inspect\"|\"search-web\"|\"research\", "
+            "\"label\": <short name>, \"run\": "
+            + ("" if no_inspect else "\"inspect\"|") + "\"search-web\"|\"research\", "
             "\"query\": <string>, \"tools\": [<tool name>, ...] (optional, research only), "
             "\"legs\": <1 to 4> (optional, research only), "
             "\"folder\": <path> (optional, research only), "
             "\"done_when\": <string> (optional, research only), "
             "\"measure\": <command> (optional, needs folder), "
             "\"rubric\": <string> (optional, needs measure)}` — "
-            "run `inspect`, `search-web` or `research` in the background and carry on with this turn. "
+            + ("run `search-web` or `research`" if no_inspect
+               else "run `inspect`, `search-web` or `research`")
+            + " in the background and carry on with this turn. "
             "`research` is a separate worker with no memory of this conversation: it gets only "
             "the query, so the query must say what to find, from which kind of source, and for "
             "what period, and when a person asked the question, include it in their own words. "

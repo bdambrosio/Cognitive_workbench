@@ -62,6 +62,13 @@ def _wait_for_results(host, n=1, timeout=5.0):
     raise AssertionError("background work did not finish")
 
 
+def test_a_tool_left_out_for_a_character_cannot_be_run_in_the_background(tmp_path):
+    host = _Host(tmp_path, lambda tool, query: "OK: the code says so")
+    host._omitted_tools = ["inspect"]
+    assert host._run_dispatch("a", "inspect", "how do I work?").startswith("ERROR:")
+    assert host._run_dispatch("b", "search-web", "herbals").startswith("OK:")
+
+
 def test_dispatch_returns_before_the_work_ends_and_the_result_reaches_one_turn(tmp_path):
     release = threading.Event()
 

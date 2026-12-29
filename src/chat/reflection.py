@@ -45,6 +45,21 @@ _CONCERN_INSTRUCTION_NARROWNESS_RULE = (
 # missing one we'll re-encounter.
 _REFLECT_FRAME_OK = 'none'
 
+# For a character in a shared world (chat.lived_sensors). The check for role
+# play took its life there for a game and kept nothing of it.
+_LIVED_FRAME = (
+    "STAGE 1 — Frame. {character} is a person with a life, and what is said "
+    "of that life, its people and its places is real. Give `none`, unless the "
+    "whole of the latest exchange only supposes something: then give "
+    "`hypothetical` and return all lists empty.\n"
+    "What you write in `memories` and `agent_concerns` comes back to "
+    "{character} as {character}'s own. So write it in the first person, as "
+    "{character} would remember it: `I told Bruce that ...`, never "
+    "`{character} told ...`. The one called User is Bruce: write Bruce. The "
+    "examples below are about somebody else and are worded differently; keep "
+    "to this. That a question was asked is not worth a memory; what I said, "
+    "learned or agreed may be.\n\n")
+
 # Memory text longer than this is cut at a word boundary and the cut is
 # logged. The prompt states the same limit, so a cut means the model
 # ignored it.
@@ -730,7 +745,11 @@ class ReflectionMixin:
                 ex = self.expect_line(p, 'user')
                 if ex:
                     shown_expect[text] = (nid, 'user', p, ex[0], ex[1])
-            sys_msg = self._REFLECT_SYS.format(
+            template = self._REFLECT_SYS
+            if getattr(self, '_lived_sensors', None):
+                head, rest = template.split('STAGE 1 — Frame check.', 1)
+                template = head + _LIVED_FRAME + 'STAGE 2 — ' + rest.split('STAGE 2 — ', 1)[1]
+            sys_msg = template.format(
                 character=self.character_name, entity=entity,
                 narrowness_rule=_CONCERN_INSTRUCTION_NARROWNESS_RULE,
                 meaning_rule=(_MEANING_RULE_HUMAN.format(entity=entity)
