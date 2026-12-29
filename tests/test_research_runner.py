@@ -345,3 +345,38 @@ def test_an_instruction_read_during_the_correction_brings_a_full_review(project)
     project.add_message("Also give the median.")
     status, _ = project.play(FINISH, HANDOFF, verdict(True), HANDOFF, sessions=2)
     assert status == "active" and not (project.dir / "REPORT.md").exists()
+
+
+def test_an_approach_longer_than_a_page_does_not_go_to_the_person(project):
+    project.save({**project.load(), "approach": "due"})
+    status, model = project.play(approach("word " * 701))
+    assert status == "active" and "701 words" in model.prompts[1]
+    assert not project.approach.exists()
+
+
+def test_the_worker_is_given_the_doubts_that_the_person_was_shown(project):
+    project.save({**project.load(), "approach": "due"})
+    project.doubts = ["It never looks at the nights.", "It still leaves out the weekends."]
+    project.play(approach("Read the days."), approach("Read the nights."))
+    project.add_message("Go on.")
+    _, model = project.play()
+    assert "It still leaves out the weekends." in model.prompts[0]
+
+
+@needs_sandbox
+def test_a_review_is_told_when_its_steps_run_out(project, monkeypatch):
+    look = {"tool": "run", "purpose": "look", "script": "echo looked"}
+    _, model = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                            *[look] * 31, verdict(), sessions=2)
+    review = [p for p in model.prompts if "Review the report" in p]
+    assert "are left" not in review[29] and "10 step(s) are left" in review[30]
+
+
+@needs_sandbox
+def test_a_project_begun_before_the_single_correction_survives_a_lost_review(project):
+    old = project.load()
+    del old["correcting"], old["approach"]
+    project.save(old)
+    status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                             HANDOFF, sessions=2)
+    assert status == "active" and project.load()["review_due"]

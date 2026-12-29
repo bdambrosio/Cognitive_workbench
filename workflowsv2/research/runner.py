@@ -59,6 +59,9 @@ PROJECTS = HERE / "projects"
 PACKAGES = HERE / "packages"
 
 STEPS = 40
+#: A review is told how many steps are left once this few are.
+VERDICT_WARNING = 10
+APPROACH_WORDS = 700
 SESSION_SECONDS = 45 * 60
 SCRIPT_LIMITS = {"seconds": 600, "memory_mb": 16384}
 #: Characters of one result shown to the model: the start and the end. The
@@ -261,7 +264,7 @@ CATALOG = """- `{"thought": ..., "tool": "run", "purpose": <one line>, "script":
 - `{"thought": ..., "tool": "ask-model", "purpose": <one line>, "prompt": <string>, "files": [<path>, ...]}`: give the prompt and one file to a model that sees nothing else, once for each file. At most 20 files a call, each at most 200,000 characters. Paths are relative to the project, for example `workspace/case1.txt`. The model is given each file's text and not its name; the names in the saved answers are added afterwards. State in the prompt everything the model needs and the form of answer you want. The answers are saved together in one run.
 - `{"thought": ..., "tool": "plan", "text": <string>}`: replace PLAN.md.
 - `{"thought": ..., "tool": "record", "kind": "result"|"negative"|"method"|"problem", "title": <string>, "text": <string>, "runs": [<run number>, ...], "unchecked": {<number as written>: <reason>} (optional)}`: add a notebook entry.
-- `{"thought": ..., "tool": "approach", "text": <string>}`: hand in the approach page. The first time, a model checks it, and you get its doubts and revise the page. The second time, or when it has no doubts, the page goes to the person and the session ends.
+- `{"thought": ..., "tool": "approach", "text": <string>}`: hand in the approach page, at most 700 words. The first time, a model checks it, and you get its doubts and revise the page. The second time, or when it has no doubts, the page goes to the person and the session ends.
 - `{"thought": ..., "tool": "ask-person", "question": <string>}`: ask the person who set the project, and end the session.
 - `{"thought": ..., "tool": "finish", "unchecked": {<number as written>: <reason>} (optional)}`: hand in `workspace/REPORT.md` for review, and end the session.
 - `{"thought": ..., "tool": "respond", "text": <string>}`: end this session. The text is the handoff: what you did, what you now believe and on which entries, and exactly what the next session should do first."""
@@ -351,6 +354,11 @@ class Session(Subagent):
         elif s.get("approach") == "doubted":
             parts.append("# Doubts about the approach page\n\n" + self.p.approach_doubts.read_text()
                          + "\n\nRevise the page and hand it in again with `approach`.")
+        elif s.get("approach") == "answered" and self.p.approach_doubts.is_file():
+            parts.append("# Doubts that were shown to the person with the page\n\n"
+                         + self.p.approach_doubts.read_text()
+                         + "\n\nThe person's answer is in the assignment. A doubt it does not "
+                           "mention is still open: take it as a question while you work.")
         if s.get("reviews"):
             folder = self.p.review_dir(s["reviews"])
             parts.append("# Review of the last report you handed in\n\n"
@@ -574,6 +582,11 @@ class Session(Subagent):
         text = str(a.get("text") or "").strip()
         if not text:
             return "ERROR: approach needs `text`"
+        if len(text.split()) > APPROACH_WORDS:
+            return (f"ERROR: not handed in. The page has {len(text.split()):,} words, and the "
+                    f"person is to read one page: at most {APPROACH_WORDS}. Keep what they need "
+                    "in order to see whether you understood them. Leave out figures and methods; "
+                    "those belong in the plan or the notebook.")
         if self.state.get("approach") not in ("due", "doubted"):
             return ("ERROR: the approach page has been answered. If the approach must change "
                     "in a way the person would want to know, use ask-person.")
@@ -629,6 +642,10 @@ class Session(Subagent):
                  "approach": self._approach, "ask-person": self._ask_person,
                  "finish": self._finish}
 
+    def step_note(self) -> str:
+        """Added to each tool result."""
+        return ""
+
     def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
         def logged(name: str, handler):
             def call(action: Dict[str, Any]) -> str:
@@ -636,6 +653,7 @@ class Session(Subagent):
                 reasoning = getattr(self.llm_backend, "last_reasoning", None)
                 obs = (handler(action) if not self.ended else
                        "ERROR: this session has ended. Emit `respond` now.")
+                obs += self.step_note()
                 with open(self.log_path, "a") as f:
                     f.write(json.dumps({"at": now(), "reasoning": reasoning, "action": action,
                                         "result": obs}) + "\n")
@@ -652,6 +670,9 @@ class Review(Session):
     given the assignment and the report, not the plan, the handoff or the
     local model's doubts."""
     method, catalog = "REVIEW.md", REVIEW_CATALOG
+    # A review of 2026-12-28 had 11 of its 40 steps cut off at the default of
+    # 16384 and ended without a verdict.
+    max_tokens = 32768
     after = "There is no later session for this review: give your verdict in this one."
 
     def __init__(self, *args, **kw):
@@ -659,6 +680,13 @@ class Review(Session):
         self.work = self.p.review_dir(self.state.get("reviews", 0) + 1)
         self.work.mkdir(exist_ok=True)
         self.serious: List[str] = []
+
+    def step_note(self) -> str:
+        if self.ended or self.steps_left > VERDICT_WARNING:
+            return ""
+        return (f"\n\nNOTE: {self.steps_left} step(s) are left. A review that ends without "
+                "`verdict` is lost. Give your verdict on what you have checked, and say in "
+                "`checked` what you could not.")
 
     def last_word_note(self) -> str:
         return ("NOTE: this review is out of steps and no further tool will run. Emit "
@@ -964,7 +992,7 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                 trace.write(p.dir)
             except (OSError, ValueError, KeyError) as e:
                 logger.error("%s: TRACE.html was not written: %s", p.name, e)
-            if state["status"] != "active" or (kind is not Session and state["correcting"]):
+            if state["status"] != "active" or (kind is not Session and state.get("correcting")):
                 notify(p, state, limits, begun)
             logger.info("%s session %d ended (%s%s), %d result(s)", p.name, number,
                         session.exit_reason, session.ended and f", {session.ended}",
