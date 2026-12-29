@@ -5,6 +5,8 @@
 # orientation) works for their own lives. Rules: docs/places.md. Code:
 # src/chat/person.py and src/places/.
 #
+#   ./hogsworth.sh --world NAME                 (all of the below, in windows)
+#
 #   python src/places/worlds.py new NAME
 #   cd src && python launcher.py draconia.yaml --world-name NAME --autonomy
 #   python src/places/bruce.py NAME             (Bruce, in another terminal)

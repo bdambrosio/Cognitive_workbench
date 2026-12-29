@@ -3,6 +3,7 @@ one's turn to what the other makes of it, with only the model scripted."""
 import json
 import re
 import sys
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -42,7 +43,8 @@ def town(tmp_path, monkeypatch):
                 return json.dumps({'thought': 'because', **(will.pop(0) if will else {'tool': 'respond', 'text': ''})})
             for prompt, sign in (('view', '"settled": ["<something'), ('keep', '"on_my_mind": [{')):
                 if sign in text:
-                    return json.dumps(here.after.get(prompt, {}))
+                    answer = here.after.get(prompt, {})
+                    return json.dumps(answer if prompt == 'keep' else {n: answer for n in here.world.people})
             return '{"verdict": "fire"}'
         monkeypatch.setattr(p.backend, 'chat', chat)
         return p
@@ -175,3 +177,64 @@ def test_thinking_back_brings_memories_and_letters_and_never_the_files_of_the_pr
     assert 'to a man in Exeter' in found and 'sold the old boat on 2 December' in found
     assert 'leeks' not in found and 'I play' not in found
     assert not [t for t in town.read if 'memory folder' in t or 'grep' in t]
+
+
+@pytest.fixture
+def hall(town):
+    """The town with rooms, and Potter, Ron and Draconia in one of them."""
+    w = town.dir / 'world'
+    (w / 'places.json').write_text(json.dumps({**{f"{n}'s house": {'about': 'A house.', 'home_of': n} for n in ('Potter', 'Ron', 'Draconia', 'Bruce')},
+                                               'the hall': {'about': 'A long hall.'}, 'the lake': {'about': 'Water.'}}))
+    (w / 'state.json').write_text(json.dumps({'at': {n: 'the hall' for n in ('Potter', 'Ron', 'Draconia')}}))
+    town.world = Places()
+    return town
+
+
+def acting(town):
+    return [t for t in town.read if t.rstrip().endswith('One JSON object.')]
+
+
+def test_talk_in_a_room_is_a_whole_turn_answered_aloud_and_kept_with_each_speaker(hall, monkeypatch):
+    ron = hall.live('Ron')
+    hall.after = {'view': {'view': 'Seen.', 'settled': []}, 'keep': {'memories': ['Potter came back to the hall on Sunday.']}}
+    hall.world.say('Draconia', 'Weasley. You came.')
+    hall.world.say('Potter', 'Pass the salt.')
+    hall.will['Ron'] = [{'tool': 'respond', 'text': 'Here.'}]
+    wake(ron)
+    assert not (hall.dir / 'Ron/memory/views.jsonl').exists()       # the talk goes on
+    monkeypatch.setattr('places.places.LULL', timedelta(0))
+    hall.world.say('Potter', 'Thanks.')
+    wake(ron)
+    e = hall.world.log()[-2]
+    assert (e['by'], e['kind'], e['text'], sorted(e['to'])) == ('Ron', 'say', 'Here.', ['Draconia', 'Potter'])
+    assert {json.loads(ln)['of'] for ln in (hall.dir / 'Ron/memory/views.jsonl').read_text().splitlines()} == {'Draconia', 'Potter'}
+    assert ron._recall('Potter came back to the hall on Sunday.', k=1)
+
+    hall.world.letter('Draconia', ['Ron'], 'Do not sit by me.')
+    hall.read.clear()
+    wake(ron)
+    prompt = acting(hall)[0]
+    assert 'Draconia: “Weasley. You came.”' in prompt.partition('## Letters and talk between Draconia and me')[2]
+    assert 'I: “Here.”' in prompt and 'Pass the salt' not in prompt.partition('## Letters and talk between Draconia and me')[2].partition('## What I have lately')[0]
+
+
+def test_what_one_does_in_a_room_is_seen_there_and_remembered_as_done(hall):
+    ron = hall.live('Ron')
+    hall.world.say('Potter', 'Walk?')
+    ron._world._backend = SimpleNamespace(chat=lambda *_a, **_k: json.dumps({'happened': [{'what': 'Ron put on his coat.', 'seen_by': ['Potter', 'Draconia']}]}))
+    hall.will['Ron'] = [{'tool': 'do', 'what': 'put on my coat'}, {'tool': 'say', 'text': 'She can stay.', 'quietly_to': 'Potter'},
+                        {'tool': 'go', 'to': 'the lake'}, {'tool': 'respond', 'text': 'Nobody hears this.'}]
+    wake(ron)
+    assert hall.world.take('Draconia')['text'].splitlines()[-2:] == ['Ron put on his coat.', 'Ron left.']
+    assert hall.world.at('Ron') == 'the lake' and 'Nobody hears this.' not in str(hall.world.log())
+    told = account(ron._load_reasoning_records()[-1])
+    for there in ('Ron put on his coat.', 'I said, quietly to Potter: “She can stay.”', 'I went to the lake.'):
+        assert there in told
+
+
+def test_in_a_world_of_letters_nobody_is_told_of_rooms(town):
+    potter = town.live('Potter')
+    town.world.letter('Ron', ['Potter'], 'Hello?')
+    town.will['Potter'] = [{'tool': 'go', 'to': 'the hall'}]
+    wake(potter)
+    assert '**go**' not in acting(town)[0] and 'there is no such thing for me to do' in acting(town)[1]

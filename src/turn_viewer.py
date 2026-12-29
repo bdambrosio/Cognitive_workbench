@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from places.places import NoWorld, Places
+from places.places import NoWorld, Places, names, told
 from utils.turn_record import steps
 
 # Worlds whose people have not been asked.
@@ -61,7 +61,8 @@ class Person:
     def __init__(self, folder: Path):
         m = folder / 'memory'
         self.name = folder.name
-        self.turns = {t['turn_seq']: t for t in _lines(m / 'reasoning_trace.jsonl') if 'turn_seq' in t}
+        came = {c['turn_seq']: c for c in _lines(m / 'came.jsonl') if 'turn_seq' in c}
+        self.turns = {t['turn_seq']: {**t, 'came': came.get(t['turn_seq']) or {}} for t in _lines(m / 'reasoning_trace.jsonl') if 'turn_seq' in t}
         self.events = _lines(m / 'memories.jsonl')
         self.misses = _lines(m / 'near_misses.jsonl')
         self.reasoning = _lines(m / 'model_reasoning.jsonl')
@@ -112,6 +113,11 @@ answered = lambda t: t.get('raw_response') not in ('', '(no reply)', None)
 
 
 def kind(t: dict) -> str:
+    came = t['came']
+    if came.get('kind') == 'room':
+        return f"{came['place']}: {names(came['active']) or 'a lull'}"
+    if came.get('kind') == 'plan':
+        return 'what they had planned'
     return 'something on their mind' if t.get('autonomous') else f'letter from {t["source"]}'
 
 
@@ -164,7 +170,7 @@ def orientation_reasoning(p: Person, t: dict) -> str:
 def causes(people: dict, p: Person, t: dict) -> str:
     """The turn in which the letter was written, by its exact words."""
     other = people.get(t['source'])
-    if not other or t.get('autonomous'):
+    if not other or t.get('autonomous') or t['came']:
         return ''
     sent = [s for s, o in other.turns.items() if when(o['ts']) <= when(t['ts']) and (
         o.get('raw_response') == t['user_input'] or any(a.get('text') == t['user_input'] for a, _ in steps(o)))]
@@ -187,6 +193,7 @@ def turn_page(people: dict, p: Person, seq: int, letter: dict) -> str:
     prompts = split_prompts(session) if session else []
     out = [box('What started it', rows([
         (E(kind(t)), pre(t['user_input'])),
+        ('Where', E(t['came'].get('place', '')) + (f", with {E(names(t['came']['with']))}" if t['came'].get('with') else '')),
         ('Sent', letter and f'{when(letter["time"]):%A %-d %B, %H:%M:%S}, to {E(", ".join(letter["to"]))}'),
         ('Written in', causes(people, p, t))]))]
     if t.get('orientation'):
@@ -224,7 +231,8 @@ def turn_page(people: dict, p: Person, seq: int, letter: dict) -> str:
             ('Came back', back and pre(back))])
             + (fold('The model\u2019s own reasoning before this step', pre(raw)) if raw else '') + prompt))
     if answered(t):
-        out.append(box('Concluded, and sent to nobody' if t.get('autonomous') else f'The answer, sent to {E(t["source"])}', f'<blockquote>{E(t["raw_response"])}</blockquote>'))
+        out.append(box(('Said aloud, to ' + E(names(t['came']['heard'])) if t['came'].get('heard') else 'Said to nobody: they were alone') if t['came'].get('kind') == 'room' else
+                       'Concluded, and sent to nobody' if t.get('autonomous') else f'The answer, sent to {E(t["source"])}', f'<blockquote>{E(t["raw_response"])}</blockquote>'))
 
     of = lambda found: [e for e in found if e.get('turn_seq') == seq]
     out.append(box('What came of it afterwards', rows([
@@ -284,7 +292,15 @@ def world_page(people: dict, w: Places) -> str:
     unread = {n: {e['id'] for e in w.waiting(n, limit=0)} for n in [*w.people, *w.others]}
     log = w.log()
     out = [box('Where everyone is', '<table class="left"><tr><td><b>Who</b></td><td><b>Where</b></td><td><b>Turns</b></td><td><b>Not yet taken in</b></td></tr>' + ''.join(
-        f'<tr><td>{E(n)}</td><td>{E(at)}</td><td>{len(people[n].turns) if n in people else 0}</td><td>{len(unread[n])}</td></tr>' for n, at in w.people.items()) + '</table>')]
+        f'<tr><td>{E(n)}</td><td>{E(w.at(n) or at)}</td><td>{len(people[n].turns) if n in people else 0}</td><td>{len(unread[n])}</td></tr>' for n, at in w.people.items()) + '</table>')]
+    things = w.state()['things']
+    if things:
+        out.append(box('Things', '<table class="left">' + ''.join(f'<tr><td>{E(t)}</td><td>{E(x["at"])}</td><td>{E(x.get("note", ""))}</td></tr>' for t, x in things.items()) + '</table>'))
+    around = [e for e in log if e.get('place')]
+    if around:
+        out.append(box(f'Said and done: {len(around)}', '<p class="tag">Newest first.</p><ul class="life">' + ''.join(
+            f'<li><time>{when(e["time"]):%a %H:%M:%S}</time><span class="tag">{E(e["place"])}</span><div>{E(told(e))}</div></li>' for e in reversed(around)) + '</ul>'))
+    log = [e for e in log if e['kind'] == 'letter']
     out.append(box(f'Letters: {len(log)}', '<p class="tag">Newest first.</p><ul class="life">' + ''.join(
         f'<li><time>{when(e["time"]):%a %H:%M:%S}</time><span>{E(e["by"])}</span><div>'
         + fold(f'to {", ".join(e["to"])}' + (', not yet read' if any(e['id'] in unread[n] for n in e['to']) else ''), pre(e['text']))

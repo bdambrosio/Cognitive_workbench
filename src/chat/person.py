@@ -3,12 +3,15 @@
 The whole of the chat loop (memory, view of others, concerns, orientation)
 works for the character's own life instead of for a user. What differs from
 ChatLoop:
-  - what reaches it comes from the shared world (src/places/places.py), one
-    thing at a time, and is an ordinary turn from whoever it came from;
-  - its answer goes back the way that came: a letter answers a letter;
+  - what reaches it comes from the shared world (src/places/places.py): one
+    letter, or all that has happened around it since its last turn. It is an
+    ordinary turn from whoever wrote, or spoke or acted last;
+  - its answer goes back the way that came: a letter answers a letter, and in
+    a room it is said aloud;
   - every text it reads is worded for a person (person_prompts.md);
   - after a turn it settles what it makes of whoever took part, and what stays
-    with it, from its own record of that turn;
+    with it, from its own record of that turn. In company it does so once
+    for several turns: at a pause, on leaving, or after _UNSETTLED of them;
   - there is no user: no list of a user's concerns, no claim checking, no
     screens.
 Rules: docs/places.md.
@@ -18,6 +21,7 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from itertools import groupby
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -27,7 +31,7 @@ from chat.concerns import _MINT_RHYTHM_MAX_HOURS, _MINT_RHYTHM_MIN_HOURS
 from chat.memories import needed_memories_messages
 from chat.react import REACT_MAX_ITERS, _REACT_TOOLS
 from chat.reflection import _MEMORY_TEXT_LIMIT
-from places.places import Places
+from places.places import Cannot, Places, names, told
 from utils.file_utils import append_jsonl
 from utils.json_utils import repair_json_string
 from utils.turn_record import steps
@@ -39,13 +43,20 @@ _PROMPTS = dict(re.findall(r'<!-- prompt: ([\w:-]+) -->\n(.*?)\n<!-- end -->',
 _WORLD = SENSOR_SOURCE_PREFIX + 'surroundings'
 #: What a person can do by itself, in the order it is told of it. The tools of
 #: src/tools that it also has are named in the scenario file, `chat.tools`.
-_OWN_TOOLS = ('respond', 'write', 'recall', 'note', 'collection', 'memory', 'mint', 'retire', 'revise', 'yield')
+_IN_A_PLACE = ('say', 'do', 'go', 'look', 'plan')
+_OWN_TOOLS = ('respond', *_IN_A_PLACE, 'write', 'recall', 'note', 'collection', 'memory', 'mint', 'retire', 'revise', 'yield')
 #: Turns of its own that a person has before it: in full, and in one line.
 _LATELY_FULL, _LATELY = 2, 12
 #: How near in meaning a letter must be for thinking back to bring it up.
 _LETTER_NEAR = 0.6
 #: Letters and talk kept word for word in memory, with everyone together.
-_WORDS_KEPT = 200
+_WORDS_KEPT = 600
+#: Of what was said and done in company of late, how much is before it.
+_TALK, _TALK_HOURS = 40, 3
+#: Turns in company after which it settles what it makes of them, if there has
+#: been no pause. After every turn, with six at a table, this work fell minutes
+#: behind the talk (trial, 2026-12-29).
+_UNSETTLED = 4
 _ORIENTATION = (('happening', 'What is going on'), ('body', 'My body'), ('pull', 'What I feel drawn to'),
                 ('asked', 'What is asked of me'), ('settled', 'What is so'))
 _BODY = re.compile(r'^- My body: (.+)$', re.M)
@@ -64,42 +75,70 @@ def _blocks(*pairs) -> str:
     return '\n\n'.join(f'===== {h} =====\n{t.strip()}' for h, t in pairs if t and t.strip())
 
 
-def wrote_to(turn: dict) -> List[str]:
-    """Everyone a letter went to on a turn, its answer included."""
-    out = [str(back.partition('OK: sent to ')[2]).strip(' .') for a, back in steps(turn)
-           if a.get('tool') == 'write' and 'OK: sent to ' in back]
-    if turn.get('raw_response') not in ('', '(no reply)', None) and not turn.get('autonomous'):
-        out.append(turn['source'])
+def answered(turn: dict) -> bool:
+    return turn.get('raw_response') not in ('', '(no reply)', None)
+
+
+def dealt_with(turn: dict) -> List[str]:
+    """Everyone a turn was with: who wrote, spoke or acted, and whom the
+    person wrote or spoke to. Not those who only stood by."""
+    came = turn.get('came') or {}
+    out = list(came.get('active') or ([] if turn.get('autonomous') or came else [turn['source']]))
+    for a, back in steps(turn):
+        for sign in ('OK: sent to ', 'OK: said to '):
+            if a.get('tool') in ('write', 'say') and sign in back:
+                out += [n.strip(' .') for n in re.split(', | and ', back.partition(sign)[2].splitlines()[0])]
     return list(dict.fromkeys(out))
+
+
+def did_something(turn: dict) -> bool:
+    """Whether a turn of its own did anything that somebody could notice."""
+    return any(a.get('tool') in ('write', 'say', 'do', 'go') and ': OK' in back for a, back in steps(turn))
 
 
 def account(turn: dict, words: int = 6000, brief: bool = False) -> str:
     """A turn as the person who lived it could tell it, from its own record.
     `brief`: only what came and what was sent."""
-    own = bool(turn.get('autonomous'))
-    out = [f"[{_when(turn['ts'])}] " + (_short(turn['user_input'], words) if own else
+    own, came = bool(turn.get('autonomous')), turn.get('came')
+    room = came and came['kind'] == 'room'
+    out = [f"[{_when(turn['ts'])}] " + (
+           f"In {came['place']}, {'with ' + names(came['with']) if came['with'] else 'alone'}:\n" + '\n'.join(
+               _short(ln, words) for ln in turn['user_input'].splitlines()) if room else
+           _short(turn['user_input'], words) if own else
            f"A letter came from {turn['source']}: “{_short(turn['user_input'], words)}”")]
     for a, back in steps(turn):
         tool, thought = a.get('tool'), str(a.get('thought') or '').strip()
         if thought and not brief:
             out.append(f'I thought: {thought}')
-        came = back.partition(':')[2].strip()     # after "$stepN:"
+        came_back = back.partition(':')[2].strip()     # after "$stepN:"
         if tool in ('respond', None):
             continue
-        if tool == 'write' and came.startswith('OK'):
+        if tool == 'write' and came_back.startswith('OK'):
             out.append(f"I wrote to {a.get('to')}: “{_short(a.get('text', ''), words)}”")
             continue
-        if brief:
+        if tool == 'say' and came_back.startswith('OK'):
+            out.append(f"I said{', quietly to ' + names([q] if isinstance(q, str) else q) if (q := a.get('quietly_to')) else ''}: “{_short(a.get('text', ''), words)}”")
+            continue
+        if tool == 'do':
+            out.append(f"I set out to {_short(a.get('what', ''), 400)}. {_short(came_back.removeprefix('OK: '), words // 4)}")
+            continue
+        if tool == 'go':
+            out.append(f"I went to {a.get('to')}." if came_back.startswith('OK') else f"I could not go to {a.get('to')}: {_short(came_back, 300)}")
+            continue
+        if brief or tool == 'look':
+            continue
+        if tool == 'plan' and came_back.startswith('OK'):
+            out.append(f"I planned for {a.get('at')}: {a.get('what') or 'nothing after all'}")
             continue
         if tool == 'yield':
             out.append(f"I left it there, to go on with this: {_short(a.get('next', ''), words)}")
             continue
         did = {k: v for k, v in a.items() if k not in ('thought', 'tool')}
-        out.append(f'I did this: {tool} {_short(json.dumps(did, ensure_ascii=False), 400)}. What came of it: {_short(came, words // 4)}')
-    said = turn.get('raw_response')
-    if said in ('', '(no reply)', None):
-        said = ''
-    if own:
+        out.append(f'I did this: {tool} {_short(json.dumps(did, ensure_ascii=False), 400)}. What came of it: {_short(came_back, words // 4)}')
+    said = turn['raw_response'] if answered(turn) else ''
+    if room:
+        out.append(f'I said: “{_short(said, words)}”' if said and came['heard'] else 'I said nothing more.')
+    elif own:
         out += [f'I concluded: {_short(said, words)}'] if said else []
     else:
         out.append(f'I answered: “{_short(said, words)}”' if said else 'I did not answer.')
@@ -130,6 +169,9 @@ class PersonLoop(ChatLoop):
         self._peers = []
         self._canvas = _NoScreen()
         self.store.retention = _WORDS_KEPT
+        # What happens in a room is filed line by line, each under whoever it
+        # came from.
+        self._keep_letter, self.store.record_incoming = self.store.record_incoming, self._file_what_came
         # Never in the run log. `chat.save_reasoning` keeps it in its folder.
         self.backend.reasoning_sink = self._take_reasoning
         named = (character_config.get('chat') or {}).get('tools') or []
@@ -140,19 +182,24 @@ class PersonLoop(ChatLoop):
         self._discovered_tools = {t: self._discovered_tools[t] for t in named}
         # The assistant's own tools, should the model think of one.
         self._omitted_tools = [t for t in _REACT_TOOLS if t not in _OWN_TOOLS]
-        #: The letter being answered; None when the turn is its own.
+        #: What the turn is an answer to; None when the turn is its own.
         self._arrived: Optional[dict] = None
         self._body: Optional[str] = None
         self._letter_meaning: Dict[str, Any] = {}
+        settled = self._memory_dir() / 'settled.json'
+        self._settled_to = (json.loads(settled.read_text()) if settled.exists()
+                            else max((t['turn_seq'] for t in self._load_reasoning_records()), default=0))
 
     # ---- one way in, and the way back ----
     def _process_user_turn(self, source: str, text: str, close: bool, **kw) -> None:
-        self._arrived = None
+        self._arrived, self._with = None, self._world.here(self.character_name)
         if source == _WORLD:
             self._arrived = self._world.take(self.character_name)
             if self._arrived is None:       # taken in on an earlier waking
                 return
-            source, text, kw = self._arrived['by'], self._arrived['text'], {'modality': self._arrived['kind']}
+            source, text, kw = self._arrived['by'] or self.character_name, self._arrived['text'], {'modality': self._arrived['kind']}
+            if self._arrived['kind'] == 'plan':
+                text, kw = _PROMPTS['planned'].format(what=text), {'autonomous': True}
         super()._process_user_turn(source, text, close, **kw)
 
     def _run_react_loop(self, *a, **k):
@@ -172,9 +219,44 @@ class PersonLoop(ChatLoop):
     def _yield_without_words(self, next_slice: str) -> str:
         return ''
 
+    def _kind(self) -> str:
+        return self._arrived['kind'] if self._arrived else ''
+
+    def _file_what_came(self, source, text, close=False, modality=None):
+        if self._kind() != 'room':
+            return self._keep_letter(source, text, close=close, modality=modality)
+        for e in self._arrived['events']:
+            self._keep_letter(e['by'] or self.character_name, told(e, self.character_name), modality=e['kind'])
+
     def _record_reply(self, entity, reply, act_type, close, silent) -> None:
-        if self._arrived and not silent:
+        aloud = self._world.here(self.character_name) if self._kind() == 'room' and not silent else []
+        if self._world.rooms and self._pending_turn_seq and self._kind() != 'letter':
+            a = self._arrived or {}
+            append_jsonl(self._memory_dir() / 'came.jsonl', {
+                'turn_seq': self._pending_turn_seq, 'kind': a.get('kind') or 'own', 'place': a.get('place') or self._world.at(self.character_name),
+                'with': self._with, 'heard': aloud,
+                'active': list(dict.fromkeys(e['by'] for e in a.get('events') or [] if e['by']))}, character=self.character_name)
+        if silent:
+            return
+        if self._kind() == 'letter':
             self._send(self._arrived['by'], reply)
+        elif aloud:
+            self._say(reply)
+
+    def _say(self, text: str, to: Optional[list] = None) -> List[str]:
+        e = self._world.say(self.character_name, text, to)
+        self._keep_own(e['to'], f"I{', quietly to ' + names(to) if to else ''}: “{text}”", 'say')
+        return e['to']
+
+    def _keep_own(self, reached: list, text: str, kind: str) -> None:
+        self.store.record_outgoing(', '.join(reached) or self.character_name, text, act_type=kind)
+        self._append_conversation_entry('out', ', '.join(reached) or 'nobody', text, meta=kind)
+
+    def _load_reasoning_records(self) -> List[Dict[str, Any]]:
+        """Each turn with how it came about, under `came`: absent for a letter."""
+        file = self._memory_dir() / 'came.jsonl'
+        came = {c['turn_seq']: c for c in map(json.loads, file.read_text().splitlines())} if file.exists() else {}
+        return [{**t, 'came': came.get(t.get('turn_seq'))} for t in super()._load_reasoning_records()]
 
     def _publish_say(self, text, **_k) -> None:
         """Nothing: the letter has gone, and there are no screens."""
@@ -197,17 +279,55 @@ class PersonLoop(ChatLoop):
 
     # ---- what it can do ----
     def _canonical_tool_name(self, tool: Any) -> Optional[str]:
-        return 'write' if tool == 'write' else super()._canonical_tool_name(tool)
+        return tool if tool == 'write' or tool in self._place_tools() else super()._canonical_tool_name(tool)
+
+    def _place_tools(self) -> tuple:
+        return _IN_A_PLACE if self._world.rooms else ()
+
+    def _tools(self) -> list:
+        return [t for t in (*_OWN_TOOLS, *self._discovered_tools) if t not in _IN_A_PLACE or t in self._place_tools()]
 
     def _dispatch_discovered_tool(self, name, action, log) -> str:
         if name == 'write':
             return self._run_write(str(action.get('to') or ''), self._resolve_react_value(action.get('text', ''), log))
+        if name in self._place_tools():
+            try:
+                return self._in_a_place(name, action, log)
+            except Cannot as e:
+                return f'ERROR: {e}'
         return super()._dispatch_discovered_tool(name, action, log)
 
+    def _in_a_place(self, name: str, action: dict, log) -> str:
+        me = self.character_name
+        if name == 'look':
+            return f'OK: {self._world.surroundings(me)}'
+        if name == 'go':
+            self._world.go(me, str(action.get('to') or ''))
+            self._keep_own(self._world.here(me), f'I went to {self._world.at(me)}.', 'go')
+            return f'OK: {self._world.surroundings(me)}'
+        if name == 'plan':
+            what = str(action.get('what') or '').strip()
+            when = self._world.plan(me, str(action.get('at') or ''), what)
+            return f"OK: {'I will think of it' if what else 'dropped what I had planned'} on {when:%A %-d %B at %H:%M}."
+        if name == 'say':
+            to = action.get('quietly_to') or []
+            to = [self._world.addressee(str(n)) or str(n) for n in ([to] if isinstance(to, str) else to)]
+            text = str(self._resolve_react_value(action.get('text', ''), log)).strip()
+            if not text:
+                return 'ERROR: not said. There is nothing in `text`.'
+            return f"OK: said to {names(self._say(text, to or None))}."
+        what = str(action.get('what') or '').strip()
+        if not what:
+            return 'ERROR: nothing done. `what` says what I do.'
+        came = self._world.do(me, what)
+        self._keep_own(self._world.here(me), came, 'do')
+        return f'OK: {came}'
+
     def _build_react_tool_catalog(self) -> str:
-        fill = {'mint': {'least': _MINT_RHYTHM_MIN_HOURS, 'most': _MINT_RHYTHM_MAX_HOURS}, 'yield': {'most': REACT_MAX_ITERS}}
+        fill = {'mint': {'least': _MINT_RHYTHM_MIN_HOURS, 'most': _MINT_RHYTHM_MAX_HOURS}, 'yield': {'most': REACT_MAX_ITERS},
+                'go': {'places': '; '.join(self._world.known(self.character_name))}}
         out = []
-        for t in (*_OWN_TOOLS, *self._discovered_tools):
+        for t in self._tools():
             text = _PROMPTS[f'tool:{t}']
             for k, v in fill.get(t, {}).items():
                 text = text.replace('{' + k + '}', str(v))
@@ -215,7 +335,7 @@ class PersonLoop(ChatLoop):
         return '\n'.join(out)
 
     def _unknown_tool(self, tool: Any) -> str:
-        return _PROMPTS['unknown'].format(tool=repr(tool), there_is=', '.join((*_OWN_TOOLS, *self._discovered_tools)))
+        return _PROMPTS['unknown'].format(tool=repr(tool), there_is=', '.join(self._tools()))
 
     _omitted_tool = _unknown_tool
 
@@ -240,13 +360,12 @@ class PersonLoop(ChatLoop):
                 self._letter_meaning[w['text']] = meaning(w['text'])
             near.append((float(self._letter_meaning[w['text']] @ asked), w))
         near = sorted((x for x in near if x[0] >= _LETTER_NEAR), key=lambda x: -x[0])[:5]
-        letters = [f"- {_when(w['timestamp'])}, " + (f"{w['source']} to me" if w['direction'] == 'in' else f"I to {w['target']}")
-                   + f": {_short(w['text'], 1200)}" for _s, w in sorted(near, key=lambda x: x[1]['timestamp'])]
+        letters = [f"- {_when(w['timestamp'])}, {self._as_kept(w, 1200, ' ')}" for _s, w in sorted(near, key=lambda x: x[1]['timestamp'])]
         if not memories and not letters:
             return 'EMPTY: nothing comes back to me.'
         return 'OK: ' + '\n\n'.join(filter(None, [
             memories and 'What I remember, with the day I kept it:\n' + '\n'.join(memories),
-            letters and 'Letters I still have that may bear on it, oldest first:\n' + '\n'.join(letters)]))
+            letters and 'Letters I still have, and things said, that may bear on it, oldest first:\n' + '\n'.join(letters)]))
 
     # ---- what is on its mind ----
     def _run_mint(self, text, instruction, rhythm_hours, personal=None) -> str:
@@ -307,16 +426,39 @@ class PersonLoop(ChatLoop):
         return self._arrived['by'] if self._arrived else self.character_name
 
     # ---- what it has before it ----
+    @staticmethod
+    def _as_kept(w: dict, most: int, gap: str = '\n') -> str:
+        """A letter, or something said or done, out of the store."""
+        came = w['direction'] == 'in'
+        if (w.get('modality') if came else w.get('act_type')) in (None, 'letter'):
+            return (f"{w['source']} to me" if came else f"I to {w['target']}") + f":{gap}{_short(w['text'], most)}"
+        return _short(w['text'], most)
+
+    def _words(self, other: str = '') -> list:
+        """Letters and talk, oldest first: with everyone, or with one person."""
+        return [w for w in self.store.get_recent_turns_with_everyone(_WORDS_KEPT)
+                if not other or other in (w['source'], *w['target'].split(', '))]
+
+    def _talk(self) -> list:
+        """What was said and done around it in the last hours."""
+        since = (datetime.now() - timedelta(hours=_TALK_HOURS)).isoformat()
+        return [w for w in self._words() if w['timestamp'] > since
+                and (w.get('modality') if w['direction'] == 'in' else w['act_type']) in ('say', 'do', 'go', 'happens', 'lull')]
     def _lately(self) -> List[dict]:
         day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
         return [t for t in self._load_reasoning_records() if t.get('ts', '') > day_ago][-_LATELY:]
 
     def _memories_for_turn(self, source, text, autonomous, from_sensor) -> list:
-        return self._recall(text, k=5) if autonomous else super()._memories_for_turn(source, text, autonomous, from_sensor)
+        if autonomous or source == self.character_name:
+            return self._recall(text, k=5)
+        return super()._memories_for_turn(source, text, autonomous, from_sensor)
 
     def _which_memories(self, sender, previous_exchange, message, texts) -> list:
         _system, material = needed_memories_messages(self.character_name, sender, previous_exchange, message, texts)
-        return [{'role': 'system', 'content': _PROMPTS['comes_to_mind'].replace('{name}', self.character_name).replace('{other}', sender)}, material]
+        if self._kind() == 'room':
+            previous_exchange = '\n'.join(_short(w['text'], 600) for w in self._talk()[:-len(self._arrived['events'])][-6:])
+            _system, material = needed_memories_messages(self.character_name, 'the people here', previous_exchange, message, texts)
+        return [{'role': 'system', 'content': _PROMPTS['comes_to_mind_here' if self._kind() == 'room' else 'comes_to_mind'].replace('{name}', self.character_name).replace('{other}', sender)}, material]
 
     def _on_mind(self) -> List[Tuple[str, dict]]:
         found = sorted(self._iter_active_agent_concerns(), key=lambda c: -c[2])
@@ -340,31 +482,40 @@ class PersonLoop(ChatLoop):
             f'You are {self.character_name}.',
             f'## Who I am\n{self.persona}',
             self.setting and f'## The world I live in\n{self.setting}',
-            _PROMPTS['how'], '## What I can do\n' + self._build_react_tool_catalog(),
+            _PROMPTS['how'], self._world.rooms and _PROMPTS['rooms'], '## What I can do\n' + self._build_react_tool_catalog(),
             mind and '## What is on my mind\nSome of it I come back to by myself, when it has waited long enough.\n\n' + '\n'.join(mind),
             view and f'## What I make of {them}\nAs things stand. I may be wrong.\n\n{view}',
             settled and f'## What is settled between {them} and me\n{settled}',
             memories and '## What this brings back to me\nMemories of mine, with the day I kept each one. One marked `[flagged]` may be put right by the one under it.\n\n' + '\n'.join(memories),
             orientation,
-            f'## Where and when\nI am {self._world.people[self.character_name]}. It is {datetime.now():%A %-d %B %Y, %H:%M}.']))
+            (planned := self._world.planned(self.character_name)) and '## What I have planned\n' + '\n'.join(f'- {at:%A %-d %B, %H:%M}: {what}' for at, what in planned),
+            f'## Where and when\n{self._world.surroundings(self.character_name)}\nIt is {datetime.now():%A %-d %B %Y, %H:%M}.']))
 
     def _build_react_user_prefix(self, source: str, user_text: str) -> str:
-        own = source == self.character_name
-        words = (self.store.get_recent_turns_with_everyone(self.history_limit) if own
-                 else self.store.get_recent_turns(source, limit=self.history_limit))
-        if not own and words:       # the letter itself, which is given below
-            words = words[:-1]
-        said = [f"[{_when(w['timestamp'])}] " + (f"{w['source']} to me" if w['direction'] == 'in' else f"I to {w['target']}")
-                + f":\n{_short(w['text'], 3000)}" for w in words]
-        past = self._lately()
+        own, room = source == self.character_name and self._kind() != 'room', self._kind() == 'room'
+        # What has just come is given below, and is the last in the store.
+        words = (self._talk()[:-len(self._arrived['events'])][-_TALK:] if room else
+                 self._words()[-self.history_limit:] if own else self._words(source)[:-1][-self.history_limit:])
+        said = [f"[{_when(w['timestamp'])}] {self._as_kept(w, 3000)}" for w in words]
+        past, others = self._lately(), self._world.here(self.character_name)
         same = [t for t in past if t['source'] == source][-_LATELY_FULL:]
         self._last_inject_trace_seqs = [t['turn_seq'] for t in past]
-        lived = [account(t, 1500) if t in same else _short(account(t, 200, brief=True), 600) for t in past]
+        # What was said in company is in `said`: of those turns only the reasons.
+        shown = words[0]['timestamp'] if room and words else '9'
+        lived = [f"[{_when(t['ts'])}] I thought: " + ' '.join(str(a.get('thought') or '') for a, _b in steps(t))
+                 if room and (t['came'] or {}).get('kind') == 'room' and datetime.fromisoformat(t['ts']).astimezone().replace(tzinfo=None).isoformat() > shown
+                 else account(t, 1500) if t in same and not room else _short(account(t, 200, brief=True), 600) for t in past]
+        if room:
+            now, last = f"## Now: around me, in {self._arrived['place']}", _PROMPTS['here'].format(others=names(others)) if others else _PROMPTS['here_alone']
+        elif own:
+            now, last = '## Now', _PROMPTS['alone_in_company'].format(others=names(others)) if others else _PROMPTS['alone']
+        else:
+            now, last = f'## Now: a letter has come from {source}', _PROMPTS['letter'].format(writer=source)
         return '\n\n'.join(filter(None, [
-            said and ('## Letters of late, oldest first\n' if own else f'## Letters between {source} and me, oldest first\n') + '\n\n'.join(said),
+            said and ('## What was said and done around me until now, oldest first\n' if room else '## Letters and talk of late, oldest first\n' if own else
+                      f'## Letters and talk between {source} and me, oldest first\n') + ('\n' if room else '\n\n').join(said),
             lived and '## What I have lately done and thought\n' + '\n\n'.join(lived),
-            f'## Now\n{user_text}' if own else f'## Now: a letter has come from {source}\n{user_text}',
-            _PROMPTS['alone'] if own else _PROMPTS['letter'].format(writer=source),
+            f'{now}\n{user_text}', last,
             '## What I have done since'])) + '\n'
 
     # ---- how things stand with it just before it acts ----
@@ -374,20 +525,22 @@ class PersonLoop(ChatLoop):
         if self._body is None:
             last = next((t for t in reversed(self._load_reasoning_records()) if _BODY.search(t.get('orientation') or '')), None)
             self._body = f"{_when(last['ts'])}: {_BODY.search(last['orientation']).group(1)}" if last else ''
-        own, now = source == self.character_name, datetime.now().astimezone()
+        own, now, room = source == self.character_name, datetime.now().astimezone(), self._kind() == 'room'
+        others = self._world.here(self.character_name) if room else [] if own else [source]
         user = _blocks(
             ('WHO THIS IS', self.persona), ('WHAT THEY HAVE NOT NOTICED IN THEMSELVES', self.unnoticed),
             ('WHAT IS ON THEIR MIND', '\n'.join(f"- {p.get('content')}" for _n, p in self._on_mind())),
-            (f'WHAT THEY MAKE OF {source}', '' if own else self._companion_state.get(source, '')),
-            ('WHERE THEY ARE', self._world.people[self.character_name]),
+            *((f'WHAT THEY MAKE OF {o}', self._companion_state.get(o, '')) for o in others),
+            ('WHERE THEY ARE', self._world.surroundings(self.character_name)),
+            ('WHAT WAS SAID AND DONE AROUND THEM', '\n'.join(_short(w['text'], 300) for w in self._talk()[:-len(self._arrived['events'])][-12:]) if room else ''),
             ('WHAT THEY HAVE LATELY DONE', '\n\n'.join(_short(account(t, 300, brief=True), 900) for t in self._lately())),
             ('HOW THEIR BODY WAS', self._body), ('THE TIME', f'{now:%A %-d %B %Y, %H:%M}'),
-            ('WHAT COMES BACK TO THEIR MIND NOW' if own else f'A LETTER THAT HAS JUST COME FROM {source}', text))
+            ('WHAT HAS JUST BEEN SAID AND DONE THERE' if room else 'WHAT COMES BACK TO THEIR MIND NOW' if own else f'A LETTER THAT HAS JUST COME FROM {source}', text))
         answer = self._ask('orientation', user, effort=self._reasoning_effort)
         lines = [f"- {label}: {_short(answer[k], 400)}" for k, label in _ORIENTATION if str((answer or {}).get(k) or '').strip()]
         if not lines:
             return ''
-        block = '\n'.join(['## How things stand with me (guidance, not a script)', *lines])
+        block = '\n'.join(['## How things stand with me', *lines])
         if m := _BODY.search(block):
             self._body = f'{now:%A %-d %B, %H:%M}: {m.group(1)}'
         return block
@@ -411,32 +564,47 @@ class PersonLoop(ChatLoop):
         """A turn of its own stays with it if it did something to somebody in
         it. What it only thought is in its notes on the concern."""
         turn = self._turn(turn_seq)
-        if turn and wrote_to(turn):
+        if turn and did_something(turn):
             self._post_turn_executor.submit(self._post_turn_work_tracked, self.character_name, False, turn_seq)
 
     def _turn(self, turn_seq: Optional[int]) -> Optional[dict]:
         return next((t for t in reversed(self._load_reasoning_records()) if t.get('turn_seq') == turn_seq), None)
 
     def _post_turn_work(self, source, close, turn_seq=None, from_sensor=False, silent=False) -> None:
-        turn = self._turn(turn_seq)
-        if turn is None:        # the turn broke off before it began
+        new = [t for t in self._load_reasoning_records() if t.get('turn_seq', 0) > self._settled_to
+               and (not t.get('autonomous') or did_something(t))]
+        if not new:     # settled with an earlier one, or it broke off before it began
             return
-        try:
-            what = account(turn)
-            for other in dict.fromkeys([*([] if turn.get('autonomous') else [turn['source']]), *wrote_to(turn)]):
-                if other in self._world.people:
-                    self._settle_view(other, what, turn_seq)
-            self._keep(turn, what)
-            self._persist_to_disk()
-        except Exception:
-            logger.exception(f'[{self.character_name}] after turn {turn_seq}')
+        room = lambda t: t['came']['place'] if t['came'] and t['came']['kind'] == 'room' else None
+        if all(map(room, new)) and len(new) < _UNSETTLED and self._world.lively(self.character_name, room(new[-1])):
+            return      # the talk goes on
+        self._settled_to = new[-1]['turn_seq']
+        (self._memory_dir() / 'settled.json').write_text(str(self._settled_to))
+        for _key, together in groupby(new, key=lambda t: room(t) or t['turn_seq']):
+            turns = list(together)
+            try:
+                what, last = '\n\n'.join(map(account, turns)), turns[-1]
+                others = [o for o in dict.fromkeys(o for t in turns for o in dealt_with(t)) if o in self._world.people and o != self.character_name]
+                if others:
+                    self._settle_views(others, what, last['turn_seq'])
+                self._keep(last, what)
+                self._persist_to_disk()
+            except Exception:
+                logger.exception(f"[{self.character_name}] after turn {turns[-1]['turn_seq']}")
 
-    def _settle_view(self, other: str, what: str, turn_seq: int) -> None:
-        before, stood = self._companion_state.get(other, ''), self._discourse_state.get(other, '')
+    def _settle_views(self, others: list, what: str, turn_seq: int) -> None:
         answer = self._ask('view', _blocks(
-            ('WHO YOU ARE', self.persona), (f'WHAT YOU HAVE MADE OF {other} UNTIL NOW', before or 'Only what is said above.'),
-            (f'WHAT HAS BEEN SETTLED BETWEEN YOU AND {other}', stood or 'Nothing.'), ('WHAT HAS JUST PASSED', what)), other=other)
-        view = str((answer or {}).get('view') or '').strip()
+            ('WHO YOU ARE', self.persona), *(b for o in others for b in (
+                (f'WHAT YOU HAVE MADE OF {o} UNTIL NOW', self._companion_state.get(o) or 'Only what is said above.'),
+                (f'WHAT HAS BEEN SETTLED BETWEEN YOU AND {o}', self._discourse_state.get(o) or 'Nothing.'))),
+            ('WHAT HAS JUST PASSED', what)), other=names(others)) or {}
+        for other in others:
+            if isinstance(answer.get(other), dict):
+                self._settle_view(other, answer[other], turn_seq)
+
+    def _settle_view(self, other: str, answer: dict, turn_seq: int) -> None:
+        before, stood = self._companion_state.get(other, ''), self._discourse_state.get(other, '')
+        view = str(answer.get('view') or '').strip()
         if not view:
             return      # the view it had stands
         settled = '\n'.join(f'- {_short(s, 400)}' for s in answer.get('settled') or [] if str(s).strip())
@@ -455,6 +623,7 @@ class PersonLoop(ChatLoop):
         answer = self._ask('keep', _blocks(
             ('WHO YOU ARE', self.persona), ('WHAT YOU REMEMBER ALREADY', '\n'.join(f'- {m[0]}' for m in known)),
             ('WHAT IS ON YOUR MIND ALREADY', '\n'.join(f"- {p.get('content')}" for _n, p in mind)),
+            ('THE DAY', f"{datetime.fromisoformat(turn['ts']).astimezone():%A %-d %B %Y}"),
             ('WHAT YOU EXPECTED', '\n'.join(f'{i}. About “{text}”: {e[3]}' for i, (text, e) in enumerate(expected, 1))),
             ('WHAT HAS JUST PASSED', what)))
         if answer is None:

@@ -33,8 +33,46 @@ and then, having done it:
 `{"thought": "I will answer him when I have heard from her.", "tool": "respond", "text": ""}`
 <!-- end -->
 
+<!-- prompt: rooms -->
+## Being somewhere
+I am always in some place, and what I see of it now is given under “Where and when”. I hear and see what is said and done where I am, and nothing of what goes on elsewhere. Others hear and see me in the same way: whoever is in the same place, and nobody else.
+
+To be in another place I `go` there. To speak I use `say`, or `respond` when it is my turn to answer. Anything else I do with my hands or my eyes, I `do`. I have done it only when I have used one of these: to tell somebody that I am pouring the tea does not pour it. Two people who are in the same place talk; they do not write.
+
+I need not `do` every mouthful or glance; those go by themselves. I `do` what matters to me, or what somebody would notice. After one or two things I stop, with `respond`, so that others can answer: while I go on, they wait.
+
+People talk in turns and mostly in a sentence or two. They let a good deal pass without a word, and what somebody says to another is not a question to me.
+
+Two more examples.
+
+At a table with friends, somebody asks who wants the last potato:
+`{"thought": "I do, and nobody else is looking at it.", "tool": "do", "what": "take the last potato from the dish"}`
+and then:
+`{"thought": "Claim it before Peter does.", "tool": "respond", "text": "Too late. It's mine."}`
+<!-- end -->
+
+<!-- prompt: tool:say -->
+`{"thought": ..., "tool": "say", "text": <the words>}`: say something aloud, now. Everyone who is here hears it, whoever it is meant for; if it is not plain whom I mean, I say their name. Only for something that the others are not to hear, I add `"quietly_to": [<name>]`, and then only those named hear it. People at one table mostly just talk. For words that come before something else I do; the last words of the sitting go in `respond`.
+<!-- end -->
+
+<!-- prompt: tool:do -->
+`{"thought": ..., "tool": "do", "what": <one thing I do, in a plain sentence>}`: do something here: eat, pour, open, pick up, put down, search, hold something out to somebody, read, dance, sit by the fire. I am told what came of it. No words and no going elsewhere in it. What I do to somebody goes only as far as they let it.
+<!-- end -->
+
+<!-- prompt: tool:go -->
+`{"thought": ..., "tool": "go", "to": <the name of a place, exactly>}`: go to another place. I am there at once, with what I have on me, and am told what I see. Those I leave see me go. The places I know: {places}.
+<!-- end -->
+
+<!-- prompt: tool:look -->
+`{"thought": ..., "tool": "look"}`: look round where I am: the place, what is in it, and who is here at this moment.
+<!-- end -->
+
+<!-- prompt: tool:plan -->
+`{"thought": ..., "tool": "plan", "at": <day and time, as 2027-01-31 17:30>, "what": <what I mean to do then>}`: set myself to do something at a set time, such as leaving to meet somebody. It comes back to me then. Nothing else makes me set out: what I have only promised in a letter, I may miss. With an empty `what`, the plan for that time is dropped.
+<!-- end -->
+
 <!-- prompt: tool:respond -->
-`{"thought": ..., "tool": "respond", "text": <the letter, or "">}`: ends this. When a letter has come, `text` goes back to whoever wrote it, as my letter. An empty `text` sends nothing. When nobody has written and I am only with my own thoughts, `respond` sends nothing to anyone; `text` is then what I conclude, for myself.
+`{"thought": ..., "tool": "respond", "text": <the letter, or "">}`: ends this. When a letter has come, `text` goes back to whoever wrote it, as my letter. When somebody has spoken or done something where I am, I say `text` aloud to those who are here. An empty `text` sends and says nothing. When nobody has written and I am only with my own thoughts, `respond` sends nothing to anyone; `text` is then what I conclude, for myself.
 <!-- end -->
 
 <!-- prompt: tool:write -->
@@ -119,6 +157,22 @@ What I put in `respond` goes back to {writer} as my letter. With an empty `respo
 Nobody has written just now. I am alone with this. If I want to say something to somebody, I `write` to them; what I put in `respond` reaches nobody.
 <!-- end -->
 
+<!-- prompt: alone_in_company -->
+This comes to me by itself, and nobody here knows of it. {others} can hear me only if I use `say`; what I put in `respond` reaches nobody.
+<!-- end -->
+
+<!-- prompt: here -->
+What I put in `respond` I say aloud, here and now, and {others} will hear it. With an empty `respond` I say nothing and let it pass, as people mostly do when something was not said to them. What was said to me quietly I answer quietly, with `say` and `quietly_to`, and then leave `respond` empty. I do not say again what I or somebody else has said already.
+<!-- end -->
+
+<!-- prompt: here_alone -->
+There is nobody here to hear me now. What I put in `respond` reaches nobody.
+<!-- end -->
+
+<!-- prompt: planned -->
+It is the time I had set myself for this: {what}
+<!-- end -->
+
 <!-- prompt: again -->
 This is on my mind again: {text}
 
@@ -144,7 +198,7 @@ I was broken off in the middle of this and do not know how much of it I had done
 You see how things stand with the person described in WHO THIS IS, just before they act or answer. You do not act for them, and you do not suggest words. They read what you write as an account of themselves, so write every value in the first person, as they would: "I", never "you", and never "he" or "she" for the person themselves.
 
 Answer with JSON and nothing else. Each value is plain notes of at most 25 words, without images or fine phrases, or "" where there is nothing to say. The person sees only what you write, so never mention what was or was not written for you:
-{"happening": "<what is going on around them or between them and whoever wrote, taken plainly: who, where, and what it is an occasion of>",
+{"happening": "<what is going on around them, or between them and whoever wrote or spoke, taken plainly: who, where, and what it is an occasion of>",
 "body": "<the state their body is in now>",
 "pull": "<what they feel drawn to or away from just now, as a person notices it in themselves before deciding anything: from how their body is, who they are, what is on their mind and what has just happened. It may be faint, or two ways at once, or nothing much>",
 "asked": "<what, if anything, somebody is waiting for from them. Most of what happens around a person asks nothing of them>",
@@ -158,14 +212,14 @@ What is not written above may still have happened. Never say that something did 
 <!-- end -->
 
 <!-- prompt: view -->
-You are {name}. The text above says who you are, what you have made of {other} until now, and what has just passed. Nobody else will read what you write here.
+You are {name}. The text above says who you are, what you have made of others until now, and what has just passed. Nobody else will read what you write here.
 
-Answer with JSON and nothing else:
-{"view": "<what you make of {other} now>", "settled": ["<something settled between you and {other}>"]}
+Write what you make of {other}, each by themselves. Answer with JSON and nothing else, with one entry for each of them, under exactly that name:
+{"<name>": {"view": "<what you make of them now>", "settled": ["<something settled between you and them>"]}}
 
-`view`: in the first person, at most 180 words, in plain sentences. What {other} is like, as you know them. How they seem just now, and what they seem to be occupied with. How things stand between you, what you want of them or expect from them, and what you wonder about. Keep what still holds from before, change what this has changed, and drop what no longer matters. Take what {other} did and said only from what is written above, and call a guess a guess. You may be mistaken, or unfair. If you have never met, say so.
+`view`: in the first person, at most 180 words, in plain sentences. What they are like, as you know them. How they seem just now, and what they seem to be occupied with. How things stand between you, what you want of them or expect from them, and what you wonder about. Keep what still holds from before, change what this has changed, and drop what no longer matters. Take what they did and said only from what is written above, and call a guess a guess. You may be mistaken, or unfair. If you have never met, say so.
 
-`settled`: what {other} and you have agreed, promised each other or arranged, one sentence each, with who is to do what and on what day. Only what the one has said and the other has plainly accepted, or what one of you has promised outright. A question nobody has answered is not settled. Keep what still stands from before, and leave out what has been done or called off. An empty list if there is nothing.
+`settled`: what the two of you have agreed, promised each other or arranged, one sentence each, with who is to do what and on what day. Only what the one has said and the other has plainly accepted, or what one of you has promised outright. A question nobody has answered is not settled. Keep what still stands from before, and leave out what has been done or called off. An empty list if there is nothing.
 <!-- end -->
 
 <!-- prompt: keep -->
@@ -192,6 +246,14 @@ Answer with JSON and nothing else:
 Say which of them would come to {name}'s mind on reading this letter, as memories come to anyone: because the letter speaks of the same thing, because something was promised or left unsaid, or because it touches what {name} feels about {other} or about the matter. One that only has a word in common with the letter would not. Nor would one that says no more than what they wrote to each other last.
 
 At most three, the strongest first. Often it is none. Answer with JSON and nothing else: {"needed": ["m4"]}
+<!-- end -->
+
+<!-- prompt: comes_to_mind_here -->
+{name} is with other people. Below are what was said just before, what has now been said and done, and some memories of {name}'s, numbered m1, m2 and so on. They were found because they are near in meaning to what was said.
+
+Say which of them would come to {name}'s mind at this moment, as memories come to anyone: because the talk is of the same thing, because something was promised or left unsaid, or because it touches what {name} feels about somebody here or about the matter. One that only has a word in common with the talk would not. Nor would one that says no more than what has just been said.
+
+At most three, the strongest first. In company it is mostly none. Answer with JSON and nothing else: {"needed": ["m4"]}
 <!-- end -->
 
 <!-- prompt: now_or_later -->
