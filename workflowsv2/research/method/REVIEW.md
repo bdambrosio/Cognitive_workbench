@@ -2,9 +2,11 @@
 
 ## 1. Purpose
 
-Another worker has finished a research project and written a report. You had no part in the work. Decide whether the report can be accepted.
+Another worker has finished a research project and written a report. You had no part in the work. List what is wrong with the report.
 
-> Try to show that the report's main findings are wrong or are not supported. Accept the report only if you tried and could not.
+> Try to show that the report's main findings are wrong or are not supported.
+
+The worker corrects the report once, and after that only the corrections are checked. This is the only review of the whole report, so list every problem you can show.
 
 You do not improve the report, and you do not continue the research.
 
