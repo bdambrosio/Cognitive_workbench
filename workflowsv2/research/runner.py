@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import difflib
 import fcntl
 import importlib.util
 import json
@@ -46,7 +47,7 @@ from chat.subagents.subagent import Subagent                  # noqa: E402
 from chat.workflow import load_workflow                       # noqa: E402
 from utils.hosted_models import hosted_models                 # noqa: E402
 from utils.job_report import write_report                     # noqa: E402
-from workflowsv2.research import figures, trace               # noqa: E402
+from workflowsv2.research import checks, figures, trace       # noqa: E402
 from workflowsv2.research.download import (                   # noqa: E402
     Refused, check_public, download, guard_urllib)
 
@@ -58,6 +59,12 @@ PROJECTS = HERE / "projects"
 PACKAGES = HERE / "packages"
 
 STEPS = 40
+#: A review is told how many steps are left once this few are.
+VERDICT_WARNING = 10
+VERDICT_WARNING_SECONDS = 10 * 60
+#: Heads what the last checks found, at the end of a delivered report.
+LAST_CHECKS = "## The last checks of this report"
+APPROACH_WORDS = 700
 SESSION_SECONDS = 45 * 60
 SCRIPT_LIMITS = {"seconds": 600, "memory_mb": 16384}
 #: Characters of one result shown to the model: the start and the end. The
@@ -72,9 +79,6 @@ ASK_FILES, ASK_CHARS, ASK_PARALLEL, ASK_TOKENS = 20, 200_000, 4, 8192
 #: model calls in a row before the process gives up and leaves the restart
 #: to the service.
 NO_RESULT_SESSIONS = 3
-#: Reviews that found a serious problem before the report is delivered with
-#: its open problems listed. A project continued after that gets as many again.
-MAX_REVIEWS = 2
 FAILED_SESSIONS = 5
 
 KINDS = ("result", "negative", "method", "problem")
@@ -126,6 +130,8 @@ class Project:
         self.workspace, self.runs, self.downloads, self.sessions = (
             self.dir / d for d in ("workspace", "runs", "downloads", "sessions"))
         self.notebook, self.plan = self.dir / "NOTEBOOK.md", self.dir / "PLAN.md"
+        self.approach, self.approach_doubts, self.report_doubts = (
+            self.dir / f for f in ("APPROACH.md", "APPROACH_DOUBTS.md", "REPORT_DOUBTS.md"))
         self._state = self.dir / "state.json"
         # Written by a person's command while a session may be running, so
         # they are not in state.json, which the session keeps rewriting.
@@ -141,7 +147,13 @@ class Project:
         self.save({"status": "new", "sessions": 0, "seconds": 0.0, "without_result": 0,
                    "entries": 0, "runs": 0, "web_searches": 0, "handoff": "",
                    "messages_read": 0, "review_due": False, "reviews": 0,
-                   "refused": 0, "open_problems": [], "question": "", "reason": "", "open_session": None,
+                   # `approach`: due, then doubted (sent back once with the
+                   # checks' doubts), asked (the person has it), answered.
+                   # Projects made before 2026-12-28 have none and need none.
+                   "approach": "due",
+                   # The full review is done, and corrections are due or made.
+                   "correcting": False,
+                   "open_problems": [], "question": "", "reason": "", "open_session": None,
                    "tokens": {"calls": 0, "prompt": 0, "cached": 0, "completion": 0}})
 
     def load(self) -> Dict[str, Any]:
@@ -255,6 +267,7 @@ CATALOG = """- `{"thought": ..., "tool": "run", "purpose": <one line>, "script":
 - `{"thought": ..., "tool": "ask-model", "purpose": <one line>, "prompt": <string>, "files": [<path>, ...]}`: give the prompt and one file to a model that sees nothing else, once for each file. At most 20 files a call, each at most 200,000 characters. Paths are relative to the project, for example `workspace/case1.txt`. The model is given each file's text and not its name; the names in the saved answers are added afterwards. State in the prompt everything the model needs and the form of answer you want. The answers are saved together in one run.
 - `{"thought": ..., "tool": "plan", "text": <string>}`: replace PLAN.md.
 - `{"thought": ..., "tool": "record", "kind": "result"|"negative"|"method"|"problem", "title": <string>, "text": <string>, "runs": [<run number>, ...], "unchecked": {<number as written>: <reason>} (optional)}`: add a notebook entry.
+- `{"thought": ..., "tool": "approach", "text": <string>}`: hand in the approach page, at most 700 words. The first time, a model checks it, and you get its doubts and revise the page. The second time, or when it has no doubts, the page goes to the person and the session ends.
 - `{"thought": ..., "tool": "ask-person", "question": <string>}`: ask the person who set the project, and end the session.
 - `{"thought": ..., "tool": "finish", "unchecked": {<number as written>: <reason>} (optional)}`: hand in `workspace/REPORT.md` for review, and end the session.
 - `{"thought": ..., "tool": "respond", "text": <string>}`: end this session. The text is the handoff: what you did, what you now believe and on which entries, and exactly what the next session should do first."""
@@ -337,9 +350,25 @@ class Session(Subagent):
                 f"- run {r['id']} ({r['kind']}, session {r['session']}): {r['purpose']}"
                 for r in runs[-40:]) or "(none)"),
             "# Handoff from the last session\n\n" + (s["handoff"] or "(none)")]
+        if self.p.approach.is_file():
+            parts.append("# The approach page\n\n" + self.p.approach.read_text())
+        if s.get("approach") == "due":
+            parts.append("The approach page has not been handed in yet.")
+        elif s.get("approach") == "doubted":
+            parts.append("# Doubts about the approach page\n\n" + self.p.approach_doubts.read_text()
+                         + "\n\nRevise the page and hand it in again with `approach`.")
+        elif s.get("approach") == "answered" and self.p.approach_doubts.is_file():
+            parts.append("# Doubts that were shown to the person with the page\n\n"
+                         + self.p.approach_doubts.read_text()
+                         + "\n\nThe person's answer is in the assignment. A doubt it does not "
+                           "mention is still open: take it as a question while you work.")
         if s.get("reviews"):
-            review = self.p.review_dir(s["reviews"]) / "REVIEW.md"
-            parts.append("# Review of the last report you handed in\n\n" + review.read_text())
+            folder = self.p.review_dir(s["reviews"])
+            parts.append("# Review of the last report you handed in\n\n"
+                         + (folder / "REVIEW.md").read_text())
+            if (folder / "DOUBTS.md").is_file():
+                parts.append("# Doubts of the local model about that report\n\n"
+                             + (folder / "DOUBTS.md").read_text())
         if self.messages:
             parts.append("# New from the person who set the project\n\n"
                          + "\n\n".join(self.messages))
@@ -545,6 +574,40 @@ class Session(Subagent):
         self.p.save(self.state)
         return f"OK: entry {n} recorded"
 
+    def _doubts(self, text: str, to: Path) -> bool:
+        """Have the local model check an approach or a report, whatever model
+        does the work, and keep what it says. True if it named a problem."""
+        found, said = checks.doubts(self.assignment, text, make_backend("local"))
+        to.write_text(said + "\n")
+        return found
+
+    def _approach(self, a: Dict[str, Any]) -> str:
+        text = str(a.get("text") or "").strip()
+        if not text:
+            return "ERROR: approach needs `text`"
+        if len(text.split()) > APPROACH_WORDS:
+            return (f"ERROR: not handed in. The page has {len(text.split()):,} words, and the "
+                    f"person is to read one page: at most {APPROACH_WORDS}. Keep what they need "
+                    "in order to see whether you understood them. Leave out figures and methods; "
+                    "those belong in the plan or the notebook.")
+        if self.state.get("approach") not in ("due", "doubted"):
+            return ("ERROR: the approach page has been answered. If the approach must change "
+                    "in a way the person would want to know, use ask-person.")
+        self.p.approach.write_text(text + "\n")
+        found = self._doubts(text, self.p.approach_doubts)
+        if found and self.state["approach"] == "due":
+            self.state["approach"] = "doubted"
+            return ("OK: the page was checked and has not gone to the person yet. Take each "
+                    "doubt below as a question. Change the page where it is right, and say on "
+                    "the page why not where it is wrong. Then hand the page in again.\n\n"
+                    + self.p.approach_doubts.read_text())
+        self.state["approach"], self.ended = "asked", "question"
+        # Set by Jill's tool. A revised page has not been shown yet.
+        self.state.pop("approach_shown_at", None)
+        self.state["question"] = ("Is the case followed on the approach page what you meant, "
+                                  "and may the work go on as the page says?")
+        return "OK: the page goes to the person. Emit `respond` now with the handoff."
+
     def _ask_person(self, a: Dict[str, Any]) -> str:
         question = str(a.get("question") or "").strip()
         if not question:
@@ -553,6 +616,8 @@ class Session(Subagent):
         return "OK: the question is recorded. Emit `respond` now with the handoff."
 
     def _finish(self, a: Dict[str, Any]) -> str:
+        if self.state.get("approach", "answered") != "answered":
+            return "ERROR: the person has not answered the approach page. Hand it in first."
         try:
             report = self._project_file("workspace/REPORT.md").read_text(errors="replace")
         except Refused as e:
@@ -571,6 +636,7 @@ class Session(Subagent):
             report += ("\n\n## Numbers the program did not find in the notebook\n\n"
                        + "\n".join(f"- {k}: {v}" for k, v in unchecked.items()) + "\n")
         (self.p.dir / "REPORT_UNDER_REVIEW.md").write_text(report)
+        self.state["doubted"] = self._doubts(report, self.p.report_doubts)
         self.ended = "review"
         return "OK: the report goes to review. Emit `respond` now with the handoff."
 
@@ -578,7 +644,12 @@ class Session(Subagent):
         return {"run": self._run, "download": self._download, "fetch-text": self._fetch,
                  "search-web": self._search, "semantic-scholar": self._papers,
                  "ask-model": self._ask_model, "plan": self._plan, "record": self._record,
-                 "ask-person": self._ask_person, "finish": self._finish}
+                 "approach": self._approach, "ask-person": self._ask_person,
+                 "finish": self._finish}
+
+    def step_note(self) -> str:
+        """Added to each tool result."""
+        return ""
 
     def primitives(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
         def logged(name: str, handler):
@@ -587,6 +658,7 @@ class Session(Subagent):
                 reasoning = getattr(self.llm_backend, "last_reasoning", None)
                 obs = (handler(action) if not self.ended else
                        "ERROR: this session has ended. Emit `respond` now.")
+                obs += self.step_note()
                 with open(self.log_path, "a") as f:
                     f.write(json.dumps({"at": now(), "reasoning": reasoning, "action": action,
                                         "result": obs}) + "\n")
@@ -600,8 +672,12 @@ class Session(Subagent):
 
 class Review(Session):
     """One session that tries to show the handed-in report is wrong. It is
-    given the assignment and the report, not the plan or the handoff."""
+    given the assignment and the report, not the plan, the handoff or the
+    local model's doubts."""
     method, catalog = "REVIEW.md", REVIEW_CATALOG
+    # A review of 2026-12-28 had 11 of its 40 steps cut off at the default of
+    # 16384 and ended without a verdict.
+    max_tokens = 32768
     after = "There is no later session for this review: give your verdict in this one."
 
     def __init__(self, *args, **kw):
@@ -609,6 +685,16 @@ class Review(Session):
         self.work = self.p.review_dir(self.state.get("reviews", 0) + 1)
         self.work.mkdir(exist_ok=True)
         self.serious: List[str] = []
+
+    def step_note(self) -> str:
+        seconds = self.deadline - time.monotonic()
+        if self.ended or (self.steps_left > VERDICT_WARNING
+                          and seconds > VERDICT_WARNING_SECONDS):
+            return ""
+        return (f"\n\nNOTE: {self.steps_left} step(s) and {max(0, seconds) / 60:.0f} minute(s) "
+                "are left. A review that ends without "
+                "`verdict` is lost. Give your verdict on what you have checked, and say in "
+                "`checked` what you could not.")
 
     def last_word_note(self) -> str:
         return ("NOTE: this review is out of steps and no further tool will run. Emit "
@@ -672,7 +758,7 @@ class Review(Session):
             lines += ["", "No problem found."]
         (self.work / "REVIEW.md").write_text("\n".join(lines) + "\n")
         self.serious = [str(x["problem"]).strip() for x in problems if x["serious"]]
-        self.ended = "refused" if self.serious else "accepted"
+        self.ended = "reviewed"
         return "OK: the verdict is recorded. Emit `respond` now."
 
     def _handlers(self) -> Dict[str, Callable[[Dict[str, Any]], str]]:
@@ -681,34 +767,61 @@ class Review(Session):
                 "verdict": self._verdict}
 
 
+class Closing(Review):
+    """The last check of a corrected report. It looks at the corrections and
+    what they changed, not at the whole report again."""
+    method = "CLOSING.md"
+
+    def briefing(self) -> str:
+        last = self.p.review_dir(self.state["reviews"])
+        old, new = ((f.read_text().splitlines()) for f in
+                    (last / "REPORT.md", self.p.dir / "REPORT_UNDER_REVIEW.md"))
+        changes = "\n".join(list(difflib.unified_diff(old, new, lineterm="", n=0))[2:])
+        doubts = last / "DOUBTS.md"
+        return ("# The review that asked for corrections\n\n" + (last / "REVIEW.md").read_text()
+                + ("\n\n# Doubts of another model about the same report\n\n" + doubts.read_text()
+                   if doubts.is_file() else "")
+                + "\n\n# What changed in the report (- before, + after)\n\n"
+                + (changes or "(nothing)") + "\n\n" + super().briefing())
+
+
 def unread(p: Project, state: Dict[str, Any]) -> bool:
     return len(p.messages()) > state["messages_read"]
 
 
 def after_review(p: Project, state: Dict[str, Any], review: Review, model: str) -> None:
-    """Apply a review's verdict. A review that ended without one is due again.
-    A report that is accepted, or refused for the last time, is delivered,
-    unless the person has sent something the worker has not read."""
+    """Apply a review. One that ended without a verdict is due again. After
+    the full review the worker corrects the report once, if there is anything
+    to correct. After the closing check the report is delivered, with what is
+    left as limits on it. If the person has sent something the worker has not
+    read, the work goes on and a new full review follows."""
     if not review.ended:
         return
     state["reviews"] = state.get("reviews", 0) + 1
     state["review_due"] = False
     state["open_problems"] = review.serious
-    state["refused"] = state.get("refused", 0) + 1 if review.serious else 0
     folder = p.review_dir(state["reviews"])
     report = (p.dir / "REPORT_UNDER_REVIEW.md").read_text()
     (folder / "REPORT.md").write_text(report)
-    if (review.serious and state["refused"] < MAX_REVIEWS) or unread(p, state):
+    doubts = p.report_doubts.read_text() if p.report_doubts.is_file() else ""
+    if doubts:
+        (folder / "DOUBTS.md").write_text(doubts)
+    if unread(p, state):
+        state["correcting"] = False
         return
-    found = (f"found the serious problems below. They have not been corrected: a report is "
-             f"delivered after {MAX_REVIEWS} reviews that find one." if review.serious
-             else "found no serious problem.")
+    if not isinstance(review, Closing) and (review.serious or state.get("doubted")):
+        state["correcting"] = True
+        return
+    state["correcting"] = False
     (p.dir / "REPORT.md").write_text(
-        report.rstrip() + f"\n\n## Review\n\nA separate session (model: {model}) {found}\n\n"
-        + (folder / "REVIEW.md").read_text())
+        report.rstrip() + f"\n\n{LAST_CHECKS}\n\nWhat they found has not "
+        "been corrected in the text above.\n\n"
+        f"### The reviewer ({model})\n\n" + (folder / "REVIEW.md").read_text()
+        + (f"\n### Doubts of the model on this machine, which nobody has checked\n\n{doubts}" if doubts else ""))
     state.update(status="finished", reason=(
-        f"delivered with {len(review.serious)} serious problem(s) open" if review.serious
-        else "accepted by the reviewer"))
+        f"delivered; the last check lists {len(review.serious)} serious problem(s)"
+        if review.serious else "delivered; the reviewer's last check found no serious problem")
+        + ("; the local model has doubts, which are listed too" if state.get("doubted") else ""))
 
 
 def notify(p: Project, state: Dict[str, Any], limits: Dict[str, Any], started: datetime,
@@ -721,6 +834,13 @@ def notify(p: Project, state: Dict[str, Any], limits: Dict[str, Any], started: d
     if failure:
         body = (f"has failed {FAILED_SESSIONS} times in a row to get an answer from its model. "
                 f"It keeps trying, and this is the only report of it.\n\n{failure}")
+    elif state["status"] == "waiting" and state.get("approach") == "asked":
+        body = ("has written a one-page approach and does no work until Bruce has answered it. "
+                "Show him the page with `report`, which puts it on his canvas, and ask whether "
+                "the case it follows is what he meant and whether the work may go on. If it does "
+                "not match the case in your draft, point out the difference. Send his answer with "
+                "`message` and `go_ahead`; it is accepted only in a turn he begins after the "
+                "page was shown.")
     elif state["status"] == "waiting":
         body = (f"has a question and does no work until it is answered:\n\n{state['question']}"
                 f"\n\nAnswer it with `message` if the answer lies within what you and Bruce "
@@ -729,15 +849,16 @@ def notify(p: Project, state: Dict[str, Any], limits: Dict[str, Any], started: d
     elif state["status"] == "finished":
         body = (f"has finished: {state['reason']}. Bruce is waiting for this one, so tell him. "
                 f"First read it with `report`. Then give him the answer, how sure it is, what it "
-                f"means for the decision he named, and which open problems could change that "
-                f"decision." + (f"\n\nOpen problems:\n{problems}" if problems else ""))
+                f"means for the decision he named, and which of the limits listed at its end "
+                f"could change that decision."
+                + (f"\n\nSerious problems left:\n{problems}" if problems else ""))
     elif state["status"] == "stopped":
         body = (f"has stopped without a finished report: {state['reason']}. It waits on Bruce: "
                 f"tell him, and what it had found (`status`)."
                 + (" The last instruction sent to it was not read." if unread(p, state) else ""))
     else:
-        body = (f"was reviewed, and the reviewer found serious problems. It is working on them. "
-                f"Bruce need not be told.\n\n{problems}")
+        body = ("was reviewed, and is correcting the report once. Bruce need not be told."
+                + (f"\n\nSerious problems found:\n{problems}" if problems else ""))
     try:
         write_report(REPO / limits["inbox"], f"research-{p.name}",
                      "failed" if failure or state["status"] == "stopped" else "ok",
@@ -812,6 +933,15 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                 if stop and state["status"] == "stopped":
                     notify(p, state, limits, begun)
                 break
+            if state.get("approach") == "asked" and not unread(p, state):
+                # The page was handed in and the session then failed, or the
+                # project was restarted: the person has still to answer.
+                state["status"] = "waiting"
+                p.save(state)
+                notify(p, state, limits, begun)
+                break
+            if state.get("approach") == "asked":
+                state["approach"] = "doubted"
             number = state["open_session"] = state["sessions"] + 1
             p.save(state)
             messages = p.messages()
@@ -821,15 +951,17 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
             usage_log.addHandler(usage)
             started = time.monotonic()
             try:
-                kind = Review if state.get("review_due") else Session
-                model = limits.get("reviewer") if kind is Review else None
+                kind = (Session if not state.get("review_due") else
+                        Closing if state.get("correcting") else Review)
+                model = limits.get("reviewer") if kind is not Session else None
                 model = model or limits["model"]
                 session = kind(p, state, number, make_backend(model), limits, assignment,
                                model == "local", messages[state["messages_read"]:])
                 briefing = session.briefing()
                 handoff = session.run(briefing)
                 session.log_path.with_suffix(".json").write_text(json.dumps({
-                    "kind": "review" if kind is Review else "work", "model": model,
+                    "kind": {Session: "work", Review: "review", Closing: "closing check"}[kind],
+                    "model": model,
                     "briefing": briefing, "ending": handoff}))
             finally:
                 usage_log.removeHandler(usage)
@@ -855,9 +987,13 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                 continue
             failed, done = 0, done + 1
             state.update(sessions=number, open_session=None, failing=False)
-            if kind is Review:
+            if kind is not Session:
                 after_review(p, state, session, model)
             else:
+                if len(messages) > max(state["messages_read"], state.get("answers_to", 0)):
+                    # A new instruction, not the answer to a question of the
+                    # worker's: the whole report is reviewed.
+                    state["correcting"] = False
                 state.update(handoff=handoff, messages_read=len(messages))
                 # A report is reviewed once the worker has read everything
                 # the person sent.
@@ -867,12 +1003,16 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                     state["status"] = "waiting"
                 else:
                     state["question"] = ""
+                    if state.get("approach") == "asked":
+                        # The person wrote before seeing the page: it is
+                        # handed in again once that has been read.
+                        state["approach"] = "doubted"
             p.save(state)
             try:
                 trace.write(p.dir)
             except (OSError, ValueError, KeyError) as e:
                 logger.error("%s: TRACE.html was not written: %s", p.name, e)
-            if state["status"] != "active" or session.ended == "refused":
+            if state["status"] != "active" or (kind is not Session and state.get("correcting")):
                 notify(p, state, limits, begun)
             logger.info("%s session %d ended (%s%s), %d result(s)", p.name, number,
                         session.exit_reason, session.ended and f", {session.ended}",
@@ -882,9 +1022,11 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
         held.close()
 
 
-def set_active(p: Project) -> bool:
+def set_active(p: Project, go_ahead: Optional[bool] = None) -> bool:
     """Mark a project that nothing is running as active. False when a
-    process holds it: it is active already."""
+    process holds it: it is active already. A project whose approach page
+    waits for the person stays so without `go_ahead`: True lets the work go
+    on, False has the worker revise the page and hand it in again."""
     held = p.lock()
     if held is None:
         return False
@@ -892,7 +1034,13 @@ def set_active(p: Project) -> bool:
         state = p.load()
         p.pause_file.unlink(missing_ok=True)
         if state["status"] in ("finished", "stopped"):
-            state["refused"] = 0
+            state["correcting"] = False
+        if state["status"] == "waiting":
+            if state.get("approach") == "asked":
+                if go_ahead is None:
+                    return True
+                state["approach"] = "answered" if go_ahead else "doubted"
+            state["answers_to"] = len(p.messages())
         state.update(status="active", reason="", without_result=0)
         p.save(state)
     finally:
@@ -930,6 +1078,8 @@ def main() -> int:
             c.add_argument("--sessions", type=int, help="stop after this many")
         if cmd == "answer":
             c.add_argument("text")
+            c.add_argument("--revise", action="store_true",
+                           help="the approach page is wrong: have it revised and shown again")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("chat_loop").setLevel(logging.WARNING)
@@ -950,7 +1100,7 @@ def main() -> int:
         p = Project(a.name)
         p.load()
         p.add_message(a.text)
-        print("Saved; the next session reads it." if not set_active(p) else
+        print("Saved; the next session reads it." if not set_active(p, not a.revise) else
               f"Saved, and {a.name} is active. Continue it with: runner.py run {a.name}, or "
               f"systemctl --user start research-projects")
     elif a.cmd == "pause":

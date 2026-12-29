@@ -10,7 +10,7 @@ import threading
 import pytest
 
 from workflowsv2.research import download as dl
-from workflowsv2.research import figures, runner
+from workflowsv2.research import checks, figures, runner
 
 
 class Scripted:
@@ -35,11 +35,16 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(runner.time, "sleep", lambda s: None)
     p = runner.Project("trial")
     p.create()
+    # Most tests begin after the approach page has been answered.
+    p.save({**p.load(), "approach": "answered"})
+    p.doubts = []                    # what the local model names, one per check
+    monkeypatch.setattr(runner.checks, "doubts", lambda assignment, text, backend: (
+        (True, p.doubts.pop(0)) if p.doubts else (False, "No problem named.")))
 
-    def play(*actions, sessions=1):
+    def play(*actions, sessions=1, go_ahead=None):
         model = Scripted(actions)
         monkeypatch.setattr(runner, "make_backend", lambda name: model)
-        runner.set_active(p)
+        runner.set_active(p, go_ahead)
         status = runner.run_project(p, sessions)
         return status, model
     p.play = play
@@ -187,7 +192,7 @@ def test_a_serious_problem_sends_the_project_back_with_the_review(project):
 
 
 @needs_sandbox
-def test_a_report_without_a_serious_problem_is_accepted_and_shows_the_review(project):
+def test_a_report_without_a_serious_problem_is_delivered_and_shows_the_review(project):
     status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
                              verdict(False), sessions=5)
     final = (project.dir / "REPORT.md").read_text()
@@ -195,7 +200,7 @@ def test_a_report_without_a_serious_problem_is_accepted_and_shows_the_review(pro
 
 
 @needs_sandbox
-def test_a_review_without_a_verdict_does_not_accept_the_report(project):
+def test_a_review_without_a_verdict_does_not_deliver_the_report(project):
     status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
                              HANDOFF, sessions=2)
     assert status == "active" and project.load()["review_due"]
@@ -236,13 +241,13 @@ def with_inbox(project, tmp_path):
 
 
 @needs_sandbox
-def test_after_a_second_refusal_the_report_is_delivered_with_its_open_problems(project, tmp_path):
+def test_a_report_is_corrected_once_and_then_delivered_with_what_is_left(project, tmp_path):
     reports = with_inbox(project, tmp_path)
     status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
                              verdict(True), HANDOFF, FINISH, HANDOFF, verdict(True), sessions=9)
     final = (project.dir / "REPORT.md").read_text()
     assert status == "finished" and "221" in final and "the count is of duplicates" in final
-    assert "have not been corrected" in final
+    assert "has not been corrected" in final
     assert any("has finished" in r and "the count is of duplicates" in r for r in reports())
 
 
@@ -293,3 +298,152 @@ def test_the_trace_page_shows_each_steps_reasoning_and_result(project):
     assert "The rows &lt;b&gt;may&lt;/b&gt; repeat." in page
     assert "221 rows, 0.4246 mean" in page and "handoff" in page
     assert "Continue the project" in page          # what the session was given
+
+
+def approach(text):
+    return {"tool": "approach", "text": text}
+
+
+def test_no_report_is_handed_in_before_the_person_has_answered_the_approach_page(project, tmp_path):
+    reports = with_inbox(project, tmp_path)
+    project.save({**project.load(), "approach": "due"})
+    project.doubts = ["It never looks at the nights."]
+    status, model = project.play(FINISH, approach("Read the days."), approach("Read the nights."))
+    assert "has not answered the approach page" in model.prompts[1]
+    assert "It never looks at the nights." in model.prompts[2]
+    assert status == "waiting" and project.approach.read_text() == "Read the nights.\n"
+    assert len(reports()) == 1 and "one-page approach" in reports()[0]
+    assert project.play(FINISH)[0] == "waiting"        # run again without an answer
+    project.add_message("Weekends too.")
+    status, model = project.play(FINISH, go_ahead=True)
+    assert "Weekends too." in model.prompts[0]
+    assert "has not answered the approach page" not in model.prompts[1]
+
+
+@needs_sandbox
+def test_a_doubt_of_the_local_model_alone_sends_the_report_back_once(project):
+    project.doubts = ["It counts days, not nights.", "It still counts days."]
+    status, model = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                                 verdict(), HANDOFF, FINISH, HANDOFF, verdict(), sessions=9)
+    # The worker, and then the closing check, are given the first doubt.
+    assert sum("It counts days, not nights." in x for x in model.prompts) >= 2
+    assert status == "finished" and project.load()["reviews"] == 2
+    assert "It still counts days." in (project.dir / "REPORT.md").read_text()
+
+
+@needs_sandbox
+def test_the_closing_check_is_shown_what_the_correction_changed(project):
+    fixed = {"tool": "run", "purpose": "report", "script": "echo 'Only 221 remain.' > REPORT.md"}
+    _, model = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                            verdict(True), HANDOFF, fixed, FINISH, HANDOFF, verdict(), sessions=9)
+    assert "-We found 221.\n+Only 221 remain." in model.prompts[-1] + model.prompts[-2]
+
+
+@needs_sandbox
+def test_an_instruction_read_during_the_correction_brings_a_full_review(project):
+    project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF, verdict(True),
+                 HANDOFF, sessions=2)
+    project.add_message("Also give the median.")
+    status, _ = project.play(FINISH, HANDOFF, verdict(True), HANDOFF, sessions=2)
+    assert status == "active" and not (project.dir / "REPORT.md").exists()
+
+
+def test_an_approach_longer_than_a_page_does_not_go_to_the_person(project):
+    project.save({**project.load(), "approach": "due"})
+    status, model = project.play(approach("word " * 701))
+    assert status == "active" and "701 words" in model.prompts[1]
+    assert not project.approach.exists()
+
+
+def test_the_worker_is_given_the_doubts_that_the_person_was_shown(project):
+    project.save({**project.load(), "approach": "due"})
+    project.doubts = ["It never looks at the nights.", "It still leaves out the weekends."]
+    project.play(approach("Read the days."), approach("Read the nights."))
+    project.add_message("Go on.")
+    _, model = project.play(go_ahead=True)
+    assert "It still leaves out the weekends." in model.prompts[0]
+
+
+@needs_sandbox
+def test_a_review_is_told_when_its_steps_run_out(project, monkeypatch):
+    look = {"tool": "run", "purpose": "look", "script": "echo looked"}
+    _, model = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                            *[look] * 31, verdict(), sessions=2)
+    review = [p for p in model.prompts if "Review the report" in p]
+    assert "are left" not in review[29] and "10 step(s) and" in review[30]
+
+
+@needs_sandbox
+def test_a_project_begun_before_the_single_correction_survives_a_lost_review(project):
+    old = project.load()
+    del old["correcting"], old["approach"]
+    project.save(old)
+    status, _ = project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF,
+                             HANDOFF, sessions=2)
+    assert status == "active" and project.load()["review_due"]
+
+
+def test_a_page_the_person_calls_wrong_is_revised_and_shown_again(project):
+    project.save({**project.load(), "approach": "due"})
+    assert project.play(approach("Read the days."))[0] == "waiting"
+    project.save({**project.load(), "approach_shown_at": "2026-12-28T00:00:00+00:00"})
+    project.add_message("No, the nights.")
+    status, model = project.play(FINISH, approach("Read the nights."), go_ahead=False)
+    assert "No, the nights." in model.prompts[0]
+    assert "has not answered the approach page" in model.prompts[1]
+    assert status == "waiting" and project.load()["approach"] == "asked"
+    # Jill's tool refuses an answer until this page too has been shown.
+    assert not project.load().get("approach_shown_at")
+
+
+def test_a_session_that_fails_after_handing_in_the_page_still_waits_for_the_person(project, tmp_path):
+    reports = with_inbox(project, tmp_path)
+    project.save({**project.load(), "approach": "due"})
+    status, model = project.play(approach("Read the days."), RuntimeError("no answer"),
+                                 RUN, entry("There are 221 rows."), sessions=3)
+    assert status == "waiting" and project.notebook.read_text() == ""
+    assert len(reports()) == 1 and "one-page approach" in reports()[0]
+
+
+@needs_sandbox
+def test_a_question_during_the_correction_does_not_bring_a_second_full_review(project):
+    project.play(RUN, entry("There are 221 rows."), report(221), FINISH, HANDOFF, verdict(True),
+                 HANDOFF, {"tool": "ask-person", "question": "Which rows?"}, HANDOFF, sessions=3)
+    assert project.load()["status"] == "waiting"
+    project.add_message("All of them.")
+    status, _ = project.play(FINISH, HANDOFF, verdict(True), HANDOFF, sessions=9)
+    assert status == "finished" and project.load()["reviews"] == 2
+
+
+class Checker:
+    """Answers the two questions of checks.py in turn, then the merge."""
+    def __init__(self, answers, merged="1. The nights are left out."):
+        self.answers, self.merged = answers, merged
+
+    def chat(self, messages, **kw):
+        text = messages[0]["content"]
+        if text.startswith(checks.MERGE):
+            return self.merged
+        return self.answers[0 if "Check only whether" not in text else 1]
+
+
+@pytest.mark.parametrize("fit, rules, merged, found", [
+    ("Steps.\n\nPROBLEMS\nNONE", "PROBLEMS: NONE.", "unused", False),
+    ("## Problems\n\n1. The nights are left out.", "PROBLEMS\nNONE", "1. The nights.", True),
+    ("PROBLEMS\nNONE. All of it fits.", "PROBLEMS\nNONE", "NONE", False),
+    ("3. PROBLEMS\n1. The nights are left out.", "PROBLEMS\nNONE", "1. The nights.", True),
+    ("PROBLEMS: The nights are left out.", "PROBLEMS\nNONE", "1. The nights.", True),
+    ("It was cut off before the", "PROBLEMS\nNONE", "unused", False),
+])
+def test_what_counts_as_a_doubt_of_the_local_model(fit, rules, merged, found):
+    named, said = checks.doubts("Count the nights.", "I count days.",
+                                Checker([fit, rules], merged))
+    assert named is found and said
+
+
+def test_a_check_that_could_not_be_made_says_so():
+    class Down:
+        def chat(self, *a, **kw):
+            raise ConnectionError("refused")
+    assert checks.doubts("a", "b", Down()) == (
+        False, "The local model's check could not be made.")

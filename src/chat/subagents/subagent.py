@@ -353,6 +353,7 @@ class Subagent:
         # minutes for no progress. Reset on any emission that parses.
         budget = self.max_tokens
         for i in range(self.max_iters):
+            self.steps_left = self.max_iters - i - 1    # after this one
             messages = [
                 {'role': 'system', 'content': sys_prompt},
                 {'role': 'user', 'content': _user_content()},
