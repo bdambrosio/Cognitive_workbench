@@ -11,13 +11,18 @@ line with only a full stop. Also:
                  The file begins "From: Hogsworth", "To: Potter, Ron", and an
                  empty line. This is how the school writes.
     /quit
-Letters written to the school are shown to you as well.
+Letters written to the school are shown to you as well. The up arrow brings back
+what you typed before, also from an earlier day.
 """
 import sys
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.history import FileHistory
+from prompt_toolkit.patch_stdout import patch_stdout
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -48,15 +53,17 @@ def listen(world: Places) -> None:
     while True:
         for name in (NAME, *world.others):
             while entry := world.take(name, limit=0):
-                print(f'\r{show(entry)}\n{PROMPT}', end='', flush=True)
+                print(show(entry), flush=True)
         time.sleep(2)
 
 
-def read_letter() -> str:
+def read_letter(session: PromptSession) -> str:
     lines = []
-    while (line := input()) != '.':
-        lines.append(line)
-    return '\n'.join(lines).strip()
+    while True:
+        for line in session.prompt('').split('\n'):   # pasted text comes as one piece
+            if line == '.':
+                return '\n'.join(lines).strip()
+            lines.append(line)
 
 
 def main(argv: list) -> None:
@@ -65,11 +72,12 @@ def main(argv: list) -> None:
     folder = WORLDS / argv[0]
     world = Places(folder / 'world')
     print(__doc__.split('\n\n', 1)[1])
-    with hold(folder):
+    session = PromptSession(history=FileHistory(str(folder / 'typed_by_bruce.txt')))
+    with hold(folder), patch_stdout():
         threading.Thread(target=listen, args=(world,), daemon=True).start()
         while True:
             try:
-                line = input(PROMPT).strip()
+                line = session.prompt(PROMPT).strip()
                 word, _, rest = line.partition(' ')
                 name, colon, text = line.partition(':')
                 if not line:
@@ -82,7 +90,7 @@ def main(argv: list) -> None:
                     print('Begin with a name and a colon, or use /post FILE or /quit.')
                 elif not (to := world.addressee(name)) or to == NAME:
                     print(f'You can write to {", ".join(n for n in [*world.people, *world.others] if n != NAME)}.')
-                elif text := text.strip() or read_letter():
+                elif text := text.strip() or read_letter(session):
                     world.letter(NAME, [to], text)
                     print(f'(sent to {to})')
             except (OSError, ValueError) as e:

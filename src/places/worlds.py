@@ -5,6 +5,8 @@
     worlds.py snapshot NAME LABEL       to /data/places_snapshots/NAME-LABEL
     worlds.py restore NAME-LABEL NEW    from there to scenarios/NEW
     worlds.py list
+    worlds.py watch NAME                everything that has happened there, then
+                                        each new thing as it happens; Ctrl-C ends
 
 Each is a plain copy of the folder. Nothing is ever overwritten, and a world
 that is running is not copied. Start a world with
@@ -15,6 +17,8 @@ import fcntl
 import re
 import shutil
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 
 WORLDS = Path(__file__).resolve().parents[2] / 'scenarios'
@@ -50,10 +54,29 @@ def copy(source: Path, target: Path) -> None:
     print(target)
 
 
+def watch(world: Path) -> None:
+    """For Bruce: shows also what did not reach him. Only reads."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from places.places import NoWorld, Places
+    shown = 0
+    try:
+        places = Places(world / 'world')
+        while True:
+            for e in places.log():
+                if e['id'] > shown:
+                    print(f'{datetime.fromisoformat(e["time"]):%a %H:%M}  {e["by"]} to {", ".join(e["to"])}, {e["kind"]}\n\n{e["text"]}\n\n{"-" * 60}', flush=True)
+                    shown = e['id']
+            time.sleep(1)
+    except NoWorld as e:
+        raise SystemExit(str(e))
+    except KeyboardInterrupt:
+        pass
+
+
 def main(argv: list) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='do', required=True)
-    for do, args in (('new', ['name']), ('snapshot', ['name', 'label']), ('restore', ['snapshot', 'name']), ('list', [])):
+    for do, args in (('new', ['name']), ('snapshot', ['name', 'label']), ('restore', ['snapshot', 'name']), ('list', []), ('watch', ['name'])):
         p = sub.add_parser(do)
         for a in args:
             p.add_argument(a)
@@ -68,6 +91,8 @@ def main(argv: list) -> None:
         copy(WORLDS / a.name, KEPT / f'{a.name}-{a.label}')
     elif a.do == 'restore':
         copy(KEPT / a.snapshot, WORLDS / a.name)
+    elif a.do == 'watch':
+        watch(WORLDS / a.name)
     else:
         for where in (WORLDS, KEPT):
             print(f'{where}: ' + (', '.join(sorted(p.parent.parent.name for p in where.glob('*/world/people.json'))) or 'none'))

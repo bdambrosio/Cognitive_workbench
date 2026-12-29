@@ -64,7 +64,7 @@ These are folders of one world, `scenarios/<world>/`, which git ignores.
 | `src/chat/person_prompts.md` | Every text a person reads, or a model reads on their behalf, except the sheet |
 | `scenarios/draconia.yaml` | The sheets |
 | `src/places/places.py` | The world |
-| `src/places/worlds.py` | New worlds, snapshots |
+| `src/places/worlds.py` | New worlds, snapshots, and `watch`: everything that happens, as it happens |
 | `src/places/bruce.py` | Bruce's place in the world |
 | `src/turn_viewer.py` | Shows Bruce what each did and why |
 
