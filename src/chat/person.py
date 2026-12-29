@@ -12,6 +12,8 @@ ChatLoop:
   - after a turn it settles what it makes of whoever took part, and what stays
     with it, from its own record of that turn. In company it does so once
     for several turns: at a pause, on leaving, or after _UNSETTLED of them;
+  - what it agrees to for a certain day goes on its calendar by itself, and
+    comes back to it then (own_calendar.py);
   - there is no user: no list of a user's concerns, no claim checking, no
     screens.
 Rules: docs/places.md.
@@ -29,6 +31,7 @@ import numpy as np
 from chat.chat_loop import ChatLoop, SENSOR_SOURCE_PREFIX
 from chat.concerns import _MINT_RHYTHM_MAX_HOURS, _MINT_RHYTHM_MIN_HOURS
 from chat.memories import needed_memories_messages
+from chat.own_calendar import CalendarMixin
 from chat.react import REACT_MAX_ITERS, _REACT_TOOLS
 from chat.reflection import _MEMORY_TEXT_LIMIT
 from places.places import Cannot, Places, names, told
@@ -43,7 +46,7 @@ _PROMPTS = dict(re.findall(r'<!-- prompt: ([\w:-]+) -->\n(.*?)\n<!-- end -->',
 _WORLD = SENSOR_SOURCE_PREFIX + 'surroundings'
 #: What a person can do by itself, in the order it is told of it. The tools of
 #: src/tools that it also has are named in the scenario file, `chat.tools`.
-_IN_A_PLACE = ('say', 'do', 'go', 'look', 'plan')
+_IN_A_PLACE = ('say', 'do', 'go', 'look')
 _OWN_TOOLS = ('respond', *_IN_A_PLACE, 'write', 'recall', 'note', 'collection', 'memory', 'mint', 'retire', 'revise', 'yield')
 #: Turns of its own that a person has before it: in full, and in one line.
 _LATELY_FULL, _LATELY = 2, 12
@@ -53,6 +56,9 @@ _LETTER_NEAR = 0.6
 _WORDS_KEPT = 600
 #: Of what was said and done in company of late, how much is before it.
 _TALK, _TALK_HOURS = 40, 3
+#: How much of what was said before is read with what was just said, to see
+#: what was agreed.
+_SAID_BEFORE = 12
 #: Turns in company after which it settles what it makes of them, if there has
 #: been no pause. After every turn, with six at a table, this work fell minutes
 #: behind the talk (trial, 2026-12-29).
@@ -64,6 +70,11 @@ _BODY = re.compile(r'^- My body: (.+)$', re.M)
 
 def _when(ts: str) -> str:
     return f'{datetime.fromisoformat(ts).astimezone():%A %-d %B, %H:%M}'
+
+
+def _local(ts: str) -> str:
+    """A time as the store writes it, so that the two can be compared."""
+    return datetime.fromisoformat(ts).astimezone().replace(tzinfo=None).isoformat()
 
 
 def _short(text: str, most: int) -> str:
@@ -127,9 +138,6 @@ def account(turn: dict, words: int = 6000, brief: bool = False) -> str:
             continue
         if brief or tool == 'look':
             continue
-        if tool == 'plan' and came_back.startswith('OK'):
-            out.append(f"I planned for {a.get('at')}: {a.get('what') or 'nothing after all'}")
-            continue
         if tool == 'yield':
             out.append(f"I left it there, to go on with this: {_short(a.get('next', ''), words)}")
             continue
@@ -153,7 +161,7 @@ class _NoScreen:
     def close(self): pass
 
 
-class PersonLoop(ChatLoop):
+class PersonLoop(CalendarMixin, ChatLoop):
 
     _SEEDS_ARE_FIXED = False
     _REACT_TRAILER = _PROMPTS['next']
@@ -198,8 +206,6 @@ class PersonLoop(ChatLoop):
             if self._arrived is None:       # taken in on an earlier waking
                 return
             source, text, kw = self._arrived['by'] or self.character_name, self._arrived['text'], {'modality': self._arrived['kind']}
-            if self._arrived['kind'] == 'plan':
-                text, kw = _PROMPTS['planned'].format(what=text), {'autonomous': True}
         super()._process_user_turn(source, text, close, **kw)
 
     def _run_react_loop(self, *a, **k):
@@ -305,10 +311,6 @@ class PersonLoop(ChatLoop):
             self._world.go(me, str(action.get('to') or ''))
             self._keep_own(self._world.here(me), f'I went to {self._world.at(me)}.', 'go')
             return f'OK: {self._world.surroundings(me)}'
-        if name == 'plan':
-            what = str(action.get('what') or '').strip()
-            when = self._world.plan(me, str(action.get('at') or ''), what)
-            return f"OK: {'I will think of it' if what else 'dropped what I had planned'} on {when:%A %-d %B at %H:%M}."
         if name == 'say':
             to = action.get('quietly_to') or []
             to = [self._world.addressee(str(n)) or str(n) for n in ([to] if isinstance(to, str) else to)]
@@ -319,7 +321,11 @@ class PersonLoop(ChatLoop):
         what = str(action.get('what') or '').strip()
         if not what:
             return 'ERROR: nothing done. `what` says what I do.'
+        before = self._world.at(me)
         came = self._world.do(me, what)
+        if self._world.at(me) != before:
+            self._keep_own(self._world.here(me), f'I went to {self._world.at(me)}.', 'go')
+            return f'OK: {self._world.surroundings(me)}'
         self._keep_own(self._world.here(me), came, 'do')
         return f'OK: {came}'
 
@@ -366,6 +372,25 @@ class PersonLoop(ChatLoop):
         return 'OK: ' + '\n\n'.join(filter(None, [
             memories and 'What I remember, with the day I kept it:\n' + '\n'.join(memories),
             letters and 'Letters I still have, and things said, that may bear on it, oldest first:\n' + '\n'.join(letters)]))
+
+    # ---- its calendar ----
+    def _fire_due_schedule(self) -> bool:
+        return self._fire_due_calendar() or super()._fire_due_schedule()
+
+    def _sees_who_is_here(self) -> bool:
+        return self._world.rooms
+
+    def _not_here(self, names) -> list:
+        who, here = [self._world.addressee(n) for n in names], self._world.here(self.character_name)
+        return [n for n in who if n in self._world.people and n != self.character_name and n not in here]
+
+    def _note_what_was_agreed(self, others: list, since: str) -> None:
+        """`since`: when the last turn before those now settled was over."""
+        said = [(w['timestamp'], f"[{_when(w['timestamp'])}] {self._as_kept(w, 3000, ' ')}") for w in self._words()
+                if set(others) & {w['source'], *w['target'].split(', ')}]
+        just = [line for at, line in said if at > since]
+        if just:
+            self._update_calendar([line for at, line in said if at <= since][-_SAID_BEFORE:], just)
 
     # ---- what is on its mind ----
     def _run_mint(self, text, instruction, rhythm_hours, personal=None) -> str:
@@ -488,7 +513,7 @@ class PersonLoop(ChatLoop):
             settled and f'## What is settled between {them} and me\n{settled}',
             memories and '## What this brings back to me\nMemories of mine, with the day I kept each one. One marked `[flagged]` may be put right by the one under it.\n\n' + '\n'.join(memories),
             orientation,
-            (planned := self._world.planned(self.character_name)) and '## What I have planned\n' + '\n'.join(f'- {at:%A %-d %B, %H:%M}: {what}' for at, what in planned),
+            self._render_calendar_block(),
             f'## Where and when\n{self._world.surroundings(self.character_name)}\nIt is {datetime.now():%A %-d %B %Y, %H:%M}.']))
 
     def _build_react_user_prefix(self, source: str, user_text: str) -> str:
@@ -503,7 +528,7 @@ class PersonLoop(ChatLoop):
         # What was said in company is in `said`: of those turns only the reasons.
         shown = words[0]['timestamp'] if room and words else '9'
         lived = [f"[{_when(t['ts'])}] I thought: " + ' '.join(str(a.get('thought') or '') for a, _b in steps(t))
-                 if room and (t['came'] or {}).get('kind') == 'room' and datetime.fromisoformat(t['ts']).astimezone().replace(tzinfo=None).isoformat() > shown
+                 if room and (t['came'] or {}).get('kind') == 'room' and _local(t['ts']) > shown
                  else account(t, 1500) if t in same and not room else _short(account(t, 200, brief=True), 600) for t in past]
         if room:
             now, last = f"## Now: around me, in {self._arrived['place']}", _PROMPTS['here'].format(others=names(others)) if others else _PROMPTS['here_alone']
@@ -578,13 +603,19 @@ class PersonLoop(ChatLoop):
         room = lambda t: t['came']['place'] if t['came'] and t['came']['kind'] == 'room' else None
         if all(map(room, new)) and len(new) < _UNSETTLED and self._world.lively(self.character_name, room(new[-1])):
             return      # the talk goes on
+        since = max((_local(t['ts']) for t in self._load_reasoning_records() if t.get('turn_seq', 0) < new[0]['turn_seq']), default='')
         self._settled_to = new[-1]['turn_seq']
         (self._memory_dir() / 'settled.json').write_text(str(self._settled_to))
+        them = lambda turns: [o for o in dict.fromkeys(o for t in turns for o in dealt_with(t)) if o in self._world.people and o != self.character_name]
+        try:
+            self._note_what_was_agreed(them(new), since)
+        except Exception:
+            logger.exception(f"[{self.character_name}] calendar after turn {new[-1]['turn_seq']}")
         for _key, together in groupby(new, key=lambda t: room(t) or t['turn_seq']):
             turns = list(together)
             try:
                 what, last = '\n\n'.join(map(account, turns)), turns[-1]
-                others = [o for o in dict.fromkeys(o for t in turns for o in dealt_with(t)) if o in self._world.people and o != self.character_name]
+                others = them(turns)
                 if others:
                     self._settle_views(others, what, last['turn_seq'])
                 self._keep(last, what)

@@ -198,6 +198,38 @@ def test_what_is_taken_goes_along_and_what_is_hidden_shows_only_where_it_is(cast
     assert castle.take('Potter')['text'] == 'Ron took the map.\nRon left.'
 
 
+def test_what_is_taken_up_on_the_way_out_goes_along(castle):
+    """Boxes picked up and carried off in one act stayed behind."""
+    castle.go('Ron', 'the hall')
+    castle._backend = Says({'goes_to': 'the terrace', 'things': [{'thing': 'the map', 'at': 'Ron', 'note': 'folded'}]})
+    castle.do('Ron', 'take the map and walk out into the cold')
+    assert castle.at('Ron') == 'the terrace' and 'I have with me: the map' in castle.surroundings('Ron')
+
+
+def test_a_place_stays_as_it_is_when_an_act_says_nothing_of_it(castle):
+    """The musicians a set event had put in the hall were gone after the next
+    small thing anybody did there (rehearsal, 2026-12-29)."""
+    castle.go('Ron', 'the hall')
+    for note in ('Three musicians are at the far end.', ''):
+        castle._backend = Says({'happened': [{'what': 'Ron sat down.', 'seen_by': ['Ron']}], 'place_note': note})
+        castle.do('Ron', 'sit down')
+    assert 'Three musicians' in castle.surroundings('Ron')
+
+
+def test_whoever_comes_later_sees_what_somebody_has_on_and_only_there(castle):
+    """Pansy changed on the train, alone; at dinner nobody could see the dress
+    (rehearsal, 2026-12-29)."""
+    castle.go('Ron', 'the hall')
+    act = {'happened': [{'what': 'Ron did it.', 'seen_by': ['Ron']}]}
+    for more in ({'seen_on': 'A red scarf.'}, {}):
+        castle._backend = Says({**act, **more})
+        castle.do('Ron', 'something')
+    castle.go('Ron', 'the terrace')
+    assert 'red scarf' not in castle.surroundings('Luna')
+    castle.go('Luna', 'the terrace')
+    assert 'Ron: A red scarf.' in castle.surroundings('Luna') and 'What others can see on me: A red scarf.' in castle.surroundings('Ron')
+
+
 def test_the_world_refuses_what_breaks_its_rules(castle):
     """Nobody puts a thing in another's hands, takes what is elsewhere, or is
     seen by somebody who is not there."""
@@ -213,17 +245,6 @@ def test_the_world_refuses_what_breaks_its_rules(castle):
     assert castle.state()['things']['the map']['at'] == 'the hall'
 
 
-def test_a_plan_comes_back_at_its_time_to_the_one_who_made_it(castle):
-    soon = datetime.now().astimezone() + timedelta(minutes=5)
-    castle.plan('Ron', soon.isoformat(), 'set out for the hall')
-    assert castle.waiting('Ron') == [] and len(castle.planned('Ron')) == 1 and castle.planned('Luna') == []
-    due = castle.dir / 'due.json'
-    due.write_text(due.read_text().replace(soon.isoformat(), (soon - timedelta(hours=1)).isoformat()))
-    castle.waiting('Luna')
-    assert castle.take('Ron')['text'] == 'set out for the hall'
-    assert castle.take('Luna') is None and castle.planned('Ron') == []
-
-
 def test_a_silence_in_company_gives_each_one_more_turn_and_then_ends(castle, monkeypatch):
     castle.go('Potter', 'the hall')
     castle.go('Ron', 'the hall')
@@ -232,3 +253,42 @@ def test_a_silence_in_company_gives_each_one_more_turn_and_then_ends(castle, mon
     monkeypatch.setattr('places.places.LULL', timedelta(seconds=-999))
     assert [castle.take(n)['events'][0]['kind'] for n in ('Potter', 'Ron')] == ['lull', 'lull']
     assert castle.take('Potter') is None and castle.take('Ron') is None and castle.take('Luna') is None
+
+
+def _due(castle, **event):
+    (castle.dir / 'due.json').write_text(json.dumps([{'at': '2026-01-01T19:30', 'kind': 'happens', **event}]))
+
+
+def test_a_set_event_can_reach_somebody_by_name_wherever_they_are(castle):
+    _due(castle, to=['Ron'], text='It is four o’clock on Sunday.')
+    assert castle.waiting('Luna') == [] and castle.waiting('Ron')
+    assert castle.take('Ron')['text'] == 'It is four o’clock on Sunday.'
+
+
+def test_whoever_comes_after_a_set_event_sees_how_it_left_the_place(castle):
+    place = next(p for p in castle.known('Luna') if p != castle.at('Luna') and not castle.places()[p].get('of') and not castle.places()[p].get('opens'))
+    _due(castle, **{'in': place}, text='Dinner was brought in.', now='Dinner is on the table.')
+    castle.waiting('Luna')
+    castle.go('Luna', place)
+    assert 'Dinner is on the table.' in castle.surroundings('Luna')
+    assert 'Dinner was brought in.' not in castle.surroundings('Luna') and castle.waiting('Luna') == []
+
+
+def test_the_school_puts_something_on_the_calendars_of_those_named_and_of_nobody_else(castle):
+    _due(castle, kind='calendar', to=['Ron', 'Luna'], **{'for': '2099-01-04 10:00'}, text='Seminar, in the library.')
+    assert castle.waiting('Ron') == []      # no turn before its time
+    on = lambda name: (castle.dir.parent / name / 'memory/calendar.yaml')
+    assert all('Seminar, in the library.' in on(n).read_text() and '2099-01-04 10:00' in on(n).read_text() for n in ('Ron', 'Luna'))
+    assert not on('Potter').exists()
+
+
+def test_a_calendar_that_cannot_be_read_does_not_keep_anybody_else_from_what_is_due(castle):
+    broken = castle.dir.parent / 'Ron/memory/calendar.yaml'
+    broken.parent.mkdir(parents=True)
+    broken.write_text('text: [half a')
+    (castle.dir / 'due.json').write_text(json.dumps([
+        {'at': '2026-01-01T19:00', 'kind': 'calendar', 'to': ['Ron', 'Luna'], 'for': '2099-01-04 10:00', 'text': 'Seminar.'},
+        {'at': '2026-01-01T19:30', 'kind': 'happens', 'to': ['Potter'], 'text': 'A bell rang.'}]))
+    castle.waiting('Potter')
+    assert castle.take('Potter')['text'] == 'A bell rang.'
+    assert 'Seminar.' in (castle.dir.parent / 'Luna/memory/calendar.yaml').read_text() and broken.read_text() == 'text: [half a'

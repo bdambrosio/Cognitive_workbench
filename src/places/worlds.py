@@ -57,7 +57,7 @@ def copy(source: Path, target: Path) -> None:
 def watch(world: Path) -> None:
     """For Bruce: shows also what did not reach him. Only reads."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from places.places import NoWorld, Places, names, told
+    from places.places import NoWorld, Places, told
     shown = 0
     try:
         places = Places(world / 'world')
@@ -67,8 +67,8 @@ def watch(world: Path) -> None:
                     at = f'{datetime.fromisoformat(e["time"]):%a %H:%M}'
                     if e['kind'] == 'letter':
                         print(f'{at}  {e["by"]} to {", ".join(e["to"])}, letter\n\n{e["text"]}\n\n{"-" * 60}', flush=True)
-                    elif e['kind'] == 'plan':
-                        print(f'{at}  {names(e["to"])} had planned for now: {e["text"]}', flush=True)
+                    elif e['kind'] == 'calendar':
+                        print(f'{at}  {e["text"]}', flush=True)
                     else:
                         print(f'{at}  [{e["place"]}] {told(e)}', flush=True)
                     shown = e['id']

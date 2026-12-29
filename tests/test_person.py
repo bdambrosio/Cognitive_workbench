@@ -3,7 +3,7 @@ one's turn to what the other makes of it, with only the model scripted."""
 import json
 import re
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -41,10 +41,10 @@ def town(tmp_path, monkeypatch):
             if text.rstrip().endswith('One JSON object.'):
                 will = here.will.get(name) or []
                 return json.dumps({'thought': 'because', **(will.pop(0) if will else {'tool': 'respond', 'text': ''})})
-            for prompt, sign in (('view', '"settled": ["<something'), ('keep', '"on_my_mind": [{')):
+            for prompt, sign in (('view', '"settled": ["<something'), ('keep', '"on_my_mind": [{'), ('calendar', '"will_be_there"')):
                 if sign in text:
                     answer = here.after.get(prompt, {})
-                    return json.dumps(answer if prompt == 'keep' else {n: answer for n in here.world.people})
+                    return json.dumps(answer if prompt != 'view' else {n: answer for n in here.world.people})
             return '{"verdict": "fire"}'
         monkeypatch.setattr(p.backend, 'chat', chat)
         return p
@@ -238,3 +238,89 @@ def test_in_a_world_of_letters_nobody_is_told_of_rooms(town):
     town.will['Potter'] = [{'tool': 'go', 'to': 'the hall'}]
     wake(potter)
     assert '**go**' not in acting(town)[0] and 'there is no such thing for me to do' in acting(town)[1]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """`clock(text)` sets the time that calendars go by."""
+    def at(text):
+        monkeypatch.setattr('chat.own_calendar._now', lambda: datetime.fromisoformat(text))
+    at('2027-01-03 12:00')
+    return at
+
+
+def agree(hall, person, *entries):
+    """A letter from Potter, after which the model gives these entries."""
+    hall.after = {'calendar': {'calendar': list(entries)}}
+    hall.world.letter('Potter', [person.character_name], 'The lake at four?')
+    wake(person)
+    hall.after = {}
+    hall.read.clear()
+
+
+LAKE = {'at': '2027-01-03 16:00', 'what': 'The lake, with Potter.', 'will_be_there': ['Potter']}
+
+
+def test_what_is_agreed_comes_back_at_its_time_whoever_else_has_written_since(hall, clock):
+    """Ron agreed to meet Hermione at the station, and then had nothing that
+    would have brought him there (first run, 2026-12-29)."""
+    ron = hall.live('Ron')
+    agree(hall, ron, LAKE, {'at': 'Sunday', 'what': 'No such time.'}, {'at': '2027-01-03 09:00', 'what': 'Long past.'})
+    hall.after = {'calendar': {'calendar': [LAKE]}}
+    hall.world.letter('Draconia', ['Ron'], 'Where is my book?')
+    wake(ron)
+    assert 'The lake, with Potter.' in acting(hall)[0]
+    assert 'Long past.' not in acting(hall)[0] and 'No such time.' not in acting(hall)[0]
+    ron._handle_tick()
+    assert len(acting(hall)) == 1       # not before its time
+    clock('2027-01-03 16:00')
+    ron._handle_tick()
+    ron._handle_tick()
+    assert len(acting(hall)) == 2 and 'The lake, with Potter.\nI gave my word on this.' in acting(hall)[1]
+
+
+@pytest.mark.parametrize('potter_is_there', [True, False])
+def test_a_quarter_of_an_hour_later_one_is_told_only_of_somebody_who_is_missing(hall, clock, potter_is_there):
+    ron = hall.live('Ron')
+    agree(hall, ron, LAKE)
+    clock('2027-01-03 16:00')
+    hall.will['Ron'] = [{'tool': 'go', 'to': 'the lake'}, {'tool': 'respond', 'text': ''}]
+    ron._handle_tick()
+    if potter_is_there:
+        hall.world.go('Potter', 'the lake')
+    hall.read.clear()
+    clock('2027-01-03 16:14')
+    ron._handle_tick()
+    assert acting(hall) == []
+    clock('2027-01-03 16:15')
+    ron._handle_tick()
+    ron._handle_tick()
+    assert ['I do not see Potter here.' in t for t in acting(hall)] == ([] if potter_is_there else [True])
+
+
+def test_what_the_school_put_there_stays_the_schools_and_a_file_that_cannot_be_read_is_not_lost(hall, clock):
+    from chat.own_calendar import enter
+    ron, folder = hall.live('Ron'), hall.dir / 'Ron/memory'
+    enter(folder, '2027-01-04 10:00', 'Seminar, in the hall.', by='Hogsworth')
+    agree(hall, ron, {'at': '2027-01-04 10:00', 'what': 'Seminar, in the hall.', 'will_be_there': []}, LAKE)
+    clock('2027-01-04 10:00')
+    ron._handle_tick()      # the lake, late
+    ron._handle_tick()
+    lake, seminar = acting(hall)
+    assert 'I gave my word' in lake and 'Seminar, in the hall.' in seminar and 'I gave my word' not in seminar.partition('## Now')[2]
+    (folder / 'calendar.yaml').write_text('- at: 2027-01-09\n  text: [half a')
+    agree(hall, ron, LAKE)
+    assert (folder / 'calendar.yaml').read_text() == '- at: 2027-01-09\n  text: [half a'
+
+
+def test_whoever_does_something_that_takes_them_elsewhere_is_there(hall):
+    """Five of six sat down in a train and were still in the station when it
+    left (rehearsal, 2026-12-29)."""
+    ron = hall.live('Ron')
+    hall.world.say('Potter', 'Walk?')
+    ron._world._backend = SimpleNamespace(chat=lambda *_a, **_k: json.dumps({'goes_to': 'the lake', 'happened': []}))
+    hall.will['Ron'] = [{'tool': 'do', 'what': 'sit down by the water'}, {'tool': 'respond', 'text': ''}]
+    wake(ron)
+    assert hall.world.at('Ron') == 'the lake'
+    assert hall.world.take('Potter')['text'].splitlines()[-1] == 'Ron left.'
+    assert 'I am here: the lake.' in acting(hall)[1]

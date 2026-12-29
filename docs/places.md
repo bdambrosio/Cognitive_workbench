@@ -26,7 +26,8 @@ If a change would break one of these, do not make it. Take it to Bruce.
 
 There are letters, and rooms to speak, move, look and do things in. A world
 whose folder has no `places.json` has only letters, and its people are told of
-nothing else. The opening evening is not written yet.
+nothing else. The opening evening (Sunday 3 January 2027) is in the `due.json` of
+`scenarios/hogsworth_start`.
 
 ## Places
 
@@ -38,8 +39,27 @@ heard. Going takes no time. What somebody has on them goes with them.
 |---|---|
 | `say`, aloud or quietly to some; `respond` in a room | Code: those present, or those named |
 | `go`, `look` | Code, from `places.json` and `state.json` |
-| `do`, anything else | One model call that is given this one room: its description, who and what is in it, what is hidden in it, and its last 20 events. Code refuses an answer in which somebody absent sees something, or a thing comes from elsewhere or goes into somebody else's hands |
-| `plan` | Code: it comes back to them at the time they set |
+| `do`, anything else | One model call that is given this one room: its description, who and what is in it, what is hidden in it, and its last 20 events. Code refuses an answer in which somebody absent sees something, or a thing comes from elsewhere or goes into somebody else's hands. If what they do takes them out of the place, such as sitting down in a train or setting off up a hill, the answer names the place it leads to and they `go` there, with what they took up |
+
+### Who decides what is so
+
+What somebody else, or a later event, must be able to rely on is the world's:
+where people are, who has which thing, how a place is, what can be seen on a
+person, the time, and what was said to whom. It is shown at every turn. The rest
+is the person's own, and two people may differ in it: what they feel in their
+body, believe, remember, intend, and take to be agreed. The world shows what is
+so now and never corrects what somebody believes.
+
+1. What somebody sets out to `do` is a request. One answer of the model decides
+   what comes of it and tells only that. Code keeps the answer whole or not at
+   all; it checks names and holders, not sense.
+2. Each fact is kept in one place, and whoever changes it changes it there. An
+   answer that says nothing of it changes nothing. Nobody is between two places.
+3. A description in `places.json` says only what never changes.
+
+Those who are present see it happen when somebody changes clothes or turns away.
+What somebody has on is also kept, and whoever meets them later sees it. How
+they sit or stand is not kept: it is out of date as soon as they move.
 
 Places can be added at any time, by `/place NAME: DESCRIPTION` in `bruce.py` or
 by hand in `places.json`, which is read afresh each time. By hand a place can
@@ -70,7 +90,8 @@ another is given one more turn, until something happens.
    find nothing end there.
 4. After the turn, one model call writes what the reader now makes of each
    person who took part and what is settled between them. A second writes
-   memories, and anything new on their mind.
+   memories, and anything new on their mind. Before these,
+   another call brings the person's calendar up to date (next section).
 
 Letters wait in the log while the world is stopped. Each person has at most 120
 such turns an hour; nothing else stops two people from answering each other for
@@ -79,25 +100,44 @@ ever, and what is over the limit waits.
 A turn that a person starts, because something on their mind came round,
 reaches nobody unless they use `write`. It leaves memories only if they did.
 
+## Calendars
+
+Each person has a calendar of their own, `<name>/memory/calendar.yaml`, which
+only they see. What is on it is before them in every turn. At its time they get
+a turn of their own, and decide what to do. If they were to meet somebody, code
+looks once more 15 minutes later, and tells them only if that person is not
+where they are. An entry gets there in two ways, and neither needs a tool:
+
+- by agreement: after a turn with somebody, one model call reads what was said
+  and writes the calendar as it now stands;
+- by the school: an item of `due.json` with `"kind": "calendar"`, `"to"`, `"for"`
+  (day and time) and `"text"`. When its own `"at"` has come it is put on the
+  calendars of those named. It gives nobody a turn before the time it is for.
+
+`src/chat/own_calendar.py` does this. An entry is plain text, and conditions stay
+in the text. A calendar holds what its owner understood: two people can have
+understood one arrangement differently, and nobody corrects them.
+
 ## Where things are
 
 | Fact | Holder |
 |---|---|
 | Who there is, where they are, who else can be written to | `world/people.json` |
 | What places there are | `world/places.json` |
-| Who is where, what things there are and who has them, how a place has changed | `world/state.json` |
+| Who is where, what things there are and who has them, how a place has changed, what others can see on a person | `world/state.json` |
 | What nobody has seen yet | `world/hidden.json`. Not for Bruce |
-| What will happen at a set time | `world/due.json` |
+| What will happen at a set time, to whoever is in a place or to people by name, and how the place is from then on | `world/due.json` |
 | What happened and whom it reached | `world/log.jsonl`, only added to. For delivery, Bruce and the viewer. No prompt of a person is built from it; `do` is given the last events of its room |
 | How far each person has taken things in | `world/seen/<name>.json` |
-| What someone remembers, thinks or wants | `<name>/` and `resources/<name>/`; the world never reads them |
+| What someone remembers, thinks or wants | `<name>/` and `resources/<name>/`; the world never reads them, and writes only on the calendar |
 
 These are folders of one world, `scenarios/<world>/`, which git ignores.
 
 | Code | What it does |
 |---|---|
 | `src/chat/person.py` | A person: `ChatLoop` with its own texts and one way in |
-| `src/chat/person_prompts.md` | Every text a person reads, or a model reads on their behalf, except the sheet |
+| `src/chat/own_calendar.py` | Their calendars |
+| `src/chat/person_prompts.md` | Every text a person reads, or a model reads on their behalf, except the sheet and what `own_calendar.py` says |
 | `scenarios/draconia.yaml` | The sheets |
 | `src/places/places.py` | The world |
 | `src/places/do.md` | What the model is asked when somebody does something |

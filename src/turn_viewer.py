@@ -116,8 +116,6 @@ def kind(t: dict) -> str:
     came = t['came']
     if came.get('kind') == 'room':
         return f"{came['place']}: {names(came['active']) or 'a lull'}"
-    if came.get('kind') == 'plan':
-        return 'what they had planned'
     return 'something on their mind' if t.get('autonomous') else f'letter from {t["source"]}'
 
 

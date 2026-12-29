@@ -22,10 +22,16 @@ The folder (scenarios/<world>/world, named by CW_PLACES) holds:
     hidden.json       {place or thing: what nobody has seen yet}. Not for Bruce
     state.json        how things stand: {"at": {person: place},
                        "things": {thing: {"at": place or person, "note": ...}},
-                       "notes": {place: how it is now}}
+                       "notes": {place: how it is now,
+                                 person: what others can see on them}}
     due.json          what will happen at a set time:
                       [{"at": time, "to": [names] or "in": place, "text": ...,
-                       "kind": "happens" or "plan"}]
+                       "kind": "happens" or "calendar",
+                       "for": with "calendar", the day and time under which the
+                              text is put on the calendars of those in "to".
+                              They are not given a turn until then,
+                       "now": with "in", how the place is from then on. Whoever
+                              comes later sees that, and is not told the text}]
     log.jsonl         every event, only ever added to: id, time, by, kind,
                       place, to, text. For delivery, for Bruce and for
                       src/turn_viewer.py. The only model that is given any of
@@ -55,7 +61,7 @@ LULL, NEXT = timedelta(seconds=60), timedelta(seconds=45)
 LATELY_HERE = 20
 #: What is taken in by itself, as a turn of its own. All else that has happened
 #: around a person is taken in together.
-ALONE = ('letter', 'plan')
+ALONE = ('letter',)
 
 _PROMPT = re.search(r'<!-- prompt: do -->\n(.*?)\n<!-- end -->', (Path(__file__).parent / 'do.md').read_text(), re.S).group(1)
 
@@ -187,7 +193,8 @@ class Places:
             f"I am here: {place}. {d['about']}", state['notes'].get(place),
             f'Here with me: {names(others)}.' if others else 'Nobody I know is here with me.',
             *(f'From here I see, in {p}: {names(them)}.' for p in d.get('in_sight', []) if (them := self._in(p))),
-            things(place) and f'Also here: {things(place)}.', things(name) and f'I have with me: {things(name)}.',
+            *(f"{n}: {state['notes'][n]}" for n in others if state['notes'].get(n)),
+            things(place) and f'Also here: {things(place)}.', state['notes'].get(name) and f"What others can see on me: {state['notes'][name]}", things(name) and f'I have with me: {things(name)}.',
             *(f'{n} has: {things(n)}.' for n in others if things(n))]))
 
     def add_place(self, place: str, about: str, **more) -> None:
@@ -211,29 +218,40 @@ class Places:
 
     def go(self, by: str, to: str) -> None:
         with self._lock():
-            all_, old = self.places(), self.at(by)
-            # By its whole name, or by what comes after the comma if only one has that.
-            said = ' '.join(to.split()).strip(' .').casefold()
-            found = [p for p in self.known(by) if p.casefold() == said] or [p for p in self.known(by) if p.casefold().partition(', ')[2] == said]
-            place = found[0] if len(found) == 1 else ''
-            if not place:
-                raise Cannot(f'{to!r} is no place I know by that name. I know: ' + '; '.join(self.known(by)) + '.')
-            d = all_[place]
-            if place == old:
-                raise Cannot('I am there already.')
-            if d.get('opens') and datetime.now().astimezone() < (opens := datetime.fromisoformat(d['opens']).astimezone()):
-                raise Cannot(f'it is not open before {opens:%A %-d %B, %H:%M}.')
-            if d.get('of') not in (None, by) and self.at(d['of']) != place:
-                raise Cannot('the door is shut, and nobody answers.')
-            state = self.state()
-            state['at'][by] = place
-            self._write('state.json', state)
-            for where, what in ((old, f'{by} left.'), (place, f'{by} came in.')):
-                self._add({'by': by, 'kind': 'go', 'place': where, 'to': self._in(where, by), 'text': what})
+            self._go(by, to)
+
+    def _go(self, by: str, to: str, taking: dict = None, seen_on: str = '') -> None:
+        """`taking`, `seen_on`: things they took up, and what they put on or
+        off, in the act that takes them there."""
+        all_, old = self.places(), self.at(by)
+        # By its whole name, or by what comes after the comma if only one has that.
+        said = ' '.join(to.split()).strip(' .').casefold()
+        found = [p for p in self.known(by) if p.casefold() == said] or [p for p in self.known(by) if p.casefold().partition(', ')[2] == said]
+        place = found[0] if len(found) == 1 else ''
+        if not place:
+            raise Cannot(f'{to!r} is no place I know by that name. I know: ' + '; '.join(self.known(by)) + '.')
+        d = all_[place]
+        if place == old:
+            raise Cannot('I am there already.')
+        if d.get('opens') and datetime.now().astimezone() < (opens := datetime.fromisoformat(d['opens']).astimezone()):
+            raise Cannot(f'it is not open before {opens:%A %-d %B, %H:%M}.')
+        if d.get('of') not in (None, by) and self.at(d['of']) != place:
+            raise Cannot('the door is shut, and nobody answers.')
+        state = self.state()
+        state['at'][by] = place
+        state['things'].update(taking or {})
+        if seen_on:
+            state['notes'][by] = seen_on
+        self._write('state.json', state)
+        for where, what in ((old, f'{by} left.'), (place, f'{by} came in.')):
+            self._add({'by': by, 'kind': 'go', 'place': where, 'to': self._in(where, by), 'text': what})
 
     def do(self, by: str, what: str) -> str:
-        """One model call says what comes of it, given only the room. The rest
-        of the world goes on meanwhile."""
+        """What somebody sets out to do is a request. One model call, given only
+        the room, decides what comes of it and tells that; it is kept whole or
+        not at all. The rest of the world goes on meanwhile. What takes them
+        into another place, such as getting on a train, is a `go`, with what
+        they took up in doing it."""
         for again in (False, True):
             with self._lock():
                 place, state, here = self.at(by), self.state(), self.here(by)
@@ -243,9 +261,14 @@ class Places:
                 now = self.state()
                 if not again and any(now['things'].get(t['thing']) != state['things'].get(t['thing']) for t in a['things']):
                     continue        # somebody else was quicker
-                for t in a['things']:
-                    now['things'][t['thing']] = {'at': by if t['at'] == by else place, 'note': str(t.get('note') or '')}
-                now['notes'][place] = str(a.get('place_note') or '')
+                things = {t['thing']: {'at': by if t['at'] == by else place, 'note': str(t.get('note') or '')} for t in a['things']}
+                if a.get('goes_to'):
+                    self._go(by, a['goes_to'], {t: x for t, x in things.items() if x['at'] == by}, str(a.get('seen_on') or ''))
+                    return f'{by} went to {self.at(by)}.'
+                now['things'].update(things)
+                for of, note in ((place, a.get('place_note')), (by, a.get('seen_on'))):
+                    if note:        # nothing said about it changes nothing
+                        now['notes'][of] = str(note)
                 self._write('state.json', now)
                 still = self.here(by)
                 for h in a['happened']:
@@ -260,10 +283,11 @@ class Places:
         hidden = self._read('hidden.json')
         blocks = [
             ('THE PLACE', f"{place}. {self.places()[place]['about']}"), ('HOW THE PLACE IS NOW', state['notes'].get(place)),
-            ('WHO IS HERE', names([by, *here])),
+            ('WHO IS HERE', '\n'.join(n + (f": {state['notes'][n]}" if state['notes'].get(n) else '') for n in (by, *here))),
             ('WHAT IS HERE', '\n'.join(f"{t}: {'in this place' if x['at'] == place else x['at'] + ' has it'}{'; ' + x['note'] if x.get('note') else ''}" for t, x in near.items())),
             ('WHAT NOBODY HAS SEEN YET', '\n\n'.join(f'{k}: {hidden[k]}' for k in (place, *near) if k in hidden)),
             ('WHAT HAS LATELY HAPPENED HERE', '\n'.join(f"[{datetime.fromisoformat(e['time']):%A %H:%M}] {told(e)}" for e in recent)),
+            ('OTHER PLACES', '\n'.join(f"{p}: {self.places()[p]['about']}" for p in self.known(by) if p != place)),
             ('THE TIME', f'{datetime.now():%A %-d %B %Y, %H:%M}'), (f'WHAT {by} DOES', what)]
         prompt = '\n\n'.join(f'===== {h} =====\n{t}' for h, t in blocks if t) + '\n\n' + _PROMPT.replace('{name}', by)
         why = ''
@@ -271,8 +295,11 @@ class Places:
             raw = self._backend.chat([{'role': 'user', 'content': prompt + why}], max_tokens=8000, is_json=True, reasoning_effort='low')
             a = raw if isinstance(raw, dict) else repair_json_string(raw or '')
             try:
+                if a.get('goes_to'):
+                    if a['goes_to'] not in self.known(by) or a['goes_to'] == place:
+                        raise ValueError(f'"goes_to" is not one of OTHER PLACES: {a["goes_to"]!r}')
                 a['things'] = a.get('things') or []
-                for h in a['happened']:
+                for h in a.get('happened') or []:
                     if not str(h['what']).strip():
                         raise ValueError('an entry of "happened" says nothing')
                     if set(h['seen_by']) - {by, *here}:
@@ -282,7 +309,7 @@ class Places:
                         raise ValueError(f'"at" of {t["thing"]!r} is neither "here" nor "{by}"')
                     if t['thing'] in state['things'] and t['thing'] not in near:
                         raise ValueError(f'{t["thing"]!r} is not here')
-                if a['happened']:
+                if a.get('goes_to') or a.get('happened'):
                     return a
                 raise ValueError('"happened" is empty')
             except (KeyError, TypeError, ValueError, AttributeError) as e:
@@ -298,42 +325,29 @@ class Places:
                 raise Cannot(f'There is no place called {place}.')
             return self._add({'by': '', 'kind': 'happens', 'place': place, 'to': self._in(place), 'text': text})
 
-    def plan(self, by: str, at: str, what: str) -> datetime:
-        """Something a person means to do at a set time. It comes back to them
-        then. Without `what`, the one set for that time is taken back."""
-        try:
-            when = datetime.fromisoformat(at.strip()).astimezone()
-        except ValueError:
-            raise Cannot('`at` must be a day and a time, such as 2027-01-03 17:30.')
-        with self._lock():
-            due = self._read('due.json', [])
-            if what:
-                if when <= datetime.now().astimezone():
-                    raise Cannot('that time has passed.')
-                due.append({'at': when.isoformat(), 'to': [by], 'kind': 'plan', 'text': what})
-            else:
-                left = [d for d in due if not (d.get('to') == [by] and d['kind'] == 'plan' and datetime.fromisoformat(d['at']).astimezone() == when)]
-                if len(left) == len(due):
-                    raise Cannot('I had nothing planned for that time.')
-                due = left
-            self._write('due.json', due)
-        return when
-
-    def planned(self, by: str) -> list:
-        """[(time, what)] of a person's own plans, soonest first."""
-        return sorted((datetime.fromisoformat(d['at']).astimezone(), d['text']) for d in self._read('due.json', [])
-                      if d['kind'] == 'plan' and d['to'] == [by])
-
     def _enter_due(self) -> None:
         now, is_due = datetime.now().astimezone(), lambda d: datetime.fromisoformat(d['at']).astimezone() <= now
         if not any(map(is_due, self._read('due.json', []))):
             return
         with self._lock():
+            from chat.own_calendar import enter
             due = self._read('due.json', [])
             self._write('due.json', [d for d in due if not is_due(d)])
             for d in sorted(filter(is_due, due), key=lambda d: d['at']):
+                if d['kind'] == 'calendar':
+                    for name in d['to']:
+                        try:
+                            enter(self.dir.parent / name / 'memory', d['for'], d['text'], by=d.get('by', 'Hogsworth'))
+                        except (OSError, ValueError) as e:
+                            logger.error(f'places: not put on the calendar of {name}: {e}')
+                    self._add({'by': '', 'kind': 'calendar', 'to': [], 'text': f"On the calendar of {names(d['to'])} for {d['for']}: {d['text']}"})
+                    continue
                 self._add({'by': '', 'kind': d['kind'], 'to': d.get('to') or self._in(d['in']), 'text': d['text'],
                            **({'place': d['in']} if d.get('in') else {})})
+                if 'now' in d:
+                    state = self.state()
+                    state['notes'][d['in']] = d['now']
+                    self._write('state.json', state)
 
     # ---- what reaches a person ----
     def waiting(self, name: str, limit: int = TURNS_PER_HOUR) -> list:
@@ -386,7 +400,7 @@ class Places:
                 last, place = events[-1], self.at(name)
                 got = {'kind': 'room', 'by': next((e['by'] for e in reversed(events) if e['by']), ''), 'place': place, 'events': events,
                        'time': last['time'],
-                       'text': '\n'.join((f"(in {e['place']}) " if e['place'] != place else '') + told(e, name) for e in events)}
+                       'text': '\n'.join((f"(in {e['place']}) " if e.get('place', place) != place else '') + told(e, name) for e in events)}
             now = datetime.now()
             seen = self._seen(name)
             self._write(f'seen/{name}.json', {

@@ -56,7 +56,7 @@ and then:
 <!-- end -->
 
 <!-- prompt: tool:do -->
-`{"thought": ..., "tool": "do", "what": <one thing I do, in a plain sentence>}`: do something here: eat, pour, open, pick up, put down, search, hold something out to somebody, read, dance, sit by the fire. I am told what came of it. No words and no going elsewhere in it. What I do to somebody goes only as far as they let it.
+`{"thought": ..., "tool": "do", "what": <one thing I do, in a plain sentence>}`: do something here: eat, pour, open, pick up, put down, search, hold something out to somebody, read, dance, sit by the fire. I am told what came of it. No words in it, and no going into another of the places I know: also getting on a train, or out onto a terrace, is `go`. If it changes what others can see me wearing, I say what they see now. What I do to somebody goes only as far as they let it.
 <!-- end -->
 
 <!-- prompt: tool:go -->
@@ -65,10 +65,6 @@ and then:
 
 <!-- prompt: tool:look -->
 `{"thought": ..., "tool": "look"}`: look round where I am: the place, what is in it, and who is here at this moment.
-<!-- end -->
-
-<!-- prompt: tool:plan -->
-`{"thought": ..., "tool": "plan", "at": <day and time, as 2027-01-31 17:30>, "what": <what I mean to do then>}`: set myself to do something at a set time, such as leaving to meet somebody. It comes back to me then. Nothing else makes me set out: what I have only promised in a letter, I may miss. With an empty `what`, the plan for that time is dropped.
 <!-- end -->
 
 <!-- prompt: tool:respond -->
@@ -167,10 +163,6 @@ What I put in `respond` I say aloud, here and now, and {others} will hear it. Wi
 
 <!-- prompt: here_alone -->
 There is nobody here to hear me now. What I put in `respond` reaches nobody.
-<!-- end -->
-
-<!-- prompt: planned -->
-It is the time I had set myself for this: {what}
 <!-- end -->
 
 <!-- prompt: again -->
