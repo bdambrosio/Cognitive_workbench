@@ -10,6 +10,7 @@ are merged.
 from __future__ import annotations
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Tuple
@@ -24,7 +25,7 @@ of at most six, most important first. Where two checks name the same problem, wr
 Always keep a problem that says something is not allowed or needs permission. Give each in at
 most three sentences, in plain words, with the words of the text that show it, and end it with
 how many of the checks named it, for example "(2 of 6)". Add nothing of your own. Reply with the
-list alone.
+list alone, or with the one word NONE if no check names a problem.
 
 """
 
@@ -43,20 +44,24 @@ def doubts(assignment: str, text: str, backend) -> Tuple[bool, str]:
             logger.warning("%s: the check failed: %s", name, e)
             return ""
         # The form asked for: a last heading PROBLEMS, then the list or NONE.
-        _, heading, problems = answer.rpartition("PROBLEMS")
-        if not heading:
+        heads = list(re.finditer(r"^\W*problems\W*?(?=$|\bnone\b)", answer, re.I | re.M))
+        if not heads:
             logger.warning("%s: the check gave no PROBLEMS heading", name)
-        return problems.strip(" \n*#:") if heading else ""
+        return answer[heads[-1].end():].strip(" \n*#:") if heads else ""
 
     names = ["FIT.md", "RULES.md"] * TIMES
     with ThreadPoolExecutor(len(names)) as pool:
         answers = [a for a in pool.map(check, names) if a]
     if not answers:
         return False, "The local model's check could not be made."
-    found = [a for a in answers if a.strip(". ").upper() != "NONE"]
+    def none(answer: str) -> bool:
+        return answer.strip(" .*").upper() == "NONE"
+
+    found = [a for a in answers if not none(a)]
     made = f"{len(answers)} of {len(names)} checks were made."
+    nothing = False, f"The local model's checks named no problem. {made}"
     if not found:
-        return False, f"The local model's checks named no problem. {made}"
+        return nothing
     joined = "\n\n".join(f"--- Check {n}\n{a}" for n, a in enumerate(found, 1))
     try:
         merged = ask(MERGE + f"There were {len(answers)} checks; {len(answers) - len(found)} "
@@ -64,4 +69,6 @@ def doubts(assignment: str, text: str, backend) -> Tuple[bool, str]:
     except Exception as e:                                       # noqa: BLE001
         logger.warning("merging the checks failed: %s", e)
         merged = ""
+    if none(merged):
+        return nothing
     return True, f"{merged or joined}\n\n{made}"

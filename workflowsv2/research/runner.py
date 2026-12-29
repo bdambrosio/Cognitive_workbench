@@ -61,6 +61,9 @@ PACKAGES = HERE / "packages"
 STEPS = 40
 #: A review is told how many steps are left once this few are.
 VERDICT_WARNING = 10
+VERDICT_WARNING_SECONDS = 10 * 60
+#: Heads what the last checks found, at the end of a delivered report.
+LAST_CHECKS = "## The last checks of this report"
 APPROACH_WORDS = 700
 SESSION_SECONDS = 45 * 60
 SCRIPT_LIMITS = {"seconds": 600, "memory_mb": 16384}
@@ -682,9 +685,12 @@ class Review(Session):
         self.serious: List[str] = []
 
     def step_note(self) -> str:
-        if self.ended or self.steps_left > VERDICT_WARNING:
+        seconds = self.deadline - time.monotonic()
+        if self.ended or (self.steps_left > VERDICT_WARNING
+                          and seconds > VERDICT_WARNING_SECONDS):
             return ""
-        return (f"\n\nNOTE: {self.steps_left} step(s) are left. A review that ends without "
+        return (f"\n\nNOTE: {self.steps_left} step(s) and {max(0, seconds) / 60:.0f} minute(s) "
+                "are left. A review that ends without "
                 "`verdict` is lost. Give your verdict on what you have checked, and say in "
                 "`checked` what you could not.")
 
@@ -806,13 +812,14 @@ def after_review(p: Project, state: Dict[str, Any], review: Review, model: str) 
         return
     state["correcting"] = False
     (p.dir / "REPORT.md").write_text(
-        report.rstrip() + "\n\n## The last checks of this report\n\nWhat they found has not "
+        report.rstrip() + f"\n\n{LAST_CHECKS}\n\nWhat they found has not "
         "been corrected in the text above.\n\n"
         f"### The reviewer ({model})\n\n" + (folder / "REVIEW.md").read_text()
         + (f"\n### Doubts of the model on this machine, which nobody has checked\n\n{doubts}" if doubts else ""))
     state.update(status="finished", reason=(
         f"delivered; the last check lists {len(review.serious)} serious problem(s)"
-        if review.serious else "delivered; the last check found no serious problem"))
+        if review.serious else "delivered; the reviewer's last check found no serious problem")
+        + ("; the local model has doubts, which are listed too" if state.get("doubted") else ""))
 
 
 def notify(p: Project, state: Dict[str, Any], limits: Dict[str, Any], started: datetime,
@@ -830,7 +837,8 @@ def notify(p: Project, state: Dict[str, Any], limits: Dict[str, Any], started: d
                 "Show him the page with `report`, which puts it on his canvas, and ask whether "
                 "the case it follows is what he meant and whether the work may go on. If it does "
                 "not match the case in your draft, point out the difference. Send his answer with "
-                "`message`; it is accepted only in a turn he begins after the page was shown.")
+                "`message` and `go_ahead`; it is accepted only in a turn he begins after the "
+                "page was shown.")
     elif state["status"] == "waiting":
         body = (f"has a question and does no work until it is answered:\n\n{state['question']}"
                 f"\n\nAnswer it with `message` if the answer lies within what you and Bruce "
@@ -923,6 +931,15 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
                 if stop and state["status"] == "stopped":
                     notify(p, state, limits, begun)
                 break
+            if state.get("approach") == "asked" and not unread(p, state):
+                # The page was handed in and the session then failed, or the
+                # project was restarted: the person has still to answer.
+                state["status"] = "waiting"
+                p.save(state)
+                notify(p, state, limits, begun)
+                break
+            if state.get("approach") == "asked":
+                state["approach"] = "doubted"
             number = state["open_session"] = state["sessions"] + 1
             p.save(state)
             messages = p.messages()
@@ -971,8 +988,9 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
             if kind is not Session:
                 after_review(p, state, session, model)
             else:
-                if len(messages) > state["messages_read"]:
-                    # The assignment has changed: the whole report is reviewed.
+                if len(messages) > max(state["messages_read"], state.get("answers_to", 0)):
+                    # A new instruction, not the answer to a question of the
+                    # worker's: the whole report is reviewed.
                     state["correcting"] = False
                 state.update(handoff=handoff, messages_read=len(messages))
                 # A report is reviewed once the worker has read everything
@@ -1002,9 +1020,11 @@ def run_project(p: Project, sessions: Optional[int] = None) -> str:
         held.close()
 
 
-def set_active(p: Project) -> bool:
+def set_active(p: Project, go_ahead: Optional[bool] = None) -> bool:
     """Mark a project that nothing is running as active. False when a
-    process holds it: it is active already."""
+    process holds it: it is active already. A project whose approach page
+    waits for the person stays so without `go_ahead`: True lets the work go
+    on, False has the worker revise the page and hand it in again."""
     held = p.lock()
     if held is None:
         return False
@@ -1013,8 +1033,12 @@ def set_active(p: Project) -> bool:
         p.pause_file.unlink(missing_ok=True)
         if state["status"] in ("finished", "stopped"):
             state["correcting"] = False
-        if state["status"] == "waiting" and state.get("approach") == "asked":
-            state["approach"] = "answered"
+        if state["status"] == "waiting":
+            if state.get("approach") == "asked":
+                if go_ahead is None:
+                    return True
+                state["approach"] = "answered" if go_ahead else "doubted"
+            state["answers_to"] = len(p.messages())
         state.update(status="active", reason="", without_result=0)
         p.save(state)
     finally:
@@ -1052,6 +1076,8 @@ def main() -> int:
             c.add_argument("--sessions", type=int, help="stop after this many")
         if cmd == "answer":
             c.add_argument("text")
+            c.add_argument("--revise", action="store_true",
+                           help="the approach page is wrong: have it revised and shown again")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("chat_loop").setLevel(logging.WARNING)
@@ -1072,7 +1098,7 @@ def main() -> int:
         p = Project(a.name)
         p.load()
         p.add_message(a.text)
-        print("Saved; the next session reads it." if not set_active(p) else
+        print("Saved; the next session reads it." if not set_active(p, not a.revise) else
               f"Saved, and {a.name} is active. Continue it with: runner.py run {a.name}, or "
               f"systemctl --user start research-projects")
     elif a.cmd == "pause":

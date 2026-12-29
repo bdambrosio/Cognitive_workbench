@@ -31,7 +31,7 @@ def call(tmp_path, monkeypatch):
         out = tool.react_invoke({"operation": operation, "name": name, **args},
                                 turn=during or turn())
         return out["status"], out["text"]
-    call.turn, call.started = turn, started
+    call.turn, call.started, call.tool = turn, started, tool
     call.project = lambda: tool.runner.Project("pump")
     return call
 
@@ -122,13 +122,40 @@ def test_the_approach_page_is_answered_only_in_a_later_turn_that_bruce_began(cal
     p.approach.write_text("I will read brochures.")
     p.approach_doubts.write_text("Brochures are not measurements.")
     p.save({**p.load(), "status": "waiting", "approach": "asked", "question": "Is it right?"})
-    assert call("message", text="Yes.")[0] == "error"          # he has not been shown it
+    yes = {"text": "Yes.", "go_ahead": True}
+    assert call("message", **yes)[0] == "error"                # he has not been shown it
     showing = call.turn()
     page = call("report", during=showing)[1]
     assert "I will read brochures." in page and "Brochures are not measurements." in page
-    assert call("message", during=showing, text="Yes.")[0] == "error"
-    assert call("message", during=call.turn("sensor:job-reports"), text="Yes.")[0] == "error"
+    assert call("message", during=showing, **yes)[0] == "error"
+    assert call("message", during=call.turn("sensor:job-reports"), **yes)[0] == "error"
     assert p.load()["status"] == "waiting"
-    assert call("message", text="No, measurements only.")[0] == "ok"
+    assert "go_ahead" in call("message", text="No, measurements only.")[1]
+    assert p.load()["status"] == "waiting"
+    assert call("message", text="Yes, measurements only.", go_ahead=True)[0] == "ok"
     assert p.load()["status"] == "active" and p.load()["approach"] == "answered"
     assert "measurements only" in p.assignment()[1]
+
+
+def test_a_message_sent_while_the_page_becomes_ready_is_not_taken_as_the_answer(call, monkeypatch):
+    call("draft", **PARTS)
+    call("start")
+    p = call.project()
+
+    def page_becomes_ready(text, backend):
+        p.save({**p.load(), "status": "waiting", "approach": "asked", "question": "Is it right?"})
+        return ""
+    monkeypatch.setattr(call.tool, "_private_details", page_becomes_ready)
+    assert call("message", during=call.turn("sensor:job-reports"), text="Use SI units.")[0] == "error"
+    assert p.load()["approach"] == "asked" and "SI units" not in p.assignment()[1]
+
+
+def test_a_long_report_is_cut_before_what_is_still_wrong_with_it(call):
+    call("draft", **PARTS)
+    call("start")
+    p = call.project()
+    p.save({**p.load(), "status": "finished", "reason": "delivered"})
+    (p.dir / "REPORT.md").write_text("It is 43 dBA. " + "x" * 60_000 + "\n\n"
+                                     + call.tool.runner.LAST_CHECKS + "\n\nThe distance was wrong.")
+    text = call("report")[1]
+    assert "It is 43 dBA." in text and "The distance was wrong." in text and len(text) < 45_000

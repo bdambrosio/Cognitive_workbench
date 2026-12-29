@@ -19,20 +19,25 @@ the corrections.
    for, and three times whether it keeps his rules. The worker revises the page once.
 3. The project then waits. Jill shows Bruce the page and the remaining doubts with
    `report`. His answer goes back with `message`, and only in a turn that he begins after
-   the page was shown.
-4. The report gets one full review and the same local check. If either names a problem,
-   there is one round of corrections, then a check of the corrections alone.
-5. The report is always delivered, with what is still wrong listed at its end.
-   "Accepted" and "refused" are gone.
-6. A new instruction from Bruce brings a full review again.
-7. A review may write longer answers, and is told when few steps are left.
+   the page was shown. The new argument `go_ahead` says what the answer was: true lets the
+   work go on, false has the page revised and shown to him again. No other message counts
+   as his answer.
+4. The report gets one full review and the same local check. If the reviewer finds a
+   serious problem or the local check names any, there is one round of corrections, then a
+   check of the corrections alone.
+5. After that the report is delivered whatever the last check finds, with what is still
+   wrong listed at its end. "Accepted" and "refused" are gone. A project that reaches its
+   limit of hours or sessions first stops without a delivered report, as now.
+6. A new instruction brings a full review again, and so does the message that restarts a
+   stopped project. The answer to a question of the worker's does not.
+7. A review may write longer answers, and is told when few steps or minutes are left.
 
 Projects begun before the change have no approach page and need none.
 
 ## What a test showed
 
 The same assignment was run again under these steps (85 minutes, 25 of them in a review
-that ended without a verdict, which item 7 is meant to prevent).
+that ended without a verdict, which item 7 makes less likely).
 
 - The local check found, on the approach page, that the user's logs would be read before
   he agreed. On the final report it found that effects were counted per firing where
@@ -43,6 +48,8 @@ that ended without a verdict, which item 7 is meant to prevent).
   and Bruce did not see it on the page, which was then about 3,000 words long.
 - The test had no `example` in its assignment, and came before the 700-word limit and
   item 7. Those have been run only with scripted models.
+- In the test every message counted as a yes. `go_ahead` was added after a fresh review of
+  the code showed that a message sent for another reason could count as his answer.
 
 ## Trial
 
@@ -56,6 +63,10 @@ For each, record:
 
 **Revert** if the page is shown for all three and changes nothing in any of them, if a
 project's work goes on without Bruce's answer, or if Bruce or Jill asks.
+
+**Known limit.** Every project now needs at least one `message`, and `message` is refused when
+the check for private details cannot be made: when the local model is down, or when Jill
+runs on a hosted model. The projects themselves need the local model too.
 
 **Stored state.** Nothing in Jill's memory changes. Each project's own folder gets new
 files and fields. After a revert, a project that waits for an answer to its page can be

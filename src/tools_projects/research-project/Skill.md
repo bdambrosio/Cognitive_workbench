@@ -1,6 +1,6 @@
 ---
 name: research-project
-description: Start and look after a research project, a separate process that works on one question for hours or days and has its report checked by a second model. For a question Bruce wants answered that is too large for `research` or a research dispatch. (1) Talk with him, over as many turns as it takes, until you know every part `draft` requires. If neither of you can say what answer would make him act differently, tell him it is not ready. (2) `draft` it; he sees the text on the canvas. End the turn by asking him to read it and say yes or what to change; tell him the hours, and that each review costs about 15 to 30 cents, one or two in all. "Write it up" is not a yes to a text he has not seen. (3) `start` it only after that yes; it is refused in the turn that made the draft and in a turn Bruce did not begin. You may suggest a project to him, never start one unasked. PRIVACY, the draft and every message can be read by a hosted model (DeepSeek at Fireworks) and the project searches the web, so leave out everything about Bruce's life, his family, others he knows and your conversations; write what is needed as a plain requirement. The project knows only what these texts say. (4) Before its main work it writes a one-page approach and waits: show him the page with `report`, and send his answer with `message` in a later turn that he begins. It reports to you when that page is ready, when it has a question, when it is correcting its report, and when it ends.
+description: Start and look after a research project, a separate process that works on one question for hours or days and has its report checked by a second model. For a question Bruce wants answered that is too large for `research` or a research dispatch. (1) Talk with him, over as many turns as it takes, until you know every part `draft` requires. If neither of you can say what answer would make him act differently, tell him it is not ready. (2) `draft` it; he sees the text on the canvas. End the turn by asking him to read it and say yes or what to change; tell him the hours, and that each review costs about 15 to 30 cents, one or two in all. "Write it up" is not a yes to a text he has not seen. (3) `start` it only after that yes; it is refused in the turn that made the draft and in a turn Bruce did not begin. You may suggest a project to him, never start one unasked. PRIVACY, the draft and every message can be read by a hosted model (DeepSeek at Fireworks) and the project searches the web, so leave out everything about Bruce's life, his family, others he knows and your conversations; write what is needed as a plain requirement. The project knows only what these texts say. (4) Before its main work it writes a one-page approach and waits: show him the page with `report`, and send his answer with `message` and `go_ahead` in a later turn that he begins. It reports to you when that page is ready, when it has a question, when it is correcting its report, and when it ends.
 args:
   operation: required string — `draft`, `start`, `status` (use it when Bruce asks how it goes), `message`, `pause` (takes effect when the current session ends, usually within 45 minutes) or `report` (the approach page while that waits for him, otherwise the latest report).
   name: the project's name, letters, digits and hyphens, for example `moe-routing`. Required, except that `status` without it lists every project.
@@ -12,6 +12,7 @@ args:
   example: for `draft`, required string — one made-up case of what he is asking about, from start to finish: how it arises, what happens, and what he would want the answer to say about it. It lets him see a misunderstanding before the work begins. Say that it is made up.
   background: for `draft`, optional string — sources, data, what is already known, what to leave out, and, if the project is to plan further work, the time, money and equipment available for that work.
   hours: for `draft`, whole number from 1 to 40, default 8 — the most hours it may run. For `message`, hours to add to that limit, which needs Bruce's yes.
+  go_ahead: for `message`, true or false, required when it answers the approach page — true if Bruce said the work may go on, with or without changes; false if he said the page is wrong and he wants to see a new one. "Yes, but leave out X" is true, with the change in `text`.
   text: for `message`, required string — an answer to its question, or an instruction, which becomes part of the assignment. A message to a project that is paused, stopped or finished starts it again, so that needs Bruce's yes too.
 ---
 
@@ -57,8 +58,9 @@ use `status` when Bruce asks.
   question as it understands it, what it will do, a made-up case of its own
   and what it may have misunderstood. A model on this machine has checked it,
   and the doubts that remain are shown with it. Show it to Bruce with
-  `report`, end the turn, and send his answer with `message` in a later turn
-  that he begins. The project does no work until then.
+  `report`, end the turn, and send his answer with `message` and `go_ahead`
+  in a later turn that he begins. The project does no work until then; if he
+  wants it dropped, send nothing.
 - **Another question.** Answer it with `message` when the answer lies within what
   you and Bruce agreed. Take it to him when it touches the scope, the limits
   or the purpose, or when it shows that the assignment missed something.
