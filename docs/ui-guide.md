@@ -63,10 +63,6 @@ WebSocket on `:8788` (`CANVAS_WS_PORT`) plus a localhost image proxy on
 `:8789` (`CANVAS_HTTP_PORT`). `--canvas-size`, `--canvas-pos` control
 the window.
 
-For viewing all of these from another machine, see
-[REMOTE_VIEWER_DESIGN.md](REMOTE_VIEWER_DESIGN.md) (`mirror.sh` tunnels
-:8787/:8788/:8789).
-
 ---
 
 ## Telegram bridge (`--telegram`)

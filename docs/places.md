@@ -61,6 +61,12 @@ Those who are present see it happen when somebody changes clothes or turns away.
 What somebody has on is also kept, and whoever meets them later sees it. How
 they sit or stand is not kept: it is out of date as soon as they move.
 
+A walk or an errand near by simply happens, and the person is back. For anywhere
+else, and for anything done there together, the place has to be on the list;
+otherwise `do` says that they did not find the way, which shows Bruce what is
+missing. Nobody takes anybody else along: those who stay see who sets out and
+where to, and follow or not.
+
 Places can be added at any time, by `/place NAME: DESCRIPTION` in `bruce.py` or
 by hand in `places.json`, which is read afresh each time. By hand a place can
 also have an owner, a time before which it is shut, and a list of who knows of
@@ -96,6 +102,10 @@ another is given one more turn, until something happens.
 Letters wait in the log while the world is stopped. Each person has at most 120
 such turns an hour; nothing else stops two people from answering each other for
 ever, and what is over the limit waits.
+
+What has reached a person comes before anything of their own: before an entry of
+their calendar or something on their mind gives them a turn, they take in what
+was waiting. A turn under way is not interrupted.
 
 A turn that a person starts, because something on their mind came round,
 reaches nobody unless they use `write`. It leaves memories only if they did.
@@ -180,7 +190,7 @@ only the orientation call reads; it is told never to pass it on. Until
 directly, Draconia said so. Changing only the text around the sheet did not
 help.
 
-None of the six can read this project. Draconia has a shell that sees only her
+None of them can read this project. Draconia has a shell that sees only her
 own scratch folder.
 
 ## Orientation

@@ -279,6 +279,19 @@ def test_what_is_agreed_comes_back_at_its_time_whoever_else_has_written_since(ha
     assert len(acting(hall)) == 2 and 'The lake, with Potter.\nI gave my word on this.' in acting(hall)[1]
 
 
+def test_what_has_reached_one_comes_before_anything_of_ones_own(hall, clock):
+    """Draconia read on for nine minutes beside Ron, who was talking to her:
+    an entry of her calendar had come before what he said."""
+    ron = hall.live('Ron')
+    agree(hall, ron, LAKE)
+    hall.world.letter('Potter', ['Ron'], 'I shall be late.')
+    hall.world.letter('Hermione', ['Ron'], 'Have you my book?')
+    clock('2027-01-03 16:00')
+    ron._handle_tick()
+    came = [next(w for w in ('I gave my word on this.', 'Have you my book?', 'I shall be late.') if w in t) for t in acting(hall)]
+    assert came == ['I shall be late.', 'Have you my book?', 'I gave my word on this.']
+
+
 @pytest.mark.parametrize('potter_is_there', [True, False])
 def test_a_quarter_of_an_hour_later_one_is_told_only_of_somebody_who_is_missing(hall, clock, potter_is_there):
     ron = hall.live('Ron')
@@ -288,6 +301,7 @@ def test_a_quarter_of_an_hour_later_one_is_told_only_of_somebody_who_is_missing(
     ron._handle_tick()
     if potter_is_there:
         hall.world.go('Potter', 'the lake')
+        wake(ron)       # he sees him come
     hall.read.clear()
     clock('2027-01-03 16:14')
     ron._handle_tick()

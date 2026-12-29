@@ -373,7 +373,20 @@ class PersonLoop(CalendarMixin, ChatLoop):
             memories and 'What I remember, with the day I kept it:\n' + '\n'.join(memories),
             letters and 'Letters I still have, and things said, that may bear on it, oldest first:\n' + '\n'.join(letters)]))
 
-    # ---- its calendar ----
+    # ---- what it starts by itself ----
+    #: One at a time: whatever comes meanwhile is next.
+    _AUTONOMOUS_FIRE_CAP = 1
+
+    def _handle_tick(self) -> None:
+        """What has reached a person comes before anything of their own. What
+        comes while this is taken in waits, or a lively room would keep them
+        from their own affairs for ever."""
+        new = lambda: [e['id'] for e in self._world.waiting(self.character_name) if e['kind'] != 'lull']
+        last = max(new(), default=0)
+        while any(i <= last for i in new()):
+            self._process_user_turn(_WORLD, '', False)
+        super()._handle_tick()
+
     def _fire_due_schedule(self) -> bool:
         return self._fire_due_calendar() or super()._fire_due_schedule()
 

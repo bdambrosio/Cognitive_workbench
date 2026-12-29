@@ -1272,9 +1272,13 @@ def main():
         except Exception:
             pass
 
-    # Wait for agent threads
+    # Each agent finishes its turn and the work that follows it, then saves.
+    # What is not saved when this process ends is lost.
+    print("\nFinishing what is under way and saving, for up to 3 minutes. "
+          "To stop at once instead, press Ctrl-C until it ends.", flush=True)
+    until = time.monotonic() + 180
     for t in threads:
-        t.join(timeout=10)
+        t.join(timeout=max(0, until - time.monotonic()))
         if t.is_alive():
             logger.warning(f"Agent thread {t.name} did not exit in time")
 

@@ -218,31 +218,29 @@ class Places:
 
     def go(self, by: str, to: str) -> None:
         with self._lock():
-            self._go(by, to)
+            old, place, state = self.at(by), self._way(by, to), self.state()
+            state['at'][by] = place
+            self._write('state.json', state)
+            self._went(by, old, place)
 
-    def _go(self, by: str, to: str, taking: dict = None, seen_on: str = '') -> None:
-        """`taking`, `seen_on`: things they took up, and what they put on or
-        off, in the act that takes them there."""
-        all_, old = self.places(), self.at(by)
+    def _way(self, by: str, to: str) -> str:
+        """The place that is meant, if they can go there now."""
         # By its whole name, or by what comes after the comma if only one has that.
         said = ' '.join(to.split()).strip(' .').casefold()
         found = [p for p in self.known(by) if p.casefold() == said] or [p for p in self.known(by) if p.casefold().partition(', ')[2] == said]
         place = found[0] if len(found) == 1 else ''
         if not place:
             raise Cannot(f'{to!r} is no place I know by that name. I know: ' + '; '.join(self.known(by)) + '.')
-        d = all_[place]
-        if place == old:
+        d = self.places()[place]
+        if place == self.at(by):
             raise Cannot('I am there already.')
         if d.get('opens') and datetime.now().astimezone() < (opens := datetime.fromisoformat(d['opens']).astimezone()):
             raise Cannot(f'it is not open before {opens:%A %-d %B, %H:%M}.')
         if d.get('of') not in (None, by) and self.at(d['of']) != place:
             raise Cannot('the door is shut, and nobody answers.')
-        state = self.state()
-        state['at'][by] = place
-        state['things'].update(taking or {})
-        if seen_on:
-            state['notes'][by] = seen_on
-        self._write('state.json', state)
+        return place
+
+    def _went(self, by: str, old: str, place: str) -> None:
         for where, what in ((old, f'{by} left.'), (place, f'{by} came in.')):
             self._add({'by': by, 'kind': 'go', 'place': where, 'to': self._in(where, by), 'text': what})
 
@@ -261,18 +259,22 @@ class Places:
                 now = self.state()
                 if not again and any(now['things'].get(t['thing']) != state['things'].get(t['thing']) for t in a['things']):
                     continue        # somebody else was quicker
-                things = {t['thing']: {'at': by if t['at'] == by else place, 'note': str(t.get('note') or '')} for t in a['things']}
-                if a.get('goes_to'):
-                    self._go(by, a['goes_to'], {t: x for t, x in things.items() if x['at'] == by}, str(a.get('seen_on') or ''))
-                    return f'{by} went to {self.at(by)}.'
-                now['things'].update(things)
-                for of, note in ((place, a.get('place_note')), (by, a.get('seen_on'))):
+                to = self._way(by, a['goes_to']) if a.get('goes_to') else ''
+                still = self.here(by)
+                # Whoever goes has with them what they took up. "here" could then mean either place.
+                now['things'].update({t['thing']: {'at': by if t['at'] == by else place, 'note': str(t.get('note') or '')}
+                                      for t in a['things'] if t['at'] == by or not to})
+                for of, note in ((place, '' if to else a.get('place_note')), (by, a.get('seen_on'))):
                     if note:        # nothing said about it changes nothing
                         now['notes'][of] = str(note)
+                if to:
+                    now['at'][by] = to
                 self._write('state.json', now)
-                still = self.here(by)
-                for h in a['happened']:
+                for h in a.get('happened') or []:
                     self._add({'by': by, 'kind': 'do', 'place': place, 'to': [n for n in here if n in h['seen_by'] and n in still], 'text': h['what']})
+                if to:
+                    self._went(by, place, to)
+                    return f'{by} went to {to}.'
                 return ' '.join(h['what'] for h in a['happened'])
 
     def _ask(self, by: str, what: str, place: str, state: dict, here: list, recent: list) -> dict:

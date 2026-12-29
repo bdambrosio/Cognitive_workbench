@@ -206,6 +206,17 @@ def test_what_is_taken_up_on_the_way_out_goes_along(castle):
     assert castle.at('Ron') == 'the terrace' and 'I have with me: the map' in castle.surroundings('Ron')
 
 
+def test_those_who_stay_see_how_somebody_goes(castle):
+    """All that Ron would have been shown of Luna setting off with him was
+    that she left."""
+    castle.go('Ron', 'the hall')
+    castle.go('Luna', 'the hall')
+    castle._backend = Says({'goes_to': 'the terrace', 'happened': [{'what': 'Luna held the door for Ron and went out to the terrace.', 'seen_by': ['Ron']}]})
+    castle.do('Luna', 'go out with Ron')
+    assert castle.take('Ron')['text'].splitlines()[-2:] == ['Luna held the door for Ron and went out to the terrace.', 'Luna left.']
+    assert castle.at('Ron') == 'the hall'
+
+
 def test_a_place_stays_as_it_is_when_an_act_says_nothing_of_it(castle):
     """The musicians a set event had put in the hall were gone after the next
     small thing anybody did there (rehearsal, 2026-12-29)."""

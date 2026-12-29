@@ -93,7 +93,6 @@ For the project itself — what it is, why, and a quick start — see the
 | Doc | |
 |---|---|
 | [RESOURCE_BROWSER.md](RESOURCE_BROWSER.md) | The standalone web resource browser |
-| [REMOTE_VIEWER_DESIGN.md](REMOTE_VIEWER_DESIGN.md) | Remote viewing via `mirror.sh` |
 
 ## Claims review practice
 
