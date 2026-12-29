@@ -159,3 +159,17 @@ def test_a_long_report_is_cut_before_what_is_still_wrong_with_it(call):
                                      + call.tool.runner.LAST_CHECKS + "\n\nThe distance was wrong.")
     text = call("report")[1]
     assert "It is 43 dBA." in text and "The distance was wrong." in text and len(text) < 45_000
+
+
+def test_every_tool_description_can_be_read_by_the_loader(caplog):
+    """A colon in the wrong place makes one unreadable, and the agent then
+    loses that tool with only a warning in the log."""
+    from chat.chat_loop import ChatLoop
+
+    class Host(ChatLoop):
+        def __init__(self):
+            self.character_name = "Tester"
+            self._tool_dirs = [str(d) for d in sorted(PATH.parents[2].glob("tools*")) if d.is_dir()]
+    found = Host()._discover_tools()
+    assert "go_ahead" in found["research-project"]["args"]
+    assert "yaml parse failed" not in caplog.text
