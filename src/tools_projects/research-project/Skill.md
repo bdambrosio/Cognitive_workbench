@@ -12,7 +12,7 @@ args:
   example: for `draft`, required string — one made-up case of what he is asking about, from start to finish: how it arises, what happens, and what he would want the answer to say about it. It lets him see a misunderstanding before the work begins. Say that it is made up.
   background: for `draft`, optional string — sources, data, what is already known, what to leave out, and, if the project is to plan further work, the time, money and equipment available for that work.
   hours: for `draft`, whole number from 1 to 40, default 8 — the most hours it may run. For `message`, hours to add to that limit, which needs Bruce's yes.
-  go_ahead: for `message`, true or false, required when it answers the approach page — true if Bruce said the work may go on, with or without changes; false if he said the page is wrong and he wants to see a new one. "Yes, but leave out X" is true, with the change in `text`.
+  go_ahead: for `message`, true or false, required when it answers the approach page — true if Bruce said the work may go on, with or without changes; false if he said the page is wrong and he wants to see a new one. "Yes, but leave out X" is true, with the change in `text`. If he has a doubt that he wants to talk over first, send nothing yet and talk with him.
   text: for `message`, required string — an answer to its question, or an instruction, which becomes part of the assignment. A message to a project that is paused, stopped or finished starts it again, so that needs Bruce's yes too.
 ---
 

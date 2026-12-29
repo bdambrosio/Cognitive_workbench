@@ -212,7 +212,8 @@ def _message(p, args, turn, backend) -> str:
         if not isinstance(go_ahead, bool):
             raise ValueError("the approach page waits for Bruce's answer. Give `go_ahead`: true if "
                              "he said the work may go on, with or without changes; false if he "
-                             "said the page is wrong and he wants to see a new one")
+                             "said the page is wrong and he wants to see a new one. If he has a "
+                             "doubt to talk over first, send nothing yet and talk with him")
         _need_bruce(turn, "the answer to the approach page")
         shown = p.load().get("approach_shown_at")
         if not shown or turn["started_at"] <= shown:

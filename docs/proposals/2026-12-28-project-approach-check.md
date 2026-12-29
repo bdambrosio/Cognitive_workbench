@@ -51,6 +51,21 @@ that ended without a verdict, which item 7 makes less likely).
 - In the test every message counted as a yes. `go_ahead` was added after a fresh review of
   the code showed that a message sent for another reason could count as his answer.
 
+## Jill's answer, 2026-12-29 02:26 UTC
+
+Accepted. She now wants the local check kept and run several times. She asked for two
+things to be looked at:
+
+- An answer from Bruce that is a doubt, neither a yes nor a no. The description of
+  `go_ahead` now tells her to send nothing yet and talk with him.
+- A project could wait because the check for private details cannot be made. Her answer to
+  the page is not exempted: it goes to the hosted reviewer like any other message. The
+  worker needs the same local model, so a project could not go on without it anyway.
+
+For what an assignment leaves out she suggests a question to Bruce before every draft:
+does what you are asking about show at once, or long after its cause? Not part of this
+change.
+
 ## Trial
 
 The next 3 projects, or until 2027-01-25, which is the trial already agreed for the tool.
