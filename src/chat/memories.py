@@ -100,6 +100,10 @@ def needed_memories_messages(agent: str, sender: str, previous_exchange: str,
 class MemoriesMixin:
     """Mixin for ChatLoop — moved verbatim from chat_loop.py."""
 
+    def _which_memories(self, sender: str, previous_exchange: str, message: str,
+                        texts: List[str]) -> List[Dict[str, str]]:
+        return needed_memories_messages(self.character_name, sender, previous_exchange, message, texts)
+
     # ------------------------------------------------------------------
     # Long-term memory — per-character "memories" Collection.
     # Notes carry kind=memory + entity; the Collection is FAISS-indexed so
@@ -419,12 +423,14 @@ class MemoriesMixin:
 
     def _remember(self, text: str, entity: str = "",
                   category: str = 'fact',
-                  polarity: str = 'positive') -> Optional[str]:
+                  polarity: str = 'positive',
+                  source_turn_seq: Optional[int] = None) -> Optional[str]:
         """Persist one memory string into the memories Collection. Returns
         the new note_id, or None on failure. `category` is one of
         _MEMORY_CATEGORIES; unknown values coerce to 'fact'. `polarity`
         is 'positive' (default) or 'negative' — negatives are explicit
-        rejections / dispreferences.
+        rejections / dispreferences. `source_turn_seq` is the turn it comes
+        from; by default the last one ended.
 
         Held under _faiss_lock for the FAISS-touching span (create_note
         indexes the new note, add_to_collection updates the memories
@@ -460,7 +466,7 @@ class MemoriesMixin:
                     'category': category,
                     'polarity': polarity,
                     'entity': entity,
-                    'source_turn_seq': getattr(self, '_turn_seq', None),
+                    'source_turn_seq': source_turn_seq or getattr(self, '_turn_seq', None),
                     'trigger': 'reflection',
                 })
                 return prior_id
@@ -482,7 +488,7 @@ class MemoriesMixin:
                         # can walk memory → reasoning_trace turn without
                         # the sidecar. (created_at is auto-stamped by
                         # create_note; passing it here was a silent drop.)
-                        "source_turn_seq": getattr(self, '_turn_seq', None),
+                        "source_turn_seq": source_turn_seq or getattr(self, '_turn_seq', None),
                     },
                 )
                 if not success or not note_id:
@@ -512,7 +518,7 @@ class MemoriesMixin:
                     'category': category,
                     'polarity': polarity,
                     'entity': entity,
-                    'source_turn_seq': getattr(self, '_turn_seq', None),
+                    'source_turn_seq': source_turn_seq or getattr(self, '_turn_seq', None),
                     'trigger': 'reflection',
                 }
                 if prior_id:
@@ -709,9 +715,8 @@ class MemoriesMixin:
         started = time.time()
         try:
             raw = self.backend.chat(
-                needed_memories_messages(self.character_name, sender,
-                                         previous_exchange, query,
-                                         [cands[j][0] for j in order]),
+                self._which_memories(sender, previous_exchange, query,
+                                     [cands[j][0] for j in order]),
                 max_tokens=4096, cot_profile='none') or ''
             answer = raw.rsplit('</think>', 1)[-1]
             body = answer[answer.find('{'):answer.rfind('}') + 1]

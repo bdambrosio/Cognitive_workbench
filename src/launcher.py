@@ -709,9 +709,12 @@ def run_agent(name: str, config: dict, runtime, tokenizer, shutdown_event: threa
     mode = config.get('mode', 'agent')
     if mode == 'chat':
         try:
-            from chat.chat_loop import ChatLoop
+            if (config.get('chat') or {}).get('person'):
+                from chat.person import PersonLoop as Loop
+            else:
+                from chat.chat_loop import ChatLoop as Loop
             logger.info(f"Starting chat thread: {name}")
-            loop = ChatLoop(character_name=name, character_config=config, shutdown_event=shutdown_event)
+            loop = Loop(character_name=name, character_config=config, shutdown_event=shutdown_event)
             loop.run()
         except Exception as e:
             logger.error(f"Chat {name} crashed: {e}")
@@ -763,6 +766,10 @@ def main():
                         help='Run every character on this hosted model: the name of a file '
                              'in measure/models/, without .yaml (default: the model the '
                              'scenario file sets)')
+    parser.add_argument('--world-name', default=None, metavar='NAME',
+                        help='Keep the characters\' lives in scenarios/NAME, for a scenario '
+                             'whose characters are people (docs/places.md). Make the folder '
+                             'first with src/places/worlds.py.')
     parser.add_argument('--characters', nargs='+', help='Override which characters to launch')
     parser.add_argument('--list-only', action='store_true', help='List characters and exit')
     parser.add_argument('--ui', action='store_true', help='Launch FastAPI web UI')
@@ -889,6 +896,22 @@ def main():
     if config_data.get('post_turn_workers') is not None:
         from chat.chat_loop import set_post_turn_workers
         set_post_turn_workers(int(config_data['post_turn_workers']))
+
+    given = config_data.get('characters') or {}
+    if any((c.get('chat') or {}).get('person') for c in (given.values() if isinstance(given, dict) else given)):
+        from places.worlds import WORLDS, hold
+        from places.places import NoWorld, Places
+        if not args.world_name:
+            parser.error(f"{args.config_file} needs --world-name: which world to run")
+        os.environ['CW_PLACES'] = str(WORLDS / args.world_name / 'world')
+        try:
+            Places()
+        except NoWorld as e:
+            parser.error(str(e))
+        world_in_use = hold(WORLDS / args.world_name)   # until the process ends  # noqa: F841
+        config_data['world_config'] = {'world_name': args.world_name}
+    elif args.world_name:
+        parser.error("--world-name is for a scenario whose characters are people")
 
     scenario_name = Path(args.config_file).stem
     llm_config = config_data.get('llm_config', {})

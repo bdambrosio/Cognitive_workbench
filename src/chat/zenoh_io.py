@@ -24,13 +24,6 @@ if _SRC_DIR not in sys.path:
 
 from chat.concerns import _snap_rhythm_hours  # noqa: E402
 from chat.background import HUMAN_SOURCES  # noqa: E402
-from utils.json_utils import is_marked  # noqa: E402
-
-#: The name Bruce's messages and the conversation with him are kept under.
-HUMAN_ENTITY = 'User'
-#: Added to a private message as the one it goes to reads it. Kept with the
-#: text, so that it is still known when the message is read again later.
-PRIVATE_NOTE = "marked private: Bruce's screens do not show it"
 
 logger = logging.getLogger('chat_loop')
 
@@ -172,7 +165,6 @@ class ZenohMixin:
         modality: Optional[str] = None
         hops_val: Any = 0
         xid_val: Any = ''
-        private = False
         if isinstance(content, str):
             try:
                 inner = json.loads(content)
@@ -182,7 +174,6 @@ class ZenohMixin:
                 modality = inner.get('modality')
                 hops_val = inner.get('hops', 0)
                 xid_val = inner.get('xid', '')
-                private = is_marked(inner.get('private'))
                 img = inner.get('image')
                 if isinstance(img, dict):
                     url = img.get('url')
@@ -227,8 +218,6 @@ class ZenohMixin:
             msg['image_url'] = image_url
         if modality:
             msg['modality'] = modality
-        if private:
-            msg['private'] = True
         # Hop count (0 = not agent-to-agent) and the exchange it belongs to.
         # A peer on an older build sends no xid; mint one, or the count
         # aliases onto whatever arrives next.
@@ -296,7 +285,7 @@ class ZenohMixin:
             logger.warning(f"[{self.character_name}] publish failed: {e}")
 
     def _publish_agent_message(self, peer: str, text: str, hops: int,
-                               xid: str, private: bool = False) -> None:
+                               xid: str) -> None:
         """Publish a message into a co-resident agent's sense_data inbox.
         Envelope matches the CLI's shape (inner-content JSON) so the
         receiving _on_sense_data needs no special case; `hops` counts the
@@ -310,15 +299,13 @@ class ZenohMixin:
                 f"cognitive/{peer}/sense_data")
             self._peer_pubs[peer] = pub
         inner = json.dumps({'source': self.character_name, 'text': text,
-                            'hops': hops, 'xid': xid,
-                            **({'private': True} if private else {})})
+                            'hops': hops, 'xid': xid})
         pub.put(json.dumps({'mode': 'text', 'content': inner}).encode('utf-8'))
         self._peer_exchanges[peer] = {
             'xid': xid, 'hops': hops, 'at': time.monotonic()}
 
     def _route_reply_to_peer(self, peer: str, reply: str,
-                             incoming_hops: int, incoming_xid: str,
-                             private: bool = False) -> None:
+                             incoming_hops: int, incoming_xid: str) -> None:
         """Deliver this turn's reply back to the agent that sourced it —
         the receiving half of an agent exchange (the sender's `respond`
         reaches its peer through here, not through agent-say). Stays on the
@@ -329,11 +316,6 @@ class ZenohMixin:
             logger.info(
                 f"[{self.character_name}] reply to agent {peer} NOT "
                 f"forwarded — hop budget ({self.hop_budget}) exhausted")
-            # In a shared world the exchange just ends. It was told so on
-            # this turn (prompts.py). Carried on, two friends went on saying
-            # goodbye (seen live 2026-12-27).
-            if getattr(self, '_lived_sensors', None):
-                return
             # Hand the undelivered leg to a concern rather than dropping
             # it. The turn is already over, so there is no observation
             # channel left to tell this agent its message went nowhere;
@@ -346,8 +328,7 @@ class ZenohMixin:
                     f"failed for {peer}: {e}")
             return
         try:
-            self._publish_agent_message(peer, reply, next_hops, incoming_xid,
-                                        **({'private': True} if private else {}))
+            self._publish_agent_message(peer, reply, next_hops, incoming_xid)
             logger.info(f"[{self.character_name}] reply routed to agent "
                         f"{peer} (hop {next_hops}/{self.hop_budget}, "
                         f"xid={incoming_xid})")
@@ -355,26 +336,7 @@ class ZenohMixin:
             logger.warning(
                 f"[{self.character_name}] reply routing to {peer} failed: {e}")
 
-    def _write_to_bruce(self, body: str, private: bool) -> str:
-        """A letter to Bruce from a character in a shared world, on a turn that
-        somebody else started. `respond` goes to whoever started the turn, so
-        a Potter asked by Draconia to send Bruce a note could not (seen live
-        2026-12-27)."""
-        if not body:
-            return "ERROR: `text` is empty — nothing to send."
-        if private:
-            return ("ERROR: not sent. What you write to Bruce goes to his screen, so it "
-                    "cannot be private. Send it without `private`, or leave it.")
-        if (getattr(self, '_current_turn', None) or {}).get('source') == HUMAN_ENTITY:
-            return ("ERROR: not sent. This turn is from Bruce, so what you put in "
-                    "`respond` goes to him.")
-        self.store.record_outgoing(HUMAN_ENTITY, body, act_type='say', close=False)
-        self._append_conversation_entry('out', HUMAN_ENTITY, body, meta='act=say close=False')
-        self._publish_say(body, trigger='letter')
-        return ("OK: sent to Bruce. If he answers, it arrives later as a new turn; "
-                "finish this turn normally.")
-
-    def _run_agent_say(self, to: str, text: str, private: bool = False) -> str:
+    def _run_agent_say(self, to: str, text: str) -> str:
         """ReAct `agent-say` backend: message a co-resident agent by name.
         Hop accounting: addressing the agent that sourced the CURRENT turn
         continues that exchange; addressing anyone else joins the live
@@ -383,8 +345,6 @@ class ZenohMixin:
         holding two interleaved conversations on 2026-08-17."""
         peers = getattr(self, '_peers', None) or []
         want = (to or '').strip().lower()
-        if want == 'bruce' and getattr(self, '_lived_sensors', None):
-            return self._write_to_bruce((text or '').strip(), private)
         target = next((p for p in peers if p.lower() == want), None)
         if target is None:
             return (f"ERROR: unknown agent {to!r}. Co-resident agents: "
@@ -410,8 +370,7 @@ class ZenohMixin:
                     f"would not be delivered. Let the exchange rest; if "
                     f"something important remains, tell the user instead.")
         try:
-            self._publish_agent_message(target, body, hops, xid,
-                                        **({'private': True} if private else {}))
+            self._publish_agent_message(target, body, hops, xid)
         except Exception as e:
             logger.warning(
                 f"[{self.character_name}] agent-say to {target} failed: {e}")

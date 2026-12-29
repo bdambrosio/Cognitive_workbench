@@ -123,69 +123,9 @@ class PromptsMixin:
     # Orientation pass (character_evaluator)
     # ------------------------------------------------------------------
 
-    def _lately(self, source: str, on_world_turns: bool = False) -> str:
-        """For a character in a shared world (chat.lived_sensors): where it is
-        and what it took in there lately. '' for others, and on a turn from
-        the world itself, which says so already."""
-        lived = getattr(self, '_lived_sensors', None)
-        if not lived or (source in lived and not on_world_turns):
-            return ''
-        try:
-            from places.places import Places
-            return Places().lately(self.character_name, source)
-        except Exception as e:
-            logger.error(f"[{self.character_name}] where-you-are section failed: {e!r}")
-            return ''
-
-    #: What the last orientation said of the body of a character in a shared
-    #: world, with the time. None until looked up in the last turn record.
-    _body: Optional[str] = None
-
-    def _lived_orientation(self, source: str, text: str) -> str:
-        """Orientation for a character in a shared world: src/places/orientation.py."""
-        from places import orientation as o
-        from places.places import Places
-        from utils.json_utils import repair_json_string
-        if self._body is None:
-            last = next((r for r in reversed(self._load_reasoning_records())
-                         if o.body_in(r.get('orientation'))), None)
-            self._body = '' if last is None else (
-                f"{datetime.fromisoformat(last['ts']).astimezone():%A %-d %B, %H:%M}: {o.body_in(last['orientation'])}")
-        own = source == self.character_name or source in self._lived_sensors
-        recent = self._build_dialog(source, limit=3)[:-1] if not own else []
-        now = datetime.now().astimezone()
-        system, user = o.messages(
-            who=self.persona, machinery=self.self_model,
-            on_mind=[str((n.get('properties') or {}).get('content') or '').strip()
-                     for _i, n, _a in self._iter_active_agent_concerns()],
-            view=self._companion_for_turn(source)[1], writer='Bruce' if source == 'User' else source,
-            lately=self._lately(source, on_world_turns=True), did=Places().did(self.character_name),
-            exchange='\n'.join(f"{t['source']}: {t['text']}" for t in recent),
-            body=self._body, now=f'{now:%A %-d %B %Y, %H:%M}', text=text)
-        ask = self._make_llm_callable('triage', reasoning_effort=self._reasoning_effort)
-        for _attempt in range(2):
-            result = ask(messages=[system, user], max_tokens=1024, is_json=True)
-            answer = result.text if result.success else None
-            answer = answer if isinstance(answer, dict) else repair_json_string(str(answer or ''))
-            if isinstance(answer, dict):
-                break
-            logger.warning(f'[{self.character_name}] orientation gave no usable answer: {str(result.text)[:300]!r}')
-        else:
-            return ''
-        block = o.render(answer)
-        if o.body_in(block):
-            self._body = f'{now:%A %-d %B, %H:%M}: {o.body_in(block)}'
-        return block
-
     def _orientation_summary(self, source: str, text: str) -> str:
         if not self.orientation_enabled:
             return ''
-        if getattr(self, '_lived_sensors', None):
-            try:
-                return self._lived_orientation(source, text)
-            except Exception as e:
-                logger.error(f'[{self.character_name}] orientation failed: {e!r}')
-                return ''
         try:
             from character_evaluator import evaluate, build_orientation_summary
             # The new message is the last of the three and is dropped below.
@@ -455,21 +395,6 @@ class PromptsMixin:
                     + " | " + str((nt.get('properties') or {}).get('instruction')
                                   or '').strip().replace('\n', ' ')
                     for n, nt, _a in personal))
-        if getattr(self, '_lived_sensors', None):
-            # What a person has on their mind, without the queue behind it.
-            # The Note_N stays: `retire` and `revise` need it.
-            lines = []
-            for nid, text, _act, props in agent_concerns:
-                lines.append(f"- {str(text).strip()} ({nid})")
-                instr = str((props or {}).get('instruction') or '').strip()
-                if instr:
-                    lines.append(f"    When I come back to it: {instr}")
-            lines += [f"- {str((nt.get('properties') or {}).get('content') or nt.get('text', '')).strip()} ({n})"
-                      for n, nt, _a in standing]
-            return ("## What is on my mind\n"
-                    "Some of it I come back to by myself, when it has waited long enough. "
-                    "The Note_N is for the tools and is never said aloud.\n\n"
-                    + "\n".join(lines) + personal_text)
         ranked_text = ("\n".join(ac_lines) if ac_lines
                        else "(no fire-capable concern is active)")
         return (
@@ -501,20 +426,13 @@ class PromptsMixin:
         moved out: ReAct supplies its own JSON-emit directive in
         _build_react_system_prompt. There is no non-ReAct chat path now."""
         parts: List[str] = []
-        # A character in a shared world (chat.lived_sensors) is a person there.
-        # Headings that call its life a configuration made it take that life
-        # for a part it was playing (Bruce, 2026-12-28).
-        lived = bool(getattr(self, '_lived_sensors', None))
-        parts.append(f"You are {self.character_name}." if lived else
-                     f"You are {self.character_name}, speaking in first person.")
+        parts.append(f"You are {self.character_name}, speaking in first person.")
         if self.persona:
-            parts.append(("## Who I am\n" if lived else
-                          "## Persona (from character config)\n") + self.persona)
+            parts.append("## Persona (from character config)\n" + self.persona)
         if self.self_model:
             parts.append("## Self-model (from character config; what I am, not who)\n" + self.self_model)
         if self.capabilities:
-            parts.append(("## What I have at hand\n" if lived else
-                          "## Capabilities (from character config; chat-only mode)\n") + self.capabilities)
+            parts.append("## Capabilities (from character config; chat-only mode)\n" + self.capabilities)
         # The workflow document, verbatim. Placed after capabilities and
         # before the varying blocks (recall, concerns, setting) so it sits in
         # the stable prefix the KV cache hits on — see react.py's
@@ -577,25 +495,20 @@ class PromptsMixin:
         external_repo = self._get_external_repo()
         if external_repo is not None:
             parts.append(
-                f"## A project I can read\n`{external_repo}`, with inspect_external." if lived else
                 f"## External repo (bound for this session)\n"
                 f"She can also navigate the project repo at `{external_repo}` "
                 f"via the inspect_external tool — same list/read/grep "
                 f"primitives as inspect, different geofence. This is reading "
                 f"an external codebase as documentation, not introspection.")
         if self.setting:
-            parts.append(("## The world I live in\n" if lived else
-                          "## Setting (from character config)\n") + self.setting)
+            parts.append("## Setting (from character config)\n" + self.setting)
         # Not keyed on `source` directly: an autonomous fire's source is
         # the character's own name, and looking that up returned nothing
         # — see chat_loop._companion_for_turn for what that cost.
         companion_entity, companion = self._companion_for_turn(source)
         if companion:
             parts.append(
-                (f"## What I make of {'Bruce' if companion_entity == 'User' else companion_entity} "
-                 "(as things stand; I may be wrong)\n" if lived else
-                 f"## Companion model of {companion_entity} (rolling LLM reflection; fair-witness texture, not a brief to flatter)\n")
-                +
+                f"## Companion model of {companion_entity} (rolling LLM reflection; fair-witness texture, not a brief to flatter)\n"
                 f"{companion}"
             )
         # User concerns sit adjacent to companion — they're a structured
@@ -710,16 +623,7 @@ class PromptsMixin:
                 for t in items:
                     body_lines.append(f"- {t}")
 
-            if body_lines and lived:
-                parts.append(
-                    "## What comes back to me\n"
-                    "Memories of mine that this brings to mind, with the day I "
-                    "kept each one. `[avoid]` marks something that was refused "
-                    "or disliked. One marked `[flagged]` may be put right by a "
-                    "later one, shown under it. The Note_N is for the `memory` "
-                    "tool and is never said aloud.\n\n"
-                    + "\n".join(re.sub(r'  \[emb [^\]]*\]', '', ln) for ln in body_lines))
-            elif body_lines:
+            if body_lines:
                 parts.append(
                     "## Recalled memories (semantic match against everything "
                     "I have remembered — across all my conversations, not "
@@ -765,7 +669,7 @@ class PromptsMixin:
                        if runner_up and recall and len(recall[0]) > 5
                        and recall[0][5] else "")
                 )
-        elif getattr(self, '_recall_read_none_kept', None) and not lived:
+        elif getattr(self, '_recall_read_none_kept', None):
             # Without this she cannot tell "nothing was needed" from "the
             # lookup did not run" (her request, 2026-12-08).
             parts.append(
@@ -783,7 +687,6 @@ class PromptsMixin:
             self._counterpart_for_turn(source), '').strip()
         if disc:
             parts.append(
-                "## What is agreed between us\n" + disc if lived else
                 "## Shared premises and standing decisions (from periodic reflection)\n"
                 "These are the operating premises and decisions both parties "
                 "have accepted across this conversation. Each one still governs "
@@ -819,13 +722,7 @@ class PromptsMixin:
         react = (
             f"\n\n## Now (system clock)\n{now_str}\n"
             "\n"
-            + ("## How I do things\n"
-               "What follows is practical: what is at hand, and the form in "
-               "which each thing is done. In it, `the user` is Bruce and `agent` "
-               "is any of the people I know. The names and forms are only how "
-               "a thing gets done. I do not think of myself in those words or "
-               "speak of them.\n"
-               if getattr(self, '_lived_sensors', None) else "## ReAct Tool Loop\n") +
+            "## ReAct Tool Loop\n"
             "Each emission is ONE JSON action object — nothing else. Prose "
             "around the JSON is discarded and the loop will retry. Output "
             "begins with `{` and ends with `}`.\n"
@@ -948,19 +845,6 @@ class PromptsMixin:
         interrupted = getattr(self, '_interrupted_note', None)
         if interrupted:
             parts.append(interrupted)
-            parts.append("")
-        lately = PromptsMixin._lately(self, source)
-        if lately:
-            parts.append(f"## Where you are\n{lately}")
-            if source in (getattr(self, '_peers', None) or []):
-                last = getattr(self, '_current_turn_hops', 0) >= self.hop_budget
-                parts.append(
-                    f"This exchange with {source} ends here for now: what you put in "
-                    "respond is not sent. If something still needs saying, write "
-                    "another time." if last else
-                    f"What you put in respond is sent to {source}. When nothing more "
-                    "needs saying, end with an empty respond, and nothing is sent. A "
-                    "goodbye needs no answer.")
             parts.append("")
         # Name the source. With co-resident agents "user input" was a
         # false label on every peer turn — the one field naming who is
@@ -1086,10 +970,6 @@ class PromptsMixin:
                 rec, full=(idx in full_idxs)))
         if not sections:
             return ''
-        if getattr(self, '_lived_sensors', None):
-            return ("## What I have lately thought and done\n"
-                    "What concerned somebody else is given in one line.\n"
-                    + "\n\n".join(sections))
         return ("## Recent reasoning (my own ReAct traces from prior turns — "
                 "per-turn orientation, concerns, recall, input, working "
                 "log, and raw response. Each trace is headed by who its "

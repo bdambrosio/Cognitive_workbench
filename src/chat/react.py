@@ -31,7 +31,7 @@ if _SRC_DIR not in sys.path:
 _REPO_ROOT = os.path.dirname(_SRC_DIR)
 
 from chat.background import NEVER_IN_A_LIMITED_TURN  # noqa: E402
-from utils.json_utils import (is_marked, repair_json_string,  # noqa: E402
+from utils.json_utils import (repair_json_string,  # noqa: E402
                               unparseable_action_note)
 
 logger = logging.getLogger('chat_loop')
@@ -118,6 +118,22 @@ class ReactMixin:
     # start. The loop reads it between steps: a model call or a tool that
     # is running finishes first.
     _interrupt_requested: bool = False
+
+    # Texts of the loop that chat/person.py words for a person.
+    _REACT_TRAILER = "\n## End of working log\n\nEmit next action:"
+    _BUDGET_NOTE = (
+        "iteration {n} of {of} — the action "
+        "budget is nearly exhausted. If the remaining work will "
+        "not fit, do NOT start anything new: emit `yield` NOW "
+        "with a self-contained `next` (what is done, what "
+        "remains, every specific already found) so a follow-up "
+        "run continues the work. If the work is done, `respond`.")
+
+    def _unreadable_note(self, truncated: bool) -> str:
+        return unparseable_action_note(truncated)
+
+    def _yield_without_words(self, next_slice: str) -> str:
+        return f"(continuing in the background: {next_slice})"
 
     def _interrupted_exit(self, i: int, log: List[Tuple[str, str]],
                           iters: List[Dict[str, Any]]
@@ -413,11 +429,6 @@ class ReactMixin:
                     'with the document as it stands.\n' + text)
         return 'OK: ' + text
 
-    def _is_private(self, action: Dict[str, Any]) -> bool:
-        """Whether an action carries the private mark. Only characters in a
-        shared world have it (chat.lived_sensors)."""
-        return bool(getattr(self, '_lived_sensors', None)) and is_marked(action.get('private'))
-
     def _emit_status(self, msg: str) -> None:
         """Overwrite the current terminal line with a transient status.
         No-op when stdout isn't a TTY (logs / piped output) — printed
@@ -521,7 +532,7 @@ class ReactMixin:
         # A closing header, mirroring the opening one, is the whole fix. It
         # preserves the store-and-append discipline above (appended once, at
         # the end, so the cached prefix is untouched).
-        trailer = "\n## End of working log\n\nEmit next action:"
+        trailer = self._REACT_TRAILER
 
         def _append_log(label: str, content: str) -> None:
             """Lockstep append: list and string grow together. The string
@@ -587,14 +598,8 @@ class ReactMixin:
                     "this turn. Do not start anything new: `respond` now with "
                     "what you have, and say what you did not get to.")
             elif i == REACT_MAX_ITERS - 3:
-                _append_log(
-                    'NOTE',
-                    f"iteration {i + 1} of {REACT_MAX_ITERS} — the action "
-                    "budget is nearly exhausted. If the remaining work will "
-                    "not fit, do NOT start anything new: emit `yield` NOW "
-                    "with a self-contained `next` (what is done, what "
-                    "remains, every specific already found) so a follow-up "
-                    "run continues the work. If the work is done, `respond`.")
+                _append_log('NOTE', self._BUDGET_NOTE.format(
+                    n=i + 1, of=REACT_MAX_ITERS))
             # Emit one parseable action. A malformed/truncated emission is
             # retried here WITHOUT consuming this action iteration (bounded by
             # REACT_MAX_FORMAT_RETRIES) — a format stumble shouldn't cost a
@@ -693,7 +698,7 @@ class ReactMixin:
                     f"(finish={self.backend.last_finish_reason}): {raw[:160]!r}")
                 self._emit_status('parse failed, retrying…')
                 self._affect.incr_llm_retry()
-                _append_log('NOTE', unparseable_action_note(truncated))
+                _append_log('NOTE', self._unreadable_note(truncated))
                 iters[-1]['appended'] = log[pre_log_len:]
 
             if action is None:
@@ -712,15 +717,7 @@ class ReactMixin:
                 return self._interrupted_exit(i, log, iters)
 
             tool = action.get('tool')
-            # A private answer to somebody who is not a character would be
-            # shown to them; it is refused below and the character told.
-            to_peer = source in (getattr(self, '_peers', None) or [])
-            private = self._is_private(action)
-            unprivate = (tool == 'respond' and private and not to_peer
-                         and bool(str(action.get('text') or '').strip()))
-            if tool == 'respond' and not unprivate:
-                if to_peer and 'private' in action:
-                    self._turn_private = private
+            if tool == 'respond':
                 text = self._resolve_react_value(action.get('text', ''), log)
                 logger.info(f"[{self.character_name}] ReAct iter {i+1}: respond ({len(text)} chars)")
                 # Published beside the reply for the desktop popups
@@ -742,8 +739,7 @@ class ReactMixin:
                 # canvas page request a URL chosen by whoever wrote the
                 # mail the turn read.
                 if (not did_display and text and text.strip()
-                        and not self._turn_is_limited()
-                        and not (to_peer and self._turn_private)):
+                        and not self._turn_is_limited()):
                     try:
                         self._canvas.set_content(text, fmt='markdown')
                     except Exception as e:
@@ -768,7 +764,7 @@ class ReactMixin:
                     if not text.strip() and source != self.character_name:
                         # A user is waiting on this turn — never hand them
                         # "(no reply)". State the handoff plainly.
-                        text = f"(continuing in the background: {next_slice})"
+                        text = self._yield_without_words(next_slice)
                     self._react_yield_next = next_slice
                     logger.info(
                         f"[{self.character_name}] ReAct iter {i+1}: yield "
@@ -783,7 +779,7 @@ class ReactMixin:
             # giant payloads in the publisher state. Sort keys so equivalent
             # actions hash the same regardless of dict ordering.
             _tool_args_sig = json.dumps(
-                {} if private else {k: v for k, v in action.items() if k != 'tool'},
+                {k: v for k, v in action.items() if k != 'tool'},
                 sort_keys=True, default=str)[:200]
             self._affect.set_tool(tool, args_sig=_tool_args_sig)
             if tool == 'recall':
@@ -807,17 +803,13 @@ class ReactMixin:
             # New tools must follow the same convention. See src/chat/
             # CLAUDE.md for the author-facing rule.
             # ----------------------------------------------------------
-            if unprivate:
-                obs = ("ERROR: not sent. What you put in respond on this turn goes to "
-                       "Bruce's screen, so it cannot be private. Send it without "
-                       "`private`, or end with an empty respond.")
-            elif tool in _REACT_TOOLS and tool != 'respond' and \
+            if tool in _REACT_TOOLS and tool != 'respond' and \
                     tool in set(getattr(self, '_omitted_tools', None) or []):
                 # A built-in this character omits (scenario `omitted_tools`).
                 # The catalog already leaves it out; this stops it running
                 # when the model emits it anyway, as discovered tools are
                 # stopped by _resolve_discovered_tool_name.
-                obs = f"ERROR: {tool!r} is not one of your tools"
+                obs = self._omitted_tool(tool)
             elif self._turn_refuses_tool(tool):
                 # A schedule item limited this turn's tools
                 # (chat/background.py). Checked before every branch below,
@@ -875,7 +867,7 @@ class ReactMixin:
             elif tool == 'agent-say':
                 to = str(action.get('to') or '')
                 msg_text = self._resolve_react_value(action.get('text', ''), log)
-                obs = self._run_agent_say(to, msg_text, private=private)
+                obs = self._run_agent_say(to, msg_text)
             elif tool == 'mint':
                 obs = self._run_mint(
                     self._resolve_react_value(action.get('text', ''), log),
@@ -981,25 +973,7 @@ class ReactMixin:
                         self._step_sources[binding] = srcs
                     self._pending_tool_meta = None
             else:
-                # Tool list shown to the model on bad emission. Built-ins
-                # are stable; the discovered set comes from the registry.
-                builtin = ["process_text", "recall", "inspect", "security",
-                           "justify", "concern-state", "retire", "revise", "note", "collection", "memory",
-                           "dispatch", "research", "task",
-                           "actions", "display", "respond"]
-                if self._get_external_repo() is not None:
-                    builtin.insert(builtin.index("inspect") + 1, "inspect_external")
-                if getattr(self, '_peers', None):
-                    builtin.insert(builtin.index("display"), "agent-say")
-                if (getattr(self, '_current_turn', None) or {}).get('kind') == 'user':
-                    builtin.insert(builtin.index("display"), "mint")
-                # Omitted tools must not appear here either — this branch is
-                # exactly where an omitted tool lands, and listing it back
-                # would invite the retry it was dropped to prevent.
-                _omitted = set(getattr(self, '_omitted_tools', None) or [])
-                discovered = sorted(set(self._discovered_tools) - _omitted)
-                avail = ", ".join([b for b in builtin if b not in _omitted] + discovered)
-                obs = f"ERROR: unknown tool {tool!r}; available: {avail}"
+                obs = self._unknown_tool(tool)
 
             # Name the step's tool even when it carried no structured
             # metadata. `justify` derives mediation from tool_meta, so a
@@ -1030,6 +1004,30 @@ class ReactMixin:
         self._clear_status()
         self._affect.exit_loop()
         return reply, log, iters, 'max_iters'
+
+    def _omitted_tool(self, tool: str) -> str:
+        return f"ERROR: {tool!r} is not one of your tools"
+
+    def _unknown_tool(self, tool: Any) -> str:
+        # Tool list shown to the model on bad emission. Built-ins
+        # are stable; the discovered set comes from the registry.
+        builtin = ["process_text", "recall", "inspect", "security",
+                   "justify", "concern-state", "retire", "revise", "note", "collection", "memory",
+                   "dispatch", "research", "task",
+                   "actions", "display", "respond"]
+        if self._get_external_repo() is not None:
+            builtin.insert(builtin.index("inspect") + 1, "inspect_external")
+        if getattr(self, '_peers', None):
+            builtin.insert(builtin.index("display"), "agent-say")
+        if (getattr(self, '_current_turn', None) or {}).get('kind') == 'user':
+            builtin.insert(builtin.index("display"), "mint")
+        # Omitted tools must not appear here either — this branch is
+        # exactly where an omitted tool lands, and listing it back
+        # would invite the retry it was dropped to prevent.
+        _omitted = set(getattr(self, '_omitted_tools', None) or [])
+        discovered = sorted(set(self._discovered_tools) - _omitted)
+        avail = ", ".join([b for b in builtin if b not in _omitted] + discovered)
+        return f"ERROR: unknown tool {tool!r}; available: {avail}"
 
     def _subagent_traces_dir(self) -> 'Path':
         """Where the active-recall subagent writes its per-call traces.

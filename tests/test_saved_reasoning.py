@@ -15,8 +15,7 @@ from chat.chat_loop import ChatLoop  # noqa: E402
 
 @pytest.mark.parametrize('chat, in_log, in_file', [
     ({}, True, False),                                                       # Jill
-    ({'lived_sensors': {'surroundings': 'recall'}}, False, False),            # has not been asked
-    ({'lived_sensors': {'surroundings': 'recall'}, 'save_reasoning': True}, False, True),
+    ({'save_reasoning': True}, False, True),                                 # a person in scenarios/draconia.yaml
 ])
 def test_reasoning_goes_only_where_the_character_was_told(tmp_path, monkeypatch, caplog, chat, in_log, in_file):
     monkeypatch.setattr(ChatLoop, '_memory_dir', lambda self: tmp_path)

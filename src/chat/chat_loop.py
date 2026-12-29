@@ -85,7 +85,7 @@ from chat.background import BackgroundMixin, HUMAN_SOURCES  # noqa: E402
 from chat.inbox import PersonFirstInbox  # noqa: E402
 from chat.actions import ActionsMixin  # noqa: E402
 from chat.notes import NotesMixin  # noqa: E402
-from chat.zenoh_io import ZenohMixin, AGENT_HOP_BUDGET, PRIVATE_NOTE  # noqa: E402
+from chat.zenoh_io import ZenohMixin, AGENT_HOP_BUDGET  # noqa: E402
 
 
 logger = logging.getLogger('chat_loop')
@@ -427,24 +427,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # state. Off by default; opt-in via scenario YAML for harnesses like
         # bench/introspective_fidelity that need deterministic ordering.
         self.benchmark_mode = bool((character_config.get('chat') or {}).get('benchmark_mode', False))
-        # Sensors whose reports are things the character lives through in a
-        # shared world, not data pushed at it: {sensor name: 'recall' or
-        # 'recall_and_save'}. Memories are shown on these turns, and the chat
-        # reflection, which looks for facts about a user, does not run. With
-        # 'recall_and_save', what stays with the character is saved after the
-        # turn. Empty (the default): every sensor is data.
-        self._lived_sensors: Dict[str, str] = {
-            SENSOR_SOURCE_PREFIX + str(k): v for k, v in
-            ((character_config.get('chat') or {}).get('lived_sensors') or {}).items()}
-        for k, v in self._lived_sensors.items():
-            if v not in ('recall', 'recall_and_save'):
-                raise ValueError(f"chat.lived_sensors: {k} is {v!r}; it must be "
-                                 "'recall' or 'recall_and_save'")
-        # The model's reasoning of a character in a shared world stays out of
-        # the run log. `chat.save_reasoning: true` keeps it in the character's
-        # own memory folder instead; set it only with the character's consent.
+        # `chat.save_reasoning: true` keeps the model's reasoning in the
+        # character's own memory folder instead of the run log.
         self._saves_reasoning = bool((character_config.get('chat') or {}).get('save_reasoning', False))
-        if self._lived_sensors or self._saves_reasoning:
+        if self._saves_reasoning:
             self.backend.reasoning_sink = self._take_reasoning
         # Autonomous concern firing (Phase C). Off by default so existing
         # benchmarks and chat scenarios behave identically — only flips on
@@ -816,9 +802,6 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
     # at class level so it exists however the object was constructed —
     # several tests build a ChatLoop without running __init__.
     _pending_turn_seq: Optional[int] = None
-    # Whether the message being answered was marked private by its sender.
-    _came_private: bool = False
-    _turn_private: bool = False
     # One line about a turn a person stopped with Esc: how many steps it
     # completed and which tools they ran. Shown in the prompt of each later
     # turn until a turn from a person runs to its end (Jill's request,
@@ -860,10 +843,6 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 lines.append(f"- **{label}: LIVE** ({base}) — {meaning}")
                 live.add(label)
             except Exception:
-                # A character in src/places is in a shared world, and would
-                # read here that the shared world is not running.
-                if getattr(self, '_lived_sensors', None):
-                    continue
                 lines.append(f"- {label}: not running — those tools will "
                              f"report the bridge is offline.")
         # The ChatterBot head is not an HTTP surface: it is live when its
@@ -2211,8 +2190,6 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 'working_log': working_log,
                 'raw_response': final_response or '',
             }
-            if self._turn_private and source in (getattr(self, '_peers', None) or []) and final_response not in ('', '(no reply)', None):
-                record['private'] = True
             # Harness provenance the turn was told about itself: which
             # commit it is running and what body it has, both injected into
             # the system prompt at session start. Recorded because claim
@@ -2341,10 +2318,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # sample of 16 of the other 76, 12 recorded only that an email
             # had arrived. `silent` is passed in because this job runs
             # after the turn, when a later turn may have begun.
-            if source in getattr(self, '_lived_sensors', {}):
-                if self._lived_sensors[source] == 'recall_and_save':
-                    _stage('what_stays', self._remember_what_passed, source)
-            elif from_sensor:
+            if from_sensor:
                 _stage('reflection', self._reflect_and_remember, source,
                        HUMAN_COUNTERPART, not silent)
             else:
@@ -2416,9 +2390,6 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         self._affect.set_mode('thinking')
         self._minted_this_turn = False          # the `mint` action: one per turn
         self._turn_popup: Optional[str] = None  # `respond`'s `popup` field
-        # Whether this turn's answer to another character is private: as its
-        # `private` field says, and without one, as the message answered was.
-        self._turn_private = self._came_private
         # Background results finished since the last turn, delivered in this
         # one and no other (chat/background.py).
         self._background_turn_results = self._take_background_results()
@@ -2579,18 +2550,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # keeps those the message needs, at most three (measured 2026-12-08,
         # docs/proposals/2026-12-08-recall-judge.md). A dispatch wake was not
         # measured and keeps the three nearest.
-        self_started = autonomous and not (
-            self._current_turn or {}).get('counterpart')
         self._recall_read_none_kept = None
-        if from_sensor and source in self._lived_sensors:
-            recall = self._recall(text, k=5)
-        elif self_started or from_sensor:
-            recall = []
-        elif autonomous:
-            recall = self._recall(text, k=3)
-        else:
-            recall = self._recall_for_message(
-                text, source, self._previous_exchange(source, text))
+        recall = self._memories_for_turn(source, text, autonomous, from_sensor)
         # Concerns surface: user_concerns (top by strength) + agent_concerns
         # (top by activation). Two separate lists — the prompt builder
         # renders each in its own section. No firing on user turns;
@@ -2645,7 +2606,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # empty reply published "(no reply)" to the user. Every one of 99
         # factorio sensor turns replied.
         intentionally_silent = (
-            (autonomous or from_sensor or source in self._peers) and not reply)
+            self._may_be_silent(source, autonomous, from_sensor) and not reply)
         if not reply:
             reply = "(no reply)"
         # Read by a quiet-period schedule item, which gives no further turns
@@ -2674,17 +2635,14 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         # unprompted, and re-sent the same Hugging Face paper three times in
         # one day, twice inside an hour. Both sides now agree.
         reply_entity = self._reply_recipient(source, intentionally_silent)
-        self.store.record_outgoing(reply_entity, reply, act_type=act_type,
-                                   close=close)
-        self._append_conversation_entry(
-            'out', reply_entity, reply, meta=f'act={act_type} close={close}')
+        self._record_reply(reply_entity, reply, act_type, close,
+                           intentionally_silent)
         if not intentionally_silent:
             # Replies are text on every route, including turns that arrived
             # by voice: the spoken branch was removed 2026-09-10 at Jill's
             # request, and putting one back is a change to tell her about.
-            private = self._turn_private and source in self._peers
             self._publish_say(
-                f'(something private, to {source})' if private else reply,
+                reply,
                 turn_seq=turn_seq_for_reply,
                 trigger=(self._current_turn or {}).get('trigger') or source,
                 popup=self._turn_popup,
@@ -2696,8 +2654,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             if source in self._peers and reply != '(no reply)':
                 self._route_reply_to_peer(source, reply,
                                           self._current_turn_hops,
-                                          self._current_turn_xid,
-                                          **({'private': True} if private else {}))
+                                          self._current_turn_xid)
         self._last_reply_at = datetime.now(timezone.utc).isoformat()
         logger.info(f"[{self.character_name}] -> {source} ({act_type}): {reply!r}")
 
@@ -2831,6 +2788,7 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 self._persist_to_disk()
             except Exception as e:
                 logger.warning(f"[{self.character_name}] autonomous persist failed: {e}")
+            self._after_own_turn(claims_turn_seq)
             return
 
         if self.benchmark_mode:
@@ -2850,6 +2808,67 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 # Fall back to synchronous so nothing is silently dropped.
                 self._post_turn_work_tracked(source, close, claims_turn_seq,
                                              from_sensor, intentionally_silent)
+
+    # ------------------------------------------------------------------
+    # Steps that a character who is a person does differently: each is
+    # overridden in chat/person.py.
+    # ------------------------------------------------------------------
+
+    def _memories_for_turn(self, source: str, text: str, autonomous: bool,
+                           from_sensor: bool) -> List[Any]:
+        """The memories a turn is shown; see the note at the call."""
+        self_started = autonomous and not (
+            self._current_turn or {}).get('counterpart')
+        if self_started or from_sensor:
+            return []
+        if autonomous:
+            return self._recall(text, k=3)
+        return self._recall_for_message(
+            text, source, self._previous_exchange(source, text))
+
+    def _may_be_silent(self, source: str, autonomous: bool,
+                       from_sensor: bool) -> bool:
+        """Whether an empty reply on this turn is an answer: nobody waits."""
+        return bool(autonomous or from_sensor or source in self._peers)
+
+    def _record_reply(self, entity: str, reply: str, act_type: str,
+                      close: bool, silent: bool) -> None:
+        """File the reply in the conversation with `entity`."""
+        self.store.record_outgoing(entity, reply, act_type=act_type,
+                                   close=close)
+        self._append_conversation_entry(
+            'out', entity, reply, meta=f'act={act_type} close={close}')
+
+    def _after_own_turn(self, turn_seq: Optional[int]) -> None:
+        """Called at the end of a turn the character started itself."""
+
+    def _fire_text(self, nid: str, text: str, instruction: str, wip: str,
+                   finished: bool) -> str:
+        """What a turn started by a concern is given as its input."""
+        wip_section = (
+            f"\n\nPrior work-in-progress from earlier fires of this "
+            f"concern (don't redo what's done):\n{wip}" if wip else ""
+        )
+        # Delivery log rides after WIP: the summary says where the work
+        # is, this says what has already gone out. See concerns.
+        # _record_surfaced for why the two cannot be one field.
+        surfaced_section = self._surfaced_block(nid)
+        finished_section = (
+            f"The check before this fire judged the work of this concern "
+            f"({nid}) finished. First compare the procedure below with the "
+            f"work-in-progress. If everything it asks for has been done, "
+            f"do not repeat it: retire the concern and tell the user in one "
+            f"plain sentence what was closed. If not, carry it out.\n\n"
+            if finished else ""
+        )
+        return (
+            f"A concern of mine has fired: {text}\n"
+            f"Mode: autonomous\n\n"
+            f"Execute the following procedure now and produce the "
+            f"appropriate output. If the procedure specifies silence "
+            f"under some condition, stay silent.\n\n"
+            f"{finished_section}{instruction}{wip_section}{surfaced_section}"
+        )
 
     # ------------------------------------------------------------------
     # Tick handler — Phase C autonomy entry point.
@@ -2997,31 +3016,8 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # chain) rides along so consecutive fires don't start cold.
             root = self.resource_manager.get_resource(self._root_concern_id(nid))
             wip = str(((root or {}).get('properties') or {}).get('wip', '') or '').strip()
-            wip_section = (
-                f"\n\nPrior work-in-progress from earlier fires of this "
-                f"concern (don't redo what's done):\n{wip}" if wip else ""
-            )
-            # Delivery log rides after WIP: the summary says where the work
-            # is, this says what has already gone out. See concerns.
-            # _record_surfaced for why the two cannot be one field.
-            surfaced_section = self._surfaced_block(nid)
             finished = verdicts[nid] == 'finished'
-            finished_section = (
-                f"The check before this fire judged the work of this concern "
-                f"({nid}) finished. First compare the procedure below with the "
-                f"work-in-progress. If everything it asks for has been done, "
-                f"do not repeat it: retire the concern and tell the user in one "
-                f"plain sentence what was closed. If not, carry it out.\n\n"
-                if finished else ""
-            )
-            wrapped_instruction = (
-                f"A concern of mine has fired: {text}\n"
-                f"Mode: autonomous\n\n"
-                f"Execute the following procedure now and produce the "
-                f"appropriate output. If the procedure specifies silence "
-                f"under some condition, stay silent.\n\n"
-                f"{finished_section}{instruction}{wip_section}{surfaced_section}"
-            )
+            wrapped_instruction = self._fire_text(nid, text, instruction, wip, finished)
             try:
                 # source=self.character_name marks this turn as agent-
                 # originated; `_process_user_turn` skips record_incoming
@@ -3283,9 +3279,6 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 img_tag = ' [+image]' if image_url else ''
                 logger.info(f"[{self.character_name}] <- {source}: {text!r} (close={close}){img_tag}")
 
-                self._came_private = bool(msg.get('private'))
-                if self._came_private:
-                    text = f'{text}\n\n({PRIVATE_NOTE})'
                 try:
                     self._process_user_turn(source, text, close,
                                             image_url=image_url, modality=modality,

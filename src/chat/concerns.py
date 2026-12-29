@@ -2279,6 +2279,9 @@ class ConcernsMixin:
                     f"{_PERSONAL_CONCERN_LIFETIME_RHYTHMS * rhythm}h after its creation")
         return f"OK: concern {nid} created{note}, rhythm {rhythm}h; it fires on its own rhythm from now"
 
+    #: Whether `retire` refuses a concern that the scenario file lists.
+    _SEEDS_ARE_FIXED = True
+
     def _run_retire(self, concern_id: Any, reason: Any) -> str:
         """The `retire` action (2026-10-30, agreed with Jill, Bruce's go):
         abandon one active agent concern by id. Replaces reflection's
@@ -2299,7 +2302,7 @@ class ConcernsMixin:
         if props.get('kind') != 'agent_concern':
             return f"ERROR: {nid} is not one of your concerns; read the ids with concern-state"
         text = str(props.get('content', '') or '').strip()
-        if props.get('seed'):
+        if props.get('seed') and self._SEEDS_ARE_FIXED:
             return f"ERROR: {nid} is a seed concern and cannot be retired: {text[:140]}"
         if props.get('claim_check'):
             return (f"ERROR: {nid} is a check of your own claims; it closes itself "
@@ -2498,33 +2501,10 @@ class ConcernsMixin:
         # and never raises — no effect on the verdict.
         disposition_state = self._capture_disposition_state(
             nid, text, instruction, props, wip)
-        sys_msg = (
-            f"You are the autonomy triage step for the agent {self.character_name}. "
-            "A standing concern's activation has crossed its fire threshold; "
-            "before an autonomous work loop is spun up, judge whether acting "
-            "NOW is actually warranted. Consider: is there anything new since "
-            "the last fire, is the work already done (see work-in-progress), "
-            "and would acting help?\n\n"
-            "Weigh the evidence by its age. Work-in-progress and my own "
-            "earlier defer reason are snapshots written at the last fire and "
-            "may describe a world that has since moved on — in particular, "
-            "work can be completed on a turn that was not a fire, which "
-            "leaves those fields describing it as still pending. Anything "
-            "labelled as measured now supersedes them. When a concern waits "
-            "on a precondition, decide it from measured state, never from "
-            "the fact that I said last time it had not happened yet.\n\n"
-            "Respond ONLY with JSON, no prose, no markdown. Shapes:\n"
-            "  {\"verdict\": \"fire\"}                          ← act now\n"
-            "  {\"verdict\": \"defer\", \"reason\": \"<short>\"}  ← not now; re-ask later or on new evidence\n"
-            "  {\"verdict\": \"reset\", \"reason\": \"<short>\"}  ← nothing needed this cycle; reset the pressure clock"
-        )
         verdicts = ('fire', 'defer', 'reset')
         if not (props.get('seed') or props.get('system_spawned')):
             verdicts += ('finished',)
-            sys_msg += (
-                "\n  {\"verdict\": \"finished\", \"reason\": \"<short>\"}  ← everything the concern asks for has been done, "
-                "and it does not ask to keep watching; the agent is asked to close it. A watch that has found nothing yet "
-                "is not finished, and neither is work waiting on someone or on a date.")
+        sys_msg = self._triage_text('finished' in verdicts)
         lines = [
             f"Concern: {text}",
             f"Instruction that would run: {instruction}",
@@ -3019,7 +2999,7 @@ class ConcernsMixin:
                     f"[{self.character_name}] superseded prior yield "
                     f"continuation {prev_id} — its remainder is replaced by "
                     f"the one spawned now")
-        succ_text = f"continue work I yielded mid-turn: {next_slice}"
+        succ_text = self._yielded_title(next_slice)
         new_id = self._add_agent_concern(
             text=succ_text, entity=entity_for_spawn,
             provenance='inferred',
@@ -3084,6 +3064,13 @@ class ConcernsMixin:
         "establish that every item was covered, say plainly which ones you "
         "confirmed and that the rest are unconfirmed.\n\n")
 
+    def _yielded_title(self, next_slice: str) -> str:
+        return f"continue work I yielded mid-turn: {next_slice}"
+
+    def _successor_title(self, parent_text: str, parent_id: str, depth: int) -> str:
+        return (f"{parent_text} — continuation (depth {depth})"
+                if parent_text else f"continuation of {parent_id} (depth {depth})")
+
     def _create_successor_concern(self, parent_id: str, next_slice: str,
                                   truncated: bool = False) -> Optional[str]:
         """Create the successor agent_concern carrying next_slice as its
@@ -3118,8 +3105,7 @@ class ConcernsMixin:
         # reads coherently in the active-concerns surface.
         parent_text = str(parent_props.get('content', '') or parent.get('text', '') or '').strip()
         new_depth = parent_depth + 1
-        succ_text = (f"{parent_text} — continuation (depth {new_depth})"
-                     if parent_text else f"continuation of {parent_id} (depth {new_depth})")
+        succ_text = self._successor_title(parent_text, parent_id, new_depth)
         # Successor: same kind as parent (agent_concern). Fast rhythm
         # so the remainder runs promptly. Pre-loaded activation so it
         # fires on the next tick without waiting for full growth from
@@ -3265,6 +3251,58 @@ class ConcernsMixin:
             logger.warning(f"[{self.character_name}] could not note the cut "
                            f"fire on {concern_id}: {e}")
 
+    def _triage_text(self, may_be_finished: bool) -> str:
+        """What the model that judges whether a due concern should start a
+        turn now is told."""
+        text = (
+            f"You are the autonomy triage step for the agent {self.character_name}. "
+            "A standing concern's activation has crossed its fire threshold; "
+            "before an autonomous work loop is spun up, judge whether acting "
+            "NOW is actually warranted. Consider: is there anything new since "
+            "the last fire, is the work already done (see work-in-progress), "
+            "and would acting help?\n\n"
+            "Weigh the evidence by its age. Work-in-progress and my own "
+            "earlier defer reason are snapshots written at the last fire and "
+            "may describe a world that has since moved on — in particular, "
+            "work can be completed on a turn that was not a fire, which "
+            "leaves those fields describing it as still pending. Anything "
+            "labelled as measured now supersedes them. When a concern waits "
+            "on a precondition, decide it from measured state, never from "
+            "the fact that I said last time it had not happened yet.\n\n"
+            "Respond ONLY with JSON, no prose, no markdown. Shapes:\n"
+            "  {\"verdict\": \"fire\"}                          ← act now\n"
+            "  {\"verdict\": \"defer\", \"reason\": \"<short>\"}  ← not now; re-ask later or on new evidence\n"
+            "  {\"verdict\": \"reset\", \"reason\": \"<short>\"}  ← nothing needed this cycle; reset the pressure clock"
+        )
+        if may_be_finished:
+            text += (
+                "\n  {\"verdict\": \"finished\", \"reason\": \"<short>\"}  ← everything the concern asks for has been done, "
+                "and it does not ask to keep watching; the agent is asked to close it. A watch that has found nothing yet "
+                "is not finished, and neither is work waiting on someone or on a date.")
+        return text
+
+    def _wip_text(self) -> str:
+        """What the model that rewrites the notes on a concern is told."""
+        return (
+            "You maintain the work-in-progress (WIP) note for a standing "
+            f"concern of the agent {self.character_name}. The concern just "
+            "fired an autonomous work loop. Rewrite the WIP as a running "
+            "summary of accumulated findings and open threads that the "
+            "NEXT fire should know: what's been established, what's "
+            "pending, what to not redo. Drop items that are stale or "
+            "resolved. If this fire left a genuine unfinished arc — a "
+            "lead worth pursuing, a question raised but not answered, "
+            "work blocked on something — end the WIP with one line "
+            "starting exactly 'NEXT: ' stating the single most promising "
+            "next step. If nothing is genuinely pending, omit the NEXT "
+            "line entirely — do not invent one. Then end with one line "
+            "starting exactly 'EXPECT: ' — one sentence saying what you "
+            "expect to find on this concern's dimension the next time it "
+            "is looked at, so a later look can tell whether something "
+            "changed. Always present, last line. Max 200 words. Output "
+            "the WIP text only — no preamble, no headers."
+        )
+
     def _update_concern_wip(self, concern_id: str, fire_text: str,
                             log: List[Tuple[str, str]], reply: str,
                             exit_reason: str) -> None:
@@ -3299,25 +3337,7 @@ class ConcernsMixin:
             prev_expect = self.expect_text(prev_wip) if concern_id == root_id else None
             tail = log[-10:] if len(log) > 10 else log
             summary = "\n".join(f"{label}: {content[:300]}" for label, content in tail)
-            sys_msg = (
-                "You maintain the work-in-progress (WIP) note for a standing "
-                f"concern of the agent {self.character_name}. The concern just "
-                "fired an autonomous work loop. Rewrite the WIP as a running "
-                "summary of accumulated findings and open threads that the "
-                "NEXT fire should know: what's been established, what's "
-                "pending, what to not redo. Drop items that are stale or "
-                "resolved. If this fire left a genuine unfinished arc — a "
-                "lead worth pursuing, a question raised but not answered, "
-                "work blocked on something — end the WIP with one line "
-                "starting exactly 'NEXT: ' stating the single most promising "
-                "next step. If nothing is genuinely pending, omit the NEXT "
-                "line entirely — do not invent one. Then end with one line "
-                "starting exactly 'EXPECT: ' — one sentence saying what you "
-                "expect to find on this concern's dimension the next time it "
-                "is looked at, so a later look can tell whether something "
-                "changed. Always present, last line. Max 200 words. Output "
-                "the WIP text only — no preamble, no headers."
-            )
+            sys_msg = self._wip_text()
             if prev_expect:
                 sys_msg += (
                     " The previous WIP ends with an EXPECT line: what the "

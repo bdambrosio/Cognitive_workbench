@@ -520,20 +520,6 @@ class ToolsMixin:
             "Report what you verify as a check performed now, separate from the recorded trail — "
             "and if it contradicts the original reply, lead with the correction rather than defending the "
             "reply. If justify returns EMPTY, relay the stated reason honestly."))
-        if getattr(self, '_lived_sensors', None):
-            # The same tools, not described as a program looking at itself.
-            own_words = {
-                "recall": "`{\"thought\": \"<one terse sentence>\", \"tool\": \"recall\", \"query\": <string>}` — "
-                          "think back: search what I have said, been told, done, thought and kept, further back "
-                          "than what is in front of me now. For what was talked of before, or anything I ought "
-                          "to remember and do not see here. Changes nothing.",
-                "inspect_external": "`{\"thought\": \"<one terse sentence>\", \"tool\": \"inspect_external\", "
-                          "\"query\": <string>, \"continue\": <id, optional>}` — read the code and documents of "
-                          f"the project at `{external_repo}` and get an answer with file and line. For a "
-                          "question about that project; it sees no other. An answer that ends with a "
-                          "continuation id was cut short; calling again with that id goes on with it, once.",
-            }
-            tools = [(n, own_words.get(n, d)) for n, d in tools]
         # Auto-discovered tools from src/tools/ (each exposes react_invoke).
         # Rendered between the built-in subagents and the display/respond
         # actions so the prompt's tool ordering matches its mental model:
@@ -549,8 +535,7 @@ class ToolsMixin:
             tools.append(("agent-say",
                 "`{\"thought\": \"<one terse sentence>\", \"tool\": \"agent-say\", "
                 "\"to\": <agent name>, \"text\": <string|$stepN>}` — "
-                f"send a message to a co-resident agent (available: {', '.join(peers)}"
-                + (", and Bruce" if getattr(self, '_lived_sensors', None) else "") + "). "
+                f"send a message to a co-resident agent (available: {', '.join(peers)}). "
                 "Non-terminal — the loop continues; follow with `respond` (or a silent "
                 "exit on autonomous runs) as usual. The peer processes your message as "
                 "its own turn; its reply, if any, arrives LATER as a new turn from that "
@@ -560,10 +545,7 @@ class ToolsMixin:
                 "delivered back to that agent automatically; agent-say would "
                 "double-send. Exchanges carry a hard hop budget, so long ping-pong "
                 "conversations get cut off: make each message complete and "
-                "self-contained rather than chatty."
-                + (" With `\"private\": true` Bruce is not shown what it says, only that "
-                   "something private was sent; the one it goes to can read it."
-                   if getattr(self, '_lived_sensors', None) else "")))
+                "self-contained rather than chatty."))
         # Self-minted concerns (2026-09-10, agreed with Jill). Offered in every
         # turn since 2026-09-22, fires included; live since 2026-10-04.
         from chat.concerns import (_MINT_RHYTHM_MIN_HOURS, _MINT_RHYTHM_MAX_HOURS,
@@ -871,11 +853,7 @@ class ToolsMixin:
             "this run. If you owe work you have not started, either start it now or exit "
             "with `yield`; do NOT `respond` with a progress report on work that has not "
             "happened. Saying 'I haven't started this yet' is always available and always "
-            "better than inventing a status."
-            + (" When you answer one of the others, `\"private\": true` keeps what you write "
-               "from Bruce's screen. An answer to a private message is private unless you "
-               "put `\"private\": false`. What you write to Bruce himself cannot be private."
-               if getattr(self, '_lived_sensors', None) and getattr(self, '_peers', None) else "")))
+            "better than inventing a status."))
         from chat.react import REACT_MAX_ITERS
         tools.append(("yield",
             "`{\"thought\": \"<one terse sentence>\", \"tool\": \"yield\", "

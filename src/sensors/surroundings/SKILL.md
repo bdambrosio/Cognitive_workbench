@@ -1,6 +1,6 @@
 ---
 name: surroundings
-description: Tells a character what others have just done and said where the character is
+description: Wakes a character when something in the shared world has reached it
 type: code
 schedule: "10s"
 disposition: inform
@@ -9,6 +9,6 @@ parameters: {}
 
 # surroundings
 
-Reads the record of the shared world (src/places/places.py) and gives a turn
-when something new has reached this character. No model call. At most 40 turns
-an hour for each character; what is held back arrives with the next one.
+Looks whether something in the shared world (src/places/places.py) has reached
+this character and has not been taken in. If so it starts a turn. It does not
+say what: the turn takes that from the world when it begins. No model call.
