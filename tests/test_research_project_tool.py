@@ -1,12 +1,14 @@
 """Jill's research-project tool, on real project files. Only the service that
 runs projects is replaced."""
 import importlib.util
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 PATH = Path(__file__).resolve().parents[1] / "src/tools_projects/research-project/tool.py"
+sys.path.insert(0, str(PATH.parents[2]))
 PARTS = {"question": "How loud?", "decision": "Where to put it", "threshold": "Above 45 dBA",
          "pointless_if": "No measurements", "done_when": "A table",
          "example": "A made-up unit gives 47 dBA at night"}
