@@ -86,6 +86,17 @@ def _blocks(*pairs) -> str:
     return '\n\n'.join(f'===== {h} =====\n{t.strip()}' for h, t in pairs if t and t.strip())
 
 
+def _moment(turn: dict) -> str:
+    """An earlier turn, in full if it is short. What tools gave back is
+    shortened first, then what was said; what it thought is not."""
+    for words, back_words in ((6000, 1500), (6000, 300), (6000, 60), (1500, 60), (600, 60)):
+        text = account(turn, words, back_words=back_words)
+        if len(text) <= 6000:
+            return text
+    # A long talk: when and where, and then the last of it with what it thought.
+    return f"{text.partition(chr(10))[0]}\n … {text[-5500:]}"
+
+
 def answered(turn: dict) -> bool:
     return turn.get('raw_response') not in ('', '(no reply)', None)
 
@@ -107,9 +118,11 @@ def did_something(turn: dict) -> bool:
     return any(a.get('tool') in ('write', 'say', 'do', 'go') and ': OK' in back for a, back in steps(turn))
 
 
-def account(turn: dict, words: int = 6000, brief: bool = False) -> str:
+def account(turn: dict, words: int = 6000, brief: bool = False, back_words: Optional[int] = None) -> str:
     """A turn as the person who lived it could tell it, from its own record.
-    `brief`: only what came and what was sent."""
+    `brief`: only what came and what was sent. `back_words`: of what a tool
+    gave back, a quarter of `words` unless it is given."""
+    back_words = words // 4 if back_words is None else back_words
     own, came = bool(turn.get('autonomous')), turn.get('came')
     room = came and came['kind'] == 'room'
     out = [f"[{_when(turn['ts'])}] " + (
@@ -131,7 +144,7 @@ def account(turn: dict, words: int = 6000, brief: bool = False) -> str:
             out.append(f"I said{', quietly to ' + names([q] if isinstance(q, str) else q) if (q := a.get('quietly_to')) else ''}: “{_short(a.get('text', ''), words)}”")
             continue
         if tool == 'do':
-            out.append(f"I set out to {_short(a.get('what', ''), 400)}. {_short(came_back.removeprefix('OK: '), words // 4)}")
+            out.append(f"I set out to {_short(a.get('what', ''), 400)}. {_short(came_back.removeprefix('OK: '), back_words)}")
             continue
         if tool == 'go':
             out.append(f"I went to {a.get('to')}." if came_back.startswith('OK') else f"I could not go to {a.get('to')}: {_short(came_back, 300)}")
@@ -142,7 +155,7 @@ def account(turn: dict, words: int = 6000, brief: bool = False) -> str:
             out.append(f"I left it there, to go on with this: {_short(a.get('next', ''), words)}")
             continue
         did = {k: v for k, v in a.items() if k not in ('thought', 'tool')}
-        out.append(f'I did this: {tool} {_short(json.dumps(did, ensure_ascii=False), 400)}. What came of it: {_short(came_back, words // 4)}')
+        out.append(f'I did this: {tool} {_short(json.dumps(did, ensure_ascii=False), 400)}. What came of it: {_short(came_back, back_words)}')
     said = turn['raw_response'] if answered(turn) else ''
     if room:
         out.append(f'I said: “{_short(said, words)}”' if said and came['heard'] else 'I said nothing more.')
@@ -549,11 +562,13 @@ class PersonLoop(CalendarMixin, ChatLoop):
             now, last = '## Now', _PROMPTS['alone_in_company'].format(others=names(others)) if others else _PROMPTS['alone']
         else:
             now, last = f'## Now: a letter has come from {source}', _PROMPTS['letter'].format(writer=source)
+        whence = [_PROMPTS[which].format(moment=_moment(turn)) for which, turn in self._turns_it_came_from()
+                  if room or turn['turn_seq'] not in [t['turn_seq'] for t in same]]     # those are given in full
         return '\n\n'.join(filter(None, [
             said and ('## What was said and done around me until now, oldest first\n' if room else '## Letters and talk of late, oldest first\n' if own else
                       f'## Letters and talk between {source} and me, oldest first\n') + ('\n' if room else '\n\n').join(said),
             lived and '## What I have lately done and thought\n' + '\n\n'.join(lived),
-            f'{now}\n{user_text}', last,
+            *whence, f'{now}\n{user_text}', last,
             '## What I have done since'])) + '\n'
 
     # ---- how things stand with it just before it acts ----
@@ -680,7 +695,8 @@ class PersonLoop(CalendarMixin, ChatLoop):
                            source_turn_seq=turn['turn_seq'])
         for c in rows('on_my_mind')[:1]:
             nid = self._add_agent_concern(str(c.get('text') or ''), entity=about, provenance='inferred',
-                                          instruction=c.get('instruction'), rhythm_hours=c.get('rhythm_hours'))
+                                          instruction=c.get('instruction'), rhythm_hours=c.get('rhythm_hours'),
+                                          source_turn_seq=turn['turn_seq'])
             if nid:
                 self._write_autonomy_event({'event': 'came_to_mind', 'turn_seq': turn['turn_seq'], 'concern_id': nid, 'text': c['text']})
         self._log_concern_candidates([{**c, 'affectable': bool(c.get('instruction')), 'promote': bool(c.get('instruction'))}

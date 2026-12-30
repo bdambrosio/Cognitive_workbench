@@ -77,6 +77,9 @@ class _Host(ToolsMixin, BackgroundMixin):
         self._current_turn = {'source': 'User'}
         self._init_background()
 
+    def _this_turn_seq(self):
+        return 1
+
     def _counterpart_for_turn(self, source):
         return source
 

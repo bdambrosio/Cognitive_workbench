@@ -54,6 +54,7 @@ def loop(tmp_path):
     world = f"pytest_scratch_{uuid.uuid4().hex[:8]}"
     mgr = InfospaceResourceManager(world, world_config={"world_name": world})
     inst = object.__new__(ChatLoop)
+    inst._pending_turn_seq = 1
     inst.character_name = "Tester"
     inst.resource_manager = mgr
     inst._faiss_lock = threading.Lock()

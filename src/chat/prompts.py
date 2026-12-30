@@ -4,6 +4,7 @@ verbatim from chat_loop.py in the 2026-06 mixin refactor."""
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import os
@@ -18,10 +19,12 @@ _SRC_DIR = os.path.dirname(_THIS_DIR)
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
+from chat.background import HUMAN_SOURCES  # noqa: E402
 from chat.concerns import (  # noqa: E402
     _AGENT_CONCERN_FIRE_THRESHOLD, _AGENT_CONCERN_POPULATION_CAP,
     _PERSONAL_CONCERN_CAP)
 from chat.memories import _MEMORY_CATEGORIES  # noqa: E402
+from utils.turn_record import steps  # noqa: E402
 
 logger = logging.getLogger('chat_loop')
 
@@ -44,6 +47,9 @@ _REASONING_HISTORY_COLLECTION_NAME = "reasoning_history"
 _REASONING_HISTORY_RING_SIZE = 50    # on-disk cap (unused; see above)
 
 _REASONING_HISTORY_RECENT = 6        # surfaced in the prompt
+
+# Characters of an earlier turn shown because something from it has come back.
+_EARLIER_TURN_CHARS = 6000
 
 # Per-turn ceiling on rendered conversation history.
 #
@@ -840,11 +846,26 @@ class PromptsMixin:
         if bg:
             parts.append(self._render_background_results(bg))
             parts.append("")
+            # Only in a turn with the one it was asked for: results go to
+            # whichever turn is next, and that may be somebody else's.
+            same = HUMAN_SOURCES if history_entity in HUMAN_SOURCES else (history_entity,)
+            for seq in dict.fromkeys(r.get('source_turn_seq') for r in bg
+                                     if (r.get('counterpart') or 'User') in same):
+                asked = self._turn(seq)
+                if asked:
+                    parts.append(self._render_earlier_turn('asked', asked))
+                    parts.append("")
         # Set when a person stopped the previous turn with Esc; shown until
         # a turn from a person runs to its end (chat_loop.py).
         interrupted = getattr(self, '_interrupted_note', None)
         if interrupted:
             parts.append(interrupted)
+            parts.append("")
+        # Where a concern that started this turn comes from. A section of its
+        # own: in the turn's input it would enter the memory search and the
+        # record of this turn, and each continuation would carry the last.
+        for which, turn in self._turns_it_came_from():
+            parts.append(self._render_earlier_turn(which, turn))
             parts.append("")
         # Name the source. With co-resident agents "user input" was a
         # false label on every peer turn — the one field naming who is
@@ -917,6 +938,50 @@ class PromptsMixin:
             parts.append(f"RAW RESPONSE: {rec['raw_response']}")
         return "\n".join(parts)
 
+    #: Heading and first words of an earlier turn, by what it was.
+    _EARLIER_TURN = {
+        'began': ('Where this began', 'It is not a new message: it was answered, or let be, at the time.'),
+        'left': ('Where the work was left', 'What was still to be done is in the current input.'),
+        'asked': ('Where I asked for this', 'It is not a new message: it was answered, or let be, at the time.')}
+
+    def _render_earlier_turn(self, which: str, turn: Dict[str, Any]) -> str:
+        """An earlier turn, shown because something from it has come back.
+        If it is too long, what tools were given and returned is shortened
+        first, since that can be looked up again (Jill, 2026-12-29), and only
+        then what was said and thought. One that is in this prompt already
+        is only named."""
+        heading, note = self._EARLIER_TURN[which]
+        when = datetime.fromisoformat(turn['ts']).astimezone()
+        if turn['turn_seq'] in self._turns_in_full:
+            return f"## {heading}\ntrace #{turn['turn_seq']}, given above. {note}"
+        self._turns_in_full.add(turn['turn_seq'])
+
+        def cut(text: Any, most: int) -> str:
+            text = str(text or '').strip()
+            return text if len(text) <= most else text[:most].rstrip() + ' … [cut]'
+        out = ''
+        for tools, said, thought in ((600, 6000, 6000), (200, 6000, 6000), (80, 6000, 6000), (0, 6000, 6000),
+                                     (0, 1500, 500), (0, 1000, 200)):
+            work: List[str] = []
+            for action, back in steps(turn):
+                did = {k: v for k, v in action.items() if k not in ('thought', 'tool')}
+                if action.get('thought'):
+                    work.append(f"I thought: {cut(action['thought'], thought)}")
+                if action.get('tool') != 'respond' and tools:
+                    work.append(f"I used {action.get('tool')}: {cut(json.dumps(did, ensure_ascii=False), tools)}")
+                    if back:
+                        work.append(f"It returned: {cut(back.partition(':')[2], tools)}")
+            out = '\n'.join([
+                f"## {heading}",
+                f"trace #{turn['turn_seq']}, the record of an earlier turn of mine, {when:%A %-d %B %Y, %H:%M} "
+                f"({self._trace_origin(turn)}). {note} Things may have changed since.",
+                f"What came in: {cut(turn.get('user_input'), said)}",
+                *work,
+                f"What I answered: {cut(turn.get('raw_response'), said)}"])
+            if len(out) <= _EARLIER_TURN_CHARS:
+                break
+        return out
+
     def _get_reasoning_history_block(self, thread_entity: str = 'User') -> str:
         """Build the ## Recent reasoning block for the user-message prefix.
         Reads structured per-turn records from reasoning_trace.jsonl and
@@ -942,6 +1007,7 @@ class PromptsMixin:
         autonomous fires count as this thread — they are continuation of
         my own work, not a different relationship."""
         self._last_inject_trace_seqs = []
+        self._turns_in_full: set = set()
         records = self._load_reasoning_records()
         if not records:
             return ''
@@ -966,6 +1032,8 @@ class PromptsMixin:
             seq = int(rec.get('turn_seq', 0))
             if seq:
                 self._last_inject_trace_seqs.append(seq)
+                if idx in full_idxs:
+                    self._turns_in_full.add(seq)
             sections.append(self._render_trace_record(
                 rec, full=(idx in full_idxs)))
         if not sections:

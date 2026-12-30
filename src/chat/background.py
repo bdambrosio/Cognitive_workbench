@@ -512,7 +512,9 @@ class BackgroundMixin:
                    'query': query, 'started_at': datetime.now().isoformat(timespec='seconds'),
                    # Whom the dispatching turn was with; the woken turn answers them.
                    'counterpart': (self._counterpart_for_turn(turn['source'])
-                                   if turn.get('source') else 'User')}
+                                   if turn.get('source') else 'User'),
+                   # The turn that asked, shown again with the result.
+                   'source_turn_seq': self._this_turn_seq()}
             self._bg_running[label] = job
         self._launch_job(job)
         where = f", with code confined to {folder}" if tool == 'research' and folder else ""
@@ -652,6 +654,7 @@ class BackgroundMixin:
                 'id': uuid.uuid4().hex[:8], 'label': label, 'tool': 'research',
                 'query': st.get('query', ''), 'started_at': st.get('started_at', now),
                 'finished_at': now, 'counterpart': st.get('counterpart') or 'User',
+                'source_turn_seq': st.get('source_turn_seq'),
                 'result': result})
 
     def _start_question_timer(self, st: Dict[str, Any]) -> None:
@@ -788,6 +791,7 @@ class BackgroundMixin:
                   'done_when': job.get('done_when'),
                   'measure': job.get('measure'), 'rubric': job.get('rubric'),
                   'counterpart': job.get('counterpart'),
+                  'source_turn_seq': job.get('source_turn_seq'),
                   'started_at': job['started_at']}
             if not st['inline']:
                 # A label used again: the earlier task's report is not this one's.
@@ -1094,7 +1098,8 @@ class BackgroundMixin:
                    'query': st['query'], 'resume': True, 'answer': answer,
                    **({k: st[k] for k in ('done_when', 'measure', 'rubric') if st.get(k)}),
                    'started_at': datetime.now().isoformat(timespec='seconds'),
-                   'counterpart': st.get('counterpart') or 'User'}
+                   'counterpart': st.get('counterpart') or 'User',
+                   'source_turn_seq': st.get('source_turn_seq')}
             self._bg_running[label] = job
         self._launch_job(job)
         return (f"OK: task {label!r} is running again; its result will come as "

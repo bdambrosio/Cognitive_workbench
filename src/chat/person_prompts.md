@@ -181,6 +181,20 @@ How far I had got with it:
 It may be that all of this is done. If it is, I let go of it, with `retire` ({nid}). If not, I go on with it.
 <!-- end -->
 
+<!-- prompt: began -->
+## Where this began
+This is how it was then. It is past: what was said to me then has had its answer, or I let it be. Some of it may be otherwise by now.
+
+{moment}
+<!-- end -->
+
+<!-- prompt: left -->
+## Where I left off with it
+This is how far I had come then. Some of it may be otherwise by now.
+
+{moment}
+<!-- end -->
+
 <!-- prompt: broken_off -->
 I was broken off in the middle of this and do not know how much of it I had done. I look first, and do not tell anyone that it is finished unless I have seen that it is. What seemed to be left:
 

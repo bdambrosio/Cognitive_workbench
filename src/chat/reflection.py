@@ -598,7 +598,8 @@ class ReflectionMixin:
         return out
 
     def _reflect_and_remember(self, source: str, entity: Optional[str] = None,
-                              memories: bool = True
+                              memories: bool = True,
+                              from_turn: Optional[int] = None
                               ) -> Tuple[List[str], List[str], List[str]]:
         """Run a single reflection LLM call over the latest exchange; persist
         memories, user_concerns, agent_concerns. Returns the three written-text
@@ -616,6 +617,9 @@ class ReflectionMixin:
         `memories=False` writes none of the memories the call returns; the
         concern stages are unaffected. The caller sets it for a sensor turn
         on which the character said nothing.
+
+        `from_turn` is the number of the turn this follows. A concern made
+        here keeps it, so that the turn can be shown when the concern runs.
         """
         # Off in workflow mode (src/chat/workflow.py). An engagement runs in
         # a world that is retired unread when it ends, so nothing this call
@@ -956,7 +960,8 @@ class ReflectionMixin:
                         rhythm_hours=c.get('rhythm_hours'),
                         rhythm_source=c.get('rhythm_source') or 'default',
                         instruction=c.get('instruction'),
-                        category=c.get('category') or 'durable'):
+                        category=c.get('category') or 'durable',
+                        source_turn_seq=from_turn):
                     agent_cons_written.append(text)
 
             if (mems_written or user_cons_written or user_cons_updated

@@ -36,6 +36,9 @@ class _Host(BackgroundMixin):
         self.store = _Store()
         self._init_background()
 
+    def _this_turn_seq(self):
+        return 1
+
     def _counterpart_for_turn(self, source):
         return source
 

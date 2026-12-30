@@ -1670,6 +1670,24 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
                 f"[{self.character_name}] reasoning trace read failed: {e}")
         return out
 
+    def _turn(self, turn_seq: Optional[int]) -> Optional[Dict[str, Any]]:
+        """One turn's record by its number, or None. Only lines that begin
+        with the number are parsed: the file can be hundreds of megabytes.
+        The last match counts, because numbers restarted in old sessions."""
+        path = self._reasoning_trace_path()
+        if not turn_seq or not path.is_file():
+            return None
+        start, found = f'{{"turn_seq": {int(turn_seq)},', None
+        try:
+            with open(path, encoding='utf-8') as f:
+                for line in f:
+                    if line.startswith(start):
+                        found = line
+            return json.loads(found) if found else None
+        except (OSError, ValueError) as e:
+            logger.warning(f"[{self.character_name}] turn {turn_seq} could not be read: {e}")
+            return None
+
 
 
 
@@ -1985,6 +2003,13 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         sidecar joins (memories.jsonl / claims.jsonl source_turn_seq)
         become ambiguous.
         """
+        self._pending_turn_seq = self._turn_seq = self._this_turn_seq()
+        return self._turn_seq
+
+    def _this_turn_seq(self) -> int:
+        """The number the present turn has, or will have when it is recorded.
+        It assigns nothing: until a turn is recorded, `_turn_seq` is the
+        number of the turn before it, and other records rely on that."""
         if self._pending_turn_seq is not None:
             return self._pending_turn_seq
         if self._turn_seq == 0:
@@ -1992,13 +2017,16 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             if path.is_file():
                 try:
                     with open(path, encoding='utf-8') as f:
-                        self._turn_seq = sum(1 for _ in f)
+                        line = ''
+                        for self._turn_seq, line in enumerate(f, 1):
+                            pass
+                    # A turn that broke off has a number and no line.
+                    if line:
+                        self._turn_seq = max(self._turn_seq, int(json.loads(line)['turn_seq']))
                 except Exception as e:
                     logger.warning(
                         f"[{self.character_name}] turn_seq seed failed: {e}")
-        self._turn_seq += 1
-        self._pending_turn_seq = self._turn_seq
-        return self._turn_seq
+        return self._turn_seq + 1
 
     def _write_react_trace(self, source: str, user_text: str,
                            log: List[Tuple[str, str]],
@@ -2306,10 +2334,9 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # The dialog it reflects over is still the sensor's, so the
             # event itself is what gets read.
             #
-            # The human path passes one argument, exactly as before: every
-            # stage here is wrapped in a try/except that logs and moves on,
-            # so an arity change on the common path would turn any stale
-            # caller into a silently skipped reflection.
+            # Every stage here is wrapped in a try/except that logs and moves
+            # on, so an argument that `_reflect_and_remember` does not take
+            # would silently skip the reflection.
             #
             # A sensor turn on which she said nothing writes no memories;
             # the other reflection stages still run. Of 147 memories
@@ -2320,9 +2347,10 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             # after the turn, when a later turn may have begun.
             if from_sensor:
                 _stage('reflection', self._reflect_and_remember, source,
-                       HUMAN_COUNTERPART, not silent)
+                       HUMAN_COUNTERPART, not silent, turn_seq)
             else:
-                _stage('reflection', self._reflect_and_remember, source)
+                _stage('reflection', self._reflect_and_remember, source,
+                       None, True, turn_seq)
             # Stage 5: drift active thread centroids toward the
             # current turn's embedding, weighted by thread activation.
             # No-op if no threads, no embedding, or all activations
@@ -2572,6 +2600,12 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
             import traceback
             traceback.print_exc()
             reply = f"[{self.character_name}] I had trouble generating a reply: {e}"
+
+        if exit_reason == 'crashed':
+            # The turn leaves no record, but its number is used up: a concern
+            # or a dispatch made in it holds that number, and the next turn
+            # must not be taken for this one.
+            self._assign_turn_seq()
 
         if exit_reason == 'interrupted':
             self._finish_interrupted_turn(

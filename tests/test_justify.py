@@ -938,7 +938,7 @@ def test_post_turn_stages_are_isolated_and_claims_run_first():
             order.append("discourse")
             raise RuntimeError("discourse exploded")
 
-        def _reflect_and_remember(self, source):
+        def _reflect_and_remember(self, source, *_more):
             order.append("reflection")
 
         def _update_thread_centroids(self):
@@ -972,7 +972,7 @@ def test_post_turn_survives_a_failing_claims_stage():
         def _update_discourse_async(self, source):
             order.append("discourse")
 
-        def _reflect_and_remember(self, source):
+        def _reflect_and_remember(self, source, *_more):
             order.append("reflection")
 
         def _update_thread_centroids(self):

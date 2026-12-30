@@ -810,7 +810,8 @@ class ConcernsMixin:
                            instruction: Optional[str] = None,
                            skip_recurrence: bool = False,
                            category: str = 'durable',
-                           extra_properties: Optional[Dict[str, Any]] = None
+                           extra_properties: Optional[Dict[str, Any]] = None,
+                           source_turn_seq: Optional[int] = None
                            ) -> Optional[str]:
         """Create an agent_concern. Activation starts at 0; per-tick
         growth is proportional to elapsed wall-clock / rhythm_hours.
@@ -821,7 +822,8 @@ class ConcernsMixin:
 
         skip_recurrence bypasses similarity merge — used by successor
         concerns. extra_properties merges into the note's properties
-        (e.g. successor_of, successor_depth)."""
+        (e.g. successor_of, successor_depth). source_turn_seq is the turn
+        it comes from, which is shown when it runs (_turns_it_came_from)."""
         if not self._agent_concerns_collection_id:
             return None
         text = (text or "").strip()
@@ -903,6 +905,8 @@ class ConcernsMixin:
             "last_activation_update_at": now_iso,
             "last_fired_at": None,
         }
+        if source_turn_seq:
+            properties["source_turn_seq"] = source_turn_seq
         if extra_properties:
             properties.update(extra_properties)
         return self._create_concern_note(
@@ -1945,7 +1949,8 @@ class ConcernsMixin:
                 elif _CANDIDATES_LIVE:
                     wp['concern_id'] = self._add_agent_concern(
                         text, entity=entity, provenance='inferred', seed=False,
-                        instruction=row['instruction'], category='durable')
+                        instruction=row['instruction'], category='durable',
+                        source_turn_seq=turn_seq)
                 append_jsonl(path, wp, character=self.character_name)
         return n
 
@@ -2255,7 +2260,8 @@ class ConcernsMixin:
             rhythm_hours=rhythm, rhythm_source='self',
             instruction=instruction, skip_recurrence=False, category='durable',
             extra_properties={'self_minted': True,
-                              **({'personal_thread': True} if personal else {})})
+                              **({'personal_thread': True} if personal else {})},
+            source_turn_seq=self._this_turn_seq())
         self._write_autonomy_event({'event': 'concern_minted', 'text': text[:200],
                                     'rhythm_hours': rhythm, 'live': True,
                                     'concern_id': nid,
@@ -2434,6 +2440,25 @@ class ConcernsMixin:
                 return current
             current = parent
         return current or nid
+
+    def _turns_it_came_from(self) -> List[Tuple[str, Dict[str, Any]]]:
+        """For a turn that a concern started: the record of the turn in
+        which the concern began and, for a continuation, of the turn in which
+        the work was left, each with which of the two it is. Agreed with
+        Jill, 2026-12-29: a concern reached her as one sentence and an
+        instruction, without what had made it worth keeping. Empty for a
+        concern that names no turn (seeds, and all made before that day)."""
+        nid = (getattr(self, '_current_turn', None) or {}).get('autonomous_concern_id')
+        if not nid:
+            return []
+        root = self._root_concern_id(nid)
+        out: List[Tuple[str, Dict[str, Any]]] = []
+        for which, cid in (('began', root), *([('left', nid)] if nid != root else [])):
+            props = (self.resource_manager.get_resource(cid) or {}).get('properties') or {}
+            turn = self._turn(props.get('source_turn_seq'))
+            if turn:
+                out.append((which, turn))
+        return out
 
     def _triage_cache_live(self, props: Dict[str, Any]) -> bool:
         """True if the note carries a 'defer' verdict still inside its
@@ -3028,6 +3053,7 @@ class ConcernsMixin:
                 # rather than reusing system_spawned.
                 'yield_continuation': True,
             },
+            source_turn_seq=self._this_turn_seq(),
         )
         if not new_id:
             return None
@@ -3137,6 +3163,7 @@ class ConcernsMixin:
                 # the parent may be deleted before this one runs.
                 'claim_check': bool(parent_props.get('claim_check')),
             },
+            source_turn_seq=self._this_turn_seq(),
         )
         if not new_id:
             return None
