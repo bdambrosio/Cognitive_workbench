@@ -44,7 +44,8 @@ def town(tmp_path, monkeypatch):
             for prompt, sign in (('view', '"settled": ["<something'), ('keep', '"on_my_mind": [{'), ('calendar', '"will_be_there"')):
                 if sign in text:
                     answer = here.after.get(prompt, {})
-                    return json.dumps(answer if prompt != 'view' else {n: answer for n in here.world.people})
+                    by_name = prompt == 'view' and not any(isinstance(v, dict) for v in answer.values())
+                    return json.dumps({n: answer for n in here.world.people} if by_name else answer)
             return '{"verdict": "fire"}'
         monkeypatch.setattr(p.backend, 'chat', chat)
         return p
@@ -94,6 +95,22 @@ def test_a_letter_changes_what_its_reader_makes_of_the_writer_and_stays_with_the
         assert there in turn
     views = [json.loads(ln) for ln in (town.dir / 'Ron/memory/views.jsonl').read_text().splitlines()]
     assert [(v['turn_seq'], v['of'], bool(v['before'])) for v in views] == [(1, 'Potter', False), (2, 'Potter', True)]
+
+
+def test_a_view_filed_under_the_full_or_first_name_is_kept(town):
+    """The model answered "Harry Potter" for Potter in a quarter of letters,
+    and what the reader made of him was dropped (2026-12-30)."""
+    people = town.dir / 'world' / 'people.json'
+    people.write_text(json.dumps({**json.loads(people.read_text()), 'also_called': {'Potter': ['Harry']}}))
+    town.world = Places()
+    ron = town.live('Ron')
+    for called in ('Harry Potter', 'Harry'):
+        town.after = {'view': {called: {'view': f'He is tired, says {called}.', 'settled': []}}}
+        town.world.letter('Potter', ['Ron'], 'I am tired.')
+        wake(ron)
+    views = [json.loads(ln) for ln in (town.dir / 'Ron/memory/views.jsonl').read_text().splitlines()]
+    assert [(v['of'], v['view']) for v in views] == [
+        ('Potter', 'He is tired, says Harry Potter.'), ('Potter', 'He is tired, says Harry.')]
 
 
 def test_what_is_only_thought_reaches_nobody_and_what_is_then_written_is_remembered(town):

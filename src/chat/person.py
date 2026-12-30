@@ -657,9 +657,13 @@ class PersonLoop(CalendarMixin, ChatLoop):
                 (f'WHAT YOU HAVE MADE OF {o} UNTIL NOW', self._companion_state.get(o) or 'Only what is said above.'),
                 (f'WHAT HAS BEEN SETTLED BETWEEN YOU AND {o}', self._discourse_state.get(o) or 'Nothing.'))),
             ('WHAT HAS JUST PASSED', what)), other=names(others)) or {}
+        # It may give a person's full or first name instead of the one asked for.
+        by_name = {self._world.addressee(n): a for n, a in answer.items() if isinstance(a, dict)}
         for other in others:
-            if isinstance(answer.get(other), dict):
-                self._settle_view(other, answer[other], turn_seq)
+            if other in by_name:
+                self._settle_view(other, by_name[other], turn_seq)
+            else:
+                logger.warning(f'[{self.character_name}] view of {other} after turn {turn_seq}: not in the answer, which has {list(answer)}')
 
     def _settle_view(self, other: str, answer: dict, turn_seq: int) -> None:
         before, stood = self._companion_state.get(other, ''), self._discourse_state.get(other, '')
