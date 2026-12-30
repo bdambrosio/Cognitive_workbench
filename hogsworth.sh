@@ -12,7 +12,8 @@
 # running for this world is left alone, so this also reopens a closed window.
 # To stop, press Ctrl-C once in the watch window and wait until it says
 # (ended): everybody finishes what they are at, up to 3 minutes. Only then
-# start it again. Closing the watch window stops the world too.
+# start it again. Pressing it again changes nothing. Closing the watch window
+# stops the world in the same way.
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 PY=$PWD/zenoh_venv/bin/python
 
@@ -26,13 +27,17 @@ if [ "$1" = --engine ]; then
     watch=$!
     stopping=
     stop() {
-        [ "$stopping" ] || printf '\nFinishing what is under way and saving, up to 3 minutes. Ctrl-C again stops at once.\n'
+        # Only the first counts: the launcher takes a second one as "at once",
+        # and a window that is closed says so more than once.
+        if [ "$stopping" ]; then
+            printf '\nStill finishing, please wait.\n'
+            return
+        fi
         stopping=yes
+        printf '\nFinishing what is under way and saving, up to 3 minutes. Please wait for (ended).\n'
         kill -INT $engine
     }
-    trap stop INT TERM
-    # A window that is closed says so more than once; that is not "at once".
-    trap '[ "$stopping" ] || stop' HUP
+    trap stop INT TERM HUP
     while kill -0 $engine 2> /dev/null; do wait $engine; done
     kill $watch
     if [ ! "$stopping" ]; then
@@ -43,7 +48,7 @@ if [ "$1" = --engine ]; then
 fi
 
 if [ "$1" != --world ] || [ -z "$2" ]; then
-    sed -n '2,16s/^# \{0,1\}//p' "$0"
+    sed -n '2,17s/^# \{0,1\}//p' "$0"
     $PY src/places/worlds.py list
     exit 1
 fi
