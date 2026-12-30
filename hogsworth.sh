@@ -30,7 +30,9 @@ if [ "$1" = --engine ]; then
         stopping=yes
         kill -INT $engine
     }
-    trap stop INT TERM HUP
+    trap stop INT TERM
+    # A window that is closed says so more than once; that is not "at once".
+    trap '[ "$stopping" ] || stop' HUP
     while kill -0 $engine 2> /dev/null; do wait $engine; done
     kill $watch
     if [ ! "$stopping" ]; then
