@@ -18,6 +18,8 @@ WHAT IS KEPT, by name, whatever its age:
   jill_*            the companion worlds (jill_chat and its archives, jill_factorio),
                     not workflow artefacts
   draconia_*        Draconia's and Potter's world, a companion world like Jill's
+  hogsworth*        the Hogsworth worlds (hogsworth2 is the real one), the
+                    starting world they are made from, and drafts for it
   factorio_*        Factorio worlds (the present one is jill_factorio)
   post_*            post-delivery conversations, resumed by design
   client_*          intake conversations, same (intake/session.py names the
@@ -43,7 +45,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SCENARIOS = REPO / "scenarios"
-KEEP_PREFIXES = ("jill_", "draconia_", "factorio_", "post_", "client_", "intake_", "demo_", "consult_")
+KEEP_PREFIXES = ("jill_", "draconia_", "hogsworth", "factorio_", "post_", "client_", "intake_", "demo_", "consult_")
 
 
 def candidates(days: int) -> list[tuple[Path, float]]:
