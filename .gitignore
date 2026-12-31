@@ -197,3 +197,5 @@ workflowsv2/research/packages/
 
 # Written by src/scripts/code_history.sh
 docs/code-history.txt.gz
+# Runs of the comparison of two versions of the chat loop
+measure/core_compare/runs/
