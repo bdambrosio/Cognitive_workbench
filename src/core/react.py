@@ -704,6 +704,11 @@ class ReactMixin:
             tool = action.get('tool')
             if tool == 'respond':
                 text = self._resolve_react_value(action.get('text', ''), log)
+                if i < REACT_MAX_ITERS - 1 and (first := self._before_answer(text)):
+                    _append_log(f'ACTION {i+1}', json.dumps(action))
+                    _append_log(f'$step{i+1}', first)
+                    iters[-1].update(appended=log[pre_log_len:], tool_meta={'tool': tool, 'meta': []})
+                    continue
                 logger.info(f"[{self.character_name}] ReAct iter {i+1}: respond ({len(text)} chars)")
                 # respond appends nothing to the log (loop exits); appended stays []
                 self._clear_status()
@@ -1001,6 +1006,11 @@ class ReactMixin:
 
     def _note_before_step(self) -> str:
         """Something it must know before it decides on the next step. '' for nothing."""
+        return ''
+
+    def _before_answer(self, text: str) -> str:
+        """Something it must know before its answer goes out. The answer is then
+        held back, and it decides again. '' lets the answer go."""
         return ''
 
     def _answer_ready(self, action: Dict[str, Any], text: str) -> None:

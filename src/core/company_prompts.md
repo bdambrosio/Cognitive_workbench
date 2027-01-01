@@ -33,3 +33,10 @@ Answer with JSON and nothing else:
 
 `expected`: only if there is a section WHAT YOU EXPECTED: for each of its numbers that this has shown to be so or not so. `violated` means it was otherwise than you expected; `aversive` means for the worse, `appetitive` for the better.
 <!-- end -->
+
+<!-- prompt: heard_first -->
+Before I spoke, this was said and done here:
+{heard}
+
+Nobody has heard what I was about to say. I have taken in what stands above now, and it does not come to me again. If my words still fit, I say them now. If they do not, I say something else, or let it pass with an empty `respond`.
+<!-- end -->

@@ -12,11 +12,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from core.company import account  # noqa: E402
 from core.extensions.hogsworth import Hogsworth  # noqa: E402
 from core.extensions.jill import Jill  # noqa: E402
 from core.loop import _PostTurnQueue  # noqa: E402
 from test_follow_up import MINT, VOLTAGE, crowd_out, live, section  # noqa: E402
-from test_person import town, wake  # noqa: E402,F401
+from test_person import LAKE, acting, agree, clock, hall, town, wake  # noqa: E402,F401
 
 
 @pytest.fixture
@@ -288,3 +289,58 @@ def test_what_one_hears_of_somebody_replaces_what_another_told_of_them(town, mon
         town.world.letter(by, ['Ron'], f'Potter comes at {hour}.')
         wake(ron)
     assert [m[0] for m in ron._recall('When does Potter arrive?', k=5)] == ['Potter arrives at seven on Sunday 3 January 2027.']
+
+
+def test_what_is_said_just_before_a_turn_of_ones_own_is_before_one_in_it(hall, clock):     # noqa: F811
+    """Margaret closed a seminar saying that Mikko had not answered. He had,
+    while it was being settled which of her affairs came next (2026-12-31)."""
+    ron = hall.live('Ron', Hogsworth)
+    agree(hall, ron, LAKE)
+    clock('2027-01-03 16:00')
+    fire = ron._fire_due_calendar
+
+    def fire_after_a_word():
+        if not hall.world.waiting('Ron', limit=0) and not acting(hall):
+            hall.world.say('Potter', 'I have mended the boat.')
+            hall.world.letter('Draconia', ['Ron'], 'The jetty is rotten.')
+        return fire()
+    ron._fire_due_calendar = fire_after_a_word
+    hall.will['Ron'] = [{'tool': 'respond', 'text': 'Then we can go at once.'}]
+    ron._handle_tick()
+    own = acting(hall)
+    assert len(own) == 1 and 'I gave my word on this.' in own[0]
+    assert 'I have mended the boat.' in own[0] and 'The jetty is rotten.' in own[0]
+    ron._handle_tick()
+    later = acting(hall)[1:]
+    assert len(later) == 2 and 'I have mended the boat.' in later[0] and 'Then we can go at once.' in later[0]
+
+
+@pytest.mark.parametrize('speaks_with', ['respond', 'say'])
+def test_what_is_said_while_one_makes_up_ones_mind_is_heard_before_one_speaks(hall, monkeypatch, speaks_with):     # noqa: F811
+    """Neville answered before he had heard himself called, then heard the call
+    and answered again; McGonagall had called him again (rehearsal, 2027-01-01)."""
+    ron = hall.live('Ron', Hogsworth)
+    chat = ron.backend.chat
+
+    def chat_while_potter_speaks(messages, **k):
+        answer = chat(messages, **k)
+        if len(acting(hall)) == 1 and 'I found the map.' in answer:
+            hall.world.say('Potter', 'Draconia has told me. It was the map.')
+        return answer
+    monkeypatch.setattr(ron.backend, 'chat', chat_while_potter_speaks)
+    hall.world.say('Potter', 'Ron, what did you find?')
+    hall.will['Ron'] = [{'tool': speaks_with, 'text': 'I found the map.'}, {'tool': speaks_with, 'text': 'It was under the stairs.'}]
+    wake(ron)
+    assert [e['text'] for e in hall.world.log() if e['by'] == 'Ron'] == ['It was under the stairs.']
+    assert 'Draconia has told me.' in acting(hall)[1].partition('## What I have done since')[2]
+    turn = ron._load_reasoning_records()[-1]
+    assert 'Draconia has told me.' in account(turn)
+    # McGonagall came upon the words she had held back, and said them after all.
+    assert not any('I found the map.' in account(turn, brief=brief) for brief in (False, True))
+
+    ron._handle_tick()      # it does not come a second time
+    hall.world.say('Draconia', 'Supper.')
+    hall.read.clear()
+    wake(ron)
+    before = acting(hall)[0].partition('## Now')[0]
+    assert -1 < before.find('Draconia has told me.') < before.find('I: “It was under the stairs.”')

@@ -5,7 +5,8 @@ What differs from ChatLoop:
     letter, or all that has happened around it since its last turn. It is an
     ordinary turn from whoever wrote, or spoke or acted last;
   - its answer goes back the way that came: a letter answers a letter, and in
-    a room it is said aloud;
+    a room it is said aloud. What was said there while it made up its mind, it
+    hears before it speaks;
   - after a turn it settles what it makes of whoever took part, and what stays
     with it, from its own record of that turn. In company it does so once
     for several turns: at a pause, on leaving, or after _UNSETTLED of them;
@@ -124,6 +125,11 @@ def account(turn: dict, words: int = 6000, brief: bool = False, back_words: Opti
         if thought and not brief:
             out.append(f'I thought: {thought}')
         came_back = back.partition(':')[2].strip()     # after "$stepN:"
+        if tool in ('say', 'respond') and came_back.startswith('EMPTY'):
+            # Without the words that were held back: they would be taken for said, or for still to be said.
+            if not brief:
+                out += [_short(ln, words) for ln in came_back.removeprefix('EMPTY: ').rpartition('\n\n')[0].splitlines()]
+            continue
         if tool in ('respond', None):
             continue
         if tool == 'write' and came_back.startswith('OK'):
@@ -255,6 +261,9 @@ class Company(CalendarMixin, ChatLoop):
     # ---- one way in, and the way back ----
     def _process_user_turn(self, source: str, text: str, close: bool, **kw) -> None:
         self._arrived, self._with = None, self._world.here(self.character_name)
+        #: What was taken in during the turn; whether that has held its words
+        #: back; and the last event that was before it from the start.
+        self._meanwhile, self._held_back, self._shown_to = [], False, 0
         if source == _WORLD:
             self._arrived = self._world.take(self.character_name)
             if self._arrived is None:       # taken in on an earlier waking
@@ -285,8 +294,29 @@ class Company(CalendarMixin, ChatLoop):
     def _file_what_came(self, source, text, close=False, modality=None):
         if self._kind() != 'room':
             return self._keep_letter(source, text, close=close, modality=modality)
-        for e in self._arrived['events']:
+        self._file_events(self._arrived['events'])
+
+    def _file_events(self, events: list) -> None:
+        for e in events:
             self._keep_letter(e['by'] or self.character_name, told(e, self.character_name), modality=e['kind'])
+
+    def _heard_first(self) -> str:
+        """Takes in what has been said around it since the turn began, before
+        its own words go out. Returns what it is told of that, once a turn, if it
+        was not before it already; '' if the words can go out."""
+        new = self._world.waiting(self.character_name, limit=0)
+        if self._held_back or not new or new[0]['kind'] == 'letter' or not any(e['kind'] == 'say' for e in new):
+            return ''
+        events = self._world.take(self.character_name, limit=0)['events']
+        self._file_events(events)
+        self._meanwhile += events
+        fresh = [e for e in events if e['id'] > self._shown_to]
+        self._held_back = any(e['kind'] == 'say' for e in fresh)
+        return 'EMPTY: ' + self._PROMPTS['heard_first'].format(heard='\n'.join(told(e, self.character_name) for e in fresh)) if self._held_back else ''
+
+    def _before_answer(self, text: str) -> str:
+        aloud = self._kind() == 'room' and text.strip() and self._world.here(self.character_name)
+        return self._heard_first() if aloud else ''
 
     def _record_reply(self, entity, reply, act_type, close, silent) -> None:
         aloud = self._world.here(self.character_name) if self._kind() == 'room' and not silent else []
@@ -295,7 +325,7 @@ class Company(CalendarMixin, ChatLoop):
             append_jsonl(self._memory_dir() / 'came.jsonl', {
                 'turn_seq': self._pending_turn_seq, 'kind': a.get('kind') or 'own', 'place': a.get('place') or self._world.at(self.character_name),
                 'with': self._with, 'heard': aloud,
-                'active': list(dict.fromkeys(e['by'] for e in a.get('events') or [] if e['by']))}, character=self.character_name)
+                'active': list(dict.fromkeys(e['by'] for e in [*(a.get('events') or []), *self._meanwhile] if e['by']))}, character=self.character_name)
         if silent:
             return
         if self._kind() == 'letter':
@@ -375,6 +405,8 @@ class Company(CalendarMixin, ChatLoop):
             text = str(self._resolve_react_value(action.get('text', ''), log)).strip()
             if not text:
                 return 'ERROR: not said. There is nothing in `text`.'
+            if first := self._heard_first():
+                return first
             return f"OK: said to {names(self._say(text, to or None))}."
         what = str(action.get('what') or '').strip()
         if not what:
@@ -611,13 +643,20 @@ class Company(CalendarMixin, ChatLoop):
             now, last = '## Now', self._PROMPTS['alone_in_company'].format(others=names(others)) if others else self._PROMPTS['alone']
         else:
             now, last = f'## Now: a letter has come from {source}', self._PROMPTS['letter'].format(writer=source)
+        # Before a turn of their own there is a check, which can take a minute.
+        # What came meanwhile is given here. It is taken in when the person
+        # speaks, or else afterwards.
+        waiting = self._world.waiting(self.character_name, limit=0) if own else []
+        self._shown_to = max((e['id'] for e in waiting), default=0)
+        since = [f"A letter from {e['by']}: “{_short(e['text'], 3000)}”" if e['kind'] == 'letter' else _short(told(e, self.character_name), 3000)
+                 for e in waiting]
         whence = [self._PROMPTS[which].format(moment=_moment(turn)) for which, turn in self._turns_it_came_from()
                   if room or turn['turn_seq'] not in [t['turn_seq'] for t in same]]     # those are given in full
         return '\n\n'.join(filter(None, [
             said and ('## What was said and done around me until now, oldest first\n' if room else '## Letters and talk of late, oldest first\n' if own else
                       f'## Letters and talk between {source} and me, oldest first\n') + ('\n' if room else '\n\n').join(said),
             lived and '## What I have lately done and thought\n' + '\n\n'.join(lived),
-            *whence, f'{now}\n{user_text}', last,
+            *whence, f'{now}\n{user_text}', since and '## What has just come, and I have not answered yet\n' + '\n'.join(since), last,
             '## What I have done since'])) + '\n'
 
     # ---- afterwards ----
@@ -639,7 +678,7 @@ class Company(CalendarMixin, ChatLoop):
         return [*super()._turns_referred_to(), *(r['turn_seq'] for r in read_jsonl(self._memory_dir() / 'came.jsonl'))]
 
     def _did_something(self, turn: dict) -> bool:
-        return did_something(turn)
+        return did_something(turn) or bool((turn.get('came') or {}).get('active'))     # it heard somebody
 
     def _after_own_turn(self, turn_seq: Optional[int]) -> None:
         """A turn of its own stays with it if it did something to somebody in
