@@ -10,12 +10,10 @@ Rules: docs/places.md.
 """
 import re
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
 
-from core.company import Company, _blocks, _short, _when, account, read_texts
+from core.company import TEXTS, Company, _blocks, _short, _when, account
 
-_PROMPTS = read_texts(Path(__file__).resolve().parents[2] / 'chat' / 'person_prompts.md')
 #: What a person can do by itself, in the order it is told of it. The tools of
 #: src/tools that it also has are named in the scenario file, `chat.tools`.
 _IN_A_PLACE = ('say', 'do', 'go', 'look')
@@ -27,7 +25,7 @@ _BODY = re.compile(r'^- My body: (.+)$', re.M)
 
 class Hogsworth(Company):
 
-    _PROMPTS, _IN_A_PLACE, _OWN_TOOLS = _PROMPTS, _IN_A_PLACE, _OWN_TOOLS
+    _PROMPTS, _IN_A_PLACE, _OWN_TOOLS = TEXTS, _IN_A_PLACE, _OWN_TOOLS
 
     def __init__(self, character_name: str, character_config: dict, shutdown_event=None):
         super().__init__(character_name, character_config, shutdown_event)

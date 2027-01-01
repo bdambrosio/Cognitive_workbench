@@ -191,7 +191,7 @@ def kept_twice(town, monkeypatch, fails):                    # noqa: F811
 
     def chat(messages, **k):
         text = str(messages[-1]['content'])
-        for sign, what in (('"settled": ["<something', 'view'), ('"on_my_mind": [{', 'keep')):
+        for sign, what in (('`settled`: what the two', 'view'), ('"on_my_mind": [{', 'keep')):
             if sign in text:
                 asked.append((what, [t for t in ('The owl has a broken wing.', 'Good night.') if t in text.partition('WHAT HAS JUST PASSED')[2]]))
                 if fails(what, sum(w == what for w, _t in asked)):
@@ -232,7 +232,7 @@ def test_a_turn_in_company_that_broke_off_does_not_lend_its_company_to_the_next(
     world.letter('Draconia', ['Ron'], 'A private letter.')
     town.read.clear()
     wake(ron)
-    view = next(t for t in town.read if '"settled": ["<something' in t)
+    view = next(t for t in town.read if '`settled`: what the two' in t)
     assert 'HAVE MADE OF Draconia' in view and 'HAVE MADE OF Potter' not in view
 
 
@@ -243,3 +243,36 @@ def test_like_concerns_are_still_found_when_what_one_of_them_continued_is_gone(j
     jill.resource_manager.get_resource(other)['properties']['successor_of'] = 'Note_999'
     assert jill._being_continued() == {'Note_999'}
     assert add('The battery voltage is too low.') == first
+
+
+def settled_with_potter(town, *answers):                     # noqa: F811
+    """What stands between Ron and Potter after a letter for each of `answers`, in turn."""
+    ron = town.live('Ron', Hogsworth)
+    for answer in answers:
+        town.after = {'view': {'Potter': answer}}
+        town.world.letter('Potter', ['Ron'], 'I am tired.')
+        wake(ron)
+    return town.live('Ron', Hogsworth)._discourse_state.get('Potter', '')
+
+
+TWO = {'view': 'He is tired.', 'settled': {'new': ['We meet on Sunday at six.', 'He brings the map.']}}
+
+
+def test_what_was_settled_stays_when_an_answer_does_not_name_it(town):     # noqa: F811
+    """The whole list was written anew after every talk: what was not repeated was gone, and
+    an answer without `settled` left nothing."""
+    assert settled_with_potter(town, TWO, {'view': 'He slept.'}, {'view': 'He is well.', 'settled': {'new': ['I write on Friday.']}}) == (
+        '- We meet on Sunday at six.\n- He brings the map.\n- I write on Friday.')
+
+
+def test_what_has_changed_or_is_over_is_named_by_its_number(town):     # noqa: F811
+    after = settled_with_potter(town, TWO, {'view': 'He slept.', 'settled': {'changed': {'1': 'We meet on Monday at six.'}, 'over': [2, 7]}})
+    assert after == '- We meet on Monday at six.'
+    assert '1. We meet on Sunday at six.\n2. He brings the map.' in next(t for t in reversed(town.read) if '`settled`: what the two' in t)
+
+
+def test_what_was_settled_is_kept_when_the_view_is_missing(town):     # noqa: F811
+    ron = settled_with_potter(town, TWO, {'settled': {'over': [1]}})
+    assert ron == '- He brings the map.'
+    views = [json.loads(ln) for ln in (town.dir / 'Ron/memory/views.jsonl').read_text().splitlines()]
+    assert views[-1]['view'] == 'He is tired.'

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
 from core.tools import _REPO_ROOT
-from core.company import _TALK_HOURS, Company, _when, did_something, read_texts
+from core.company import _TALK_HOURS, TEXTS, Company, _when, did_something, read_texts
 from places.board import IN_WORK, Board, number
 from places.places import TURNS_PER_HOUR, Cannot, Places, names, told
 from utils.file_utils import atomic_write_text
@@ -39,7 +39,7 @@ from workflowsv2.research import figures
 logger = logging.getLogger('chat_loop')
 
 _HERE = Path(__file__).resolve()
-_PROMPTS = {**read_texts(_HERE.parents[2] / 'chat' / 'person_prompts.md'), **read_texts(_HERE.with_name('working_group_prompts.md'))}
+_PROMPTS = {**TEXTS, **read_texts(_HERE.with_name('working_group_prompts.md'))}
 #: Requests of the whole group to the model at once: others use it too.
 _AT_ONCE = threading.Semaphore(4)
 #: One search for papers at a time.

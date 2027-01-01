@@ -264,6 +264,12 @@ def as_before():
     memories.stored_time = read_as_utc                          # local times were taken for UTC
     company._TRIES_TO_KEEP = 1                                  # a turn that could not be kept was left at once
     loop.ChatLoop._delete_state_note = lambda *_a: None         # a state note was never deleted
+    # All that was settled with somebody was written anew after every talk. Now only changes are named.
+    from core.extensions.hogsworth import Hogsworth
+    Hogsworth._PROMPTS = {**company.TEXTS, **company.read_texts(ROOT / 'src/chat/person_prompts.md')}
+    company.numbered = lambda settled: settled
+    company.settled_after = lambda _stood, settled: '\n'.join(
+        f'- {company._short(s, 400)}' for s in settled or [] if str(s).strip())
 
 
 def live(name, config, steps):

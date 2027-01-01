@@ -46,7 +46,7 @@ def town(tmp_path, monkeypatch):
             if text.rstrip().endswith('One JSON object.'):
                 will = here.will.get(name) or []
                 return json.dumps({'thought': 'because', **(will.pop(0) if will else {'tool': 'respond', 'text': ''})})
-            for prompt, sign in (('view', '"settled": ["<something'), ('keep', '"on_my_mind": [{'), ('calendar', '"will_be_there"')):
+            for prompt, sign in (('view', '`settled`: what the two'), ('keep', '"on_my_mind": [{'), ('calendar', '"will_be_there"')):
                 if sign in text:
                     answer = here.after.get(prompt, {})
                     by_name = prompt == 'view' and not any(isinstance(v, dict) for v in answer.values())
@@ -127,7 +127,7 @@ def test_two_turns_close_together_leave_the_view_of_the_later_one(town, monkeypa
 
     def answers(messages, **k):
         text = '\n'.join(str(m['content']) for m in messages)
-        if '"settled": ["<something' not in text:
+        if '`settled`: what the two' not in text:
             return answer(messages, **k)
         later = 'It is over.' in text
         if later:

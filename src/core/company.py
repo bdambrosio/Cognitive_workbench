@@ -160,6 +160,37 @@ def read_texts(file: Path) -> Dict[str, str]:
     return dict(re.findall(r'<!-- prompt: ([\w:-]+) -->\n(.*?)\n<!-- end -->', file.read_text(), re.S))
 
 
+#: The texts that whoever lives among others reads. An extension adds its own.
+TEXTS = {**read_texts(Path(__file__).resolve().parents[1] / 'chat' / 'person_prompts.md'),
+         **read_texts(Path(__file__).with_name('company_prompts.md'))}
+
+
+def numbered(settled: str) -> str:
+    return '\n'.join(f'{i}. {line[2:]}' for i, line in enumerate(settled.splitlines(), 1))
+
+
+def settled_after(stood: str, changes) -> str:
+    """What is settled with somebody, one `- ` line each, after `changes` (the
+    `settled` of an answer to the prompt `view`). What they do not name stays."""
+    lines = dict(enumerate(stood.splitlines(), 1))
+    changes = changes or {}
+    if not isinstance(changes, dict):
+        logger.warning(f'what is settled was left as it stood; this is not a change to it: {changes!r}')
+        return stood
+    line = lambda text: f'- {_short(" ".join(str(text).split()), 400)}'
+    changed, over = changes.get('changed') or {}, changes.get('over') or []
+    for n, text in [*(changed.items() if isinstance(changed, dict) else ()), *((n, None) for n in (over if isinstance(over, list) else [over]))]:
+        if not (str(n).isdigit() and int(n) in lines):
+            logger.warning(f'nothing settled has the number {n!r}')
+        elif text is None:
+            lines[int(n)] = None
+        elif str(text).strip():
+            lines[int(n)] = line(text)
+    new = changes.get('new') or []
+    return '\n'.join(dict.fromkeys([*filter(None, lines.values()),
+                                    *(line(t) for t in (new if isinstance(new, list) else [new]) if str(t).strip())]))
+
+
 class _NoScreen:
     """Stands where the canvas is: a person has nothing of the kind."""
     def new_turn(self): pass
@@ -666,7 +697,7 @@ class Company(CalendarMixin, ChatLoop):
         answer = self._ask('view', _blocks(
             ('WHO YOU ARE', self.persona), *(b for o in others for b in (
                 (f'WHAT YOU HAVE MADE OF {o} UNTIL NOW', self._companion_state.get(o) or 'Only what is said above.'),
-                (f'WHAT HAS BEEN SETTLED BETWEEN YOU AND {o}', self._discourse_state.get(o) or 'Nothing.'))),
+                (f'WHAT HAS BEEN SETTLED BETWEEN YOU AND {o}', numbered(self._discourse_state.get(o, '')) or 'Nothing.'))),
             ('WHAT HAS JUST PASSED', what)), other=names(others))
         if answer is None:
             raise RuntimeError(f'no usable answer on {names(others)}')
@@ -680,10 +711,10 @@ class Company(CalendarMixin, ChatLoop):
 
     def _settle_view(self, other: str, answer: dict, turn_seq: int) -> None:
         before, stood = self._companion_state.get(other, ''), self._discourse_state.get(other, '')
-        view = str(answer.get('view') or '').strip()
-        if not view:
-            return      # the view it had stands
-        settled = '\n'.join(f'- {_short(s, 400)}' for s in answer.get('settled') or [] if str(s).strip())
+        view = str(answer.get('view') or '').strip() or before      # without one, the view it had stands
+        settled = settled_after(stood, answer.get('settled'))
+        if (view, settled) == (before, stood):
+            return
         for kind, state, text in (('companion_state', self._companion_state, view), ('discourse_state', self._discourse_state, settled)):
             state[other] = text
             self._save_state_note(kind, other, text)
