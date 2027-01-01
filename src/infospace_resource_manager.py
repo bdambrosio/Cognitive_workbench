@@ -2112,13 +2112,37 @@ class InfospaceResourceManager:
             'relation_counter': self.relation_counter
         }
     
+    @staticmethod
+    def _check_stored(world_data: Dict) -> None:
+        """Raises for an entry that save_resources cannot have written and that
+        would load all the same, to be left out or emptied at the next save. A
+        Collection may name a Note that is not stored, and a Relation may have
+        such an end: a normal save can write both."""
+        for section in ('note_instances', 'collection_instances'):      # every save writes both
+            if section not in world_data:
+                raise ValueError(f"no {section} in the stored resources")
+            for rid, entry in world_data[section].items():
+                props = entry.get('properties') or {}
+                if not props.get('persistent'):
+                    raise ValueError(f"{rid} is stored but not marked persistent")
+                if section == 'collection_instances' and not isinstance(props.get('content'), list):
+                    raise ValueError(f"{rid} has no list of members")
+        for rid, entry in (world_data.get('relation_instances') or {}).items():
+            props = entry.get('properties') or {}
+            if not props.get('source') or not props.get('target'):
+                raise ValueError(f"{rid} lacks its source or target")
+
     def load_resources(self, world_data: Dict):
         """
         Restore Note, Collection, and Relation instances from persisted data.
         
         Args:
             world_data: Dict containing note_instances and collection_instances
+
+        Raises when a section is missing or an entry is damaged: a caller that
+        went on with the rest would save it over the whole.
         """
+        self._check_stored(world_data)
         # Restore Note instances
         if 'note_instances' in world_data:
             try:
@@ -2149,6 +2173,7 @@ class InfospaceResourceManager:
                     logger.info(f"📂 Restored {len(instances)} Note instances, counter at {self.note_counter}")
             except Exception as e:
                 logger.error(f"Error restoring Note instances: {e}")
+                raise
         
         # Restore Collection instances
         if 'collection_instances' in world_data:
@@ -2180,6 +2205,7 @@ class InfospaceResourceManager:
                     logger.info(f"📂 Restored {len(instances)} Collection instances, counter at {self.collection_counter}")
             except Exception as e:
                 logger.error(f"Error restoring Collection instances: {e}")
+                raise
             
             # Cleanup dangling note_ids in restored persistent Collections
             for info_id, info_data in instances.items():
@@ -2224,10 +2250,15 @@ class InfospaceResourceManager:
                     logger.info(f"📂 Restored {len(instances)} Relation instances, counter at {self.relation_counter}")
             except Exception as e:
                 logger.error(f"Error restoring Relation instances: {e}")
+                raise
         
-        # Load resource indexes and re-index persistent resources
+        # Load resource indexes and re-index persistent resources. What is
+        # stored has been read by now; a gap in the index does not change that.
         self.resource_indexer.load_indexes(self.world_name)
-        self.resource_indexer.reindex_persistent_resources()
+        try:
+            self.resource_indexer.reindex_persistent_resources()
+        except Exception as e:
+            logger.error(f"Error re-indexing persistent resources: {e}")
     
     def save_to_file(self, file_path: Optional[Path] = None) -> bool:
         """
@@ -2272,7 +2303,8 @@ class InfospaceResourceManager:
             file_path: Optional path to load file (defaults to self.resources_file)
             
         Returns:
-            True if loaded successfully
+            True if the whole file was loaded. False if there is none, or if it
+            could not be read completely: then do not save over it.
         """
         try:
             target_file = file_path or self.resources_file

@@ -516,10 +516,12 @@ class ChatLoop(MemoriesMixin, ThreadsMixin, ClaimsMixin, ReflectionMixin,
         )
         # Restore prior session: notes, collections, FAISS indexes (load_resources
         # internally calls load_indexes + reindex). Idempotent if file is missing.
-        try:
-            self.resource_manager.load_from_file()
-        except Exception as e:
-            logger.warning(f"[{character_name}] load_from_file failed (starting fresh): {e}")
+        # A file that exists but could not be read completely stops the start:
+        # the next save would put what was read, or nothing, in its place.
+        file = self.resource_manager.resources_file
+        if file.exists() and not self.resource_manager.load_from_file():
+            raise RuntimeError(f"{file} exists but could not be read completely. {character_name} "
+                               f"does not start, and the file was not changed. Repair it or put a backup in its place.")
 
         self.store = ConversationStore(self.resource_manager, character_name, logger)
         self.store.initialize()

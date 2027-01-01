@@ -48,8 +48,10 @@ class Workspace:
         # first `search`. The store's per-note index is not needed here.
         self._mgr.indexing_deferred = True
         self.dir = self._mgr.base_dir
-        if self._mgr.resources_file.is_file():
-            self._mgr.load_from_file()
+        file = self._mgr.resources_file
+        if file.is_file() and not self._mgr.load_from_file():
+            raise RuntimeError(f"{file} exists but could not be read completely; "
+                               f"nothing was changed")
         cid = self._mgr.named_collections.get(_COLLECTION)
         if not cid:
             ok, cid, err, _ = self._mgr.create_collection(

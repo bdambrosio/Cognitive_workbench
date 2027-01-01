@@ -67,7 +67,8 @@ def main() -> None:
         world_name=args.world,
         world_config={'world_name': args.world},
         agent_name=args.agent)
-    mgr.load_from_file()
+    if not mgr.load_from_file():
+        raise SystemExit(f'{mgr.resources_file} is missing or could not be read completely; nothing was changed')
 
     doomed = _misfiled(mgr)
     for nid, kind, entity, text in doomed:
