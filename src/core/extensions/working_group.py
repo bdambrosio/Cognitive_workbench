@@ -555,7 +555,8 @@ class WorkingGroup(Company):
             logger.exception(f'[{self.character_name}] run {n}, {name}')
             result = f'ERROR: {type(e).__name__}: {e}'
         if changed := self._put_back(desk, kept):
-            result += f"\n(A script cannot change the runs, the notebook or the handoff. All is put back as it was: {', '.join(changed[:10])}.)"
+            result += ('\n(A script cannot put anything into `runs/`, or change the notebook or the handoff. This is put back as it was, '
+                       f"and what was new there is gone: {', '.join(changed[:10])}. What I want to keep I save beside `runs/`.)")
         file = desk / 'runs' / f'{n:03d}.txt'
         file.write_text(result)
         if name == 'exec-script' and len(result) > _HEAD + _TAIL:
