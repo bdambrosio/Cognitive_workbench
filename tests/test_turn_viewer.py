@@ -93,3 +93,43 @@ def test_a_world_from_before_the_restart_can_still_be_opened(tmp_path):
     (w / 'world').mkdir()
     (w / 'world' / 'people.json').write_text(json.dumps({'Ann': 'the garden'}))
     assert 'question 3' in v.page(w, {'who': 'Ann', 'turn': '3'})
+
+
+def _group(tmp_path):
+    """Ann's piece, approved by Cal, worked on, reported and checked by Ben."""
+    w = _world(tmp_path)
+    (w / 'world').mkdir()
+    (w / 'world' / 'people.json').write_text(json.dumps({'people': dict.fromkeys(('Ann', 'Ben', 'Cal', 'Dee'), 'a desk'), 'others': []}))
+    (w / 'world' / 'group.json').write_text(json.dumps({'director': 'Dee', 'adviser': 'Cal'}))
+    board = v.Board(v.Places(w / 'world'))
+    board.post('Dee', 'goal', 'How is bread made?')
+    board.post('Ann', 'proposal', 'Nobody knows yet.', serves=1, question='How hot is the oven?', finished='a figure', hours=1)
+    board.post('Cal', 'decision', 'Go ahead.', about=2, verdict='approve')
+    board.add_time(2, 'Ann', v.datetime.now(), 600)
+    board.post('Ann', 'report', 'It is 230 degrees.', to=['Ben'], about=2)
+    board.post('Ben', 'check', 'I measured it too.', about=4, verdict='confirmed')
+    board.world._add({'by': 'Dee', 'kind': 'letter', 'to': ['Ben'], 'text': 'Come on Monday.'})
+    (w / 'shared' / 'pieces' / '2').mkdir(parents=True)
+    (w / 'shared' / 'pieces' / '2' / 'notebook.md').write_text('oven opened at noon')
+    return w
+
+
+def test_the_board_shows_a_piece_with_its_decision_report_check_and_files(tmp_path):
+    shown = v.page(_group(tmp_path), {'view': 'board'}).split('id="e1"')[1]
+    order = [shown.index(x) for x in ('id="e2"', 'notebook.md', 'id="e3"', 'id="e4"', 'id="e5"')]
+    assert order == sorted(order) and 'done, 0.2 of 1 hours used' in shown
+
+
+def test_the_traffic_of_two_people_is_only_what_passed_between_them(tmp_path):
+    w, day = _group(tmp_path), f'{v.datetime.now():%Y-%m-%d}'
+    seen = lambda **q: [x in v.page(w, {'view': 'traffic', 'day': day, **q}) for x in ('Go ahead.', 'I measured it too.', 'Come on Monday.')]
+    assert seen() == [True, True, True]
+    assert seen(show='Ann,Ben') == [False, True, False]
+    assert seen(show='Ben') == [False, True, True]
+    assert seen(piece='2') == [True, True, False]
+
+
+def test_only_files_of_the_group_are_shown(tmp_path):
+    w = _group(tmp_path)
+    assert 'oven opened at noon' in v.page(w, {'view': 'file', 'name': 'pieces/2/notebook.md'})
+    assert 'bread is on Monday' not in v.page(w, {'view': 'file', 'name': '../Ann/memory/memories.jsonl'})

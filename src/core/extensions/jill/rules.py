@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import sys
+from datetime import datetime
 from typing import List
 from typing import Tuple
 from typing import Dict
@@ -128,8 +130,8 @@ class Rules:
         discourse update, reflection (memory writes), thread centroids,
         optional dialog close, autosave.
 
-        Runs on the post-turn executor (single worker) so jobs are
-        sequential per character. Each stage is isolated: one failing
+        Runs on the post-turn executor, which takes one job of a character at
+        a time, in order. Each stage is isolated: one failing
         stage no longer skips the rest. The outer handler stays as a
         backstop — any exception is logged but does not propagate out of
         the executor (the main thread is no longer here to receive it).
@@ -166,7 +168,7 @@ class Rules:
             # discourse segments under `sensor:factorio-telemetry` holding
             # agreements actually made with the user.
             if not from_sensor:
-                _stage('discourse', self._update_discourse_async, source)
+                _stage('discourse', self._update_discourse_async, source, turn_seq)
             # Reflection runs after discourse, so except on sensor turns the
             # companion state it is shown already covers this turn.
             #
@@ -234,19 +236,28 @@ class Rules:
             self._discourse_trackers[other_name] = tracker
         return tracker
 
-    def _build_dialog(self, entity: str, limit: int) -> List[Dict[str, str]]:
-        """Build a list of {source, text} from the store, oldest-first."""
-        turns = self.store.get_recent_turns(entity, limit=limit, scope='all')
+    def _build_dialog(self, entity: str, limit: int,
+                      until_turn: Optional[int] = None) -> List[Dict[str, str]]:
+        """Build a list of {source, text} from the store, oldest-first. With
+        `until_turn`, as it stood at the end of that turn."""
+        end = (self._turn(until_turn) or {}).get('ts')
+        if end:
+            # The store writes local time without a zone.
+            end = datetime.fromisoformat(end).astimezone().replace(tzinfo=None).isoformat()
+            turns = [t for t in self.store.get_recent_turns(entity, limit=sys.maxsize, scope='all')
+                     if str(t.get('timestamp')) <= end][-limit:]
+        else:
+            turns = self.store.get_recent_turns(entity, limit=limit, scope='all')
         return [{'source': t.get('source') or t.get('entity') or '?',
                  'text': str(t.get('text', ''))} for t in turns]
 
-    def _update_discourse_async(self, entity: str) -> None:
+    def _update_discourse_async(self, entity: str, turn_seq: Optional[int] = None) -> None:
         """Run discourse + companion updates after a turn. Synchronous for now."""
         if not self.discourse_enabled:
             return
         self._affect.set_memory_op('companion_update')
         try:
-            dialog = self._build_dialog(entity, limit=self.history_limit)
+            dialog = self._build_dialog(entity, limit=self.history_limit, until_turn=turn_seq)
             if not dialog:
                 return
             tracker = self._get_tracker(entity)

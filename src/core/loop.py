@@ -26,7 +26,7 @@ import re
 import sys
 import threading
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -139,18 +139,48 @@ class _PostTurnQueue:
     isolation — and on a shared pool that must NOT mean "stop the pool",
     which would strand every other character. So this drains only the
     futures this loop submitted and leaves the pool running.
+
+    One loop's jobs run one at a time, in the order they came. Each reads what
+    the one before it wrote (the view of somebody, what has been settled), so
+    of two at once the older could be written over the newer.
     """
 
     def __init__(self, owner: str):
         self._owner = owner
         self._futures: List[Any] = []
+        self._lock = threading.Lock()
+        self._waiting: List[Tuple[Future, Any]] = []
+        self._at_work = False
 
     def submit(self, fn, *args, **kwargs):
-        fut = _shared_post_turn_pool().submit(fn, *args, **kwargs)
-        # Prune completed futures so a long session does not accumulate them.
-        self._futures = [f for f in self._futures if not f.done()]
-        self._futures.append(fut)
+        fut: Future = Future()
+        with self._lock:
+            if not self._at_work:
+                _shared_post_turn_pool().submit(self._work)    # raises when the process is ending
+                self._at_work = True
+            self._waiting.append((fut, lambda: fn(*args, **kwargs)))
+            # Prune completed futures so a long session does not accumulate them.
+            self._futures = [f for f in self._futures if not f.done()] + [fut]
         return fut
+
+    def _work(self) -> None:
+        """One job. Then the others in the pool have their turn before the next."""
+        while True:
+            with self._lock:
+                fut, job = self._waiting.pop(0)
+            try:
+                fut.set_result(job())
+            except BaseException as e:                         # noqa: BLE001
+                fut.set_exception(e)    # raised again for whoever asks for the result
+            with self._lock:
+                if not self._waiting:
+                    self._at_work = False
+                    return
+                try:
+                    _shared_post_turn_pool().submit(self._work)
+                    return
+                except RuntimeError:    # the process is ending: what is left is done here
+                    pass
 
     def shutdown(self, wait: bool = True) -> None:
         if not wait:
@@ -508,10 +538,12 @@ class ChatLoop(MemoriesMixin, ReactMixin, ConcernsMixin,
         )
         # Restore prior session: notes, collections, FAISS indexes (load_resources
         # internally calls load_indexes + reindex). Idempotent if file is missing.
-        try:
-            self.resource_manager.load_from_file()
-        except Exception as e:
-            logger.warning(f"[{character_name}] load_from_file failed (starting fresh): {e}")
+        # A file that exists but could not be read completely stops the start:
+        # the next save would put what was read, or nothing, in its place.
+        file = self.resource_manager.resources_file
+        if file.exists() and not self.resource_manager.load_from_file():
+            raise RuntimeError(f"{file} exists but could not be read completely. {character_name} "
+                               f"does not start, and the file was not changed. Repair it or put a backup in its place.")
 
         self.store = ConversationStore(self.resource_manager, character_name, logger)
         self.store.initialize()
@@ -645,6 +677,7 @@ class ChatLoop(MemoriesMixin, ReactMixin, ConcernsMixin,
         # stays None so legacy snapshot helpers short-circuit.
         self._reasoning_history_collection_id: Optional[str] = None
         self._turn_seq: int = 0
+        self._turn_seq_read = False     # from what is stored; see _this_turn_seq
         self._last_inject_trace_seqs: List[int] = []
 
         # `dispatch` results and the schedule (chat/background.py).
@@ -1048,7 +1081,9 @@ class ChatLoop(MemoriesMixin, ReactMixin, ConcernsMixin,
             note_id = self.resource_manager.named_notes.get(name)
             if not note_id:
                 return
-            self.resource_manager.remove_resource(note_id, self.character_name)
+            ok, err = self.resource_manager.delete_resource(note_id)
+            if not ok:
+                logger.warning(f"[{self.character_name}] state note delete failed: {err}")
         except Exception as e:
             logger.warning(f"[{self.character_name}] _delete_state_note failed: {e}")
 
@@ -1063,7 +1098,7 @@ class ChatLoop(MemoriesMixin, ReactMixin, ConcernsMixin,
         that were persisted in a previous session. Stale chat:tom_state:* notes
         from older sessions are ignored — ToM is no longer run in chat mode."""
         try:
-            for name, note_id in self.resource_manager.named_notes.items():
+            for name, note_id in list(self.resource_manager.named_notes.items()):    # one may be let go here
                 if not name.startswith("chat:"):
                     continue
                 parts = name.split(":", 2)
@@ -1094,14 +1129,15 @@ class ChatLoop(MemoriesMixin, ReactMixin, ConcernsMixin,
         except Exception as e:
             logger.warning(f"[{self.character_name}] _restore_chat_state_from_notes failed: {e}")
 
-    def _persist_to_disk(self) -> None:
+    def _persist_to_disk(self) -> bool:
         """Flush the resource manager (notes/collections/relations + indexes)
         to disk. Safe to call frequently; the resource manager only writes the
-        files that have changed contents."""
+        files that have changed contents. False if it could not be stored."""
         try:
-            self.resource_manager.save_to_file()
+            return self.resource_manager.save_to_file()
         except Exception as e:
             logger.warning(f"[{self.character_name}] save_to_file failed: {e}")
+            return False
 
 
 
@@ -1382,7 +1418,8 @@ class ChatLoop(MemoriesMixin, ReactMixin, ConcernsMixin,
         number of the turn before it, and other records rely on that."""
         if self._pending_turn_seq is not None:
             return self._pending_turn_seq
-        if self._turn_seq == 0:
+        if not self._turn_seq_read:
+            self._turn_seq_read = True
             path = self._reasoning_trace_path()
             if path.is_file():
                 try:
@@ -1396,7 +1433,21 @@ class ChatLoop(MemoriesMixin, ReactMixin, ConcernsMixin,
                 except Exception as e:
                     logger.warning(
                         f"[{self.character_name}] turn_seq seed failed: {e}")
+            # The last turn before a restart may have broken off. What it made
+            # holds its number, so that number is used up too.
+            self._turn_seq = max([self._turn_seq, *self._turns_referred_to()])
         return self._turn_seq + 1
+
+    def _turns_referred_to(self) -> List[int]:
+        """The number of the turn that each stored Note and dispatch came from."""
+        held = [(r.get('properties') or {}).get('source_turn_seq')
+                for r in self.resource_manager.resource_registry.values()]
+        for f in self._tasks_dir().glob('*/status.json'):
+            try:
+                held.append(json.loads(f.read_text(encoding='utf-8')).get('source_turn_seq'))
+            except (OSError, ValueError) as e:
+                logger.warning(f"[{self.character_name}] {f} could not be read: {e}")
+        return [n for n in held if isinstance(n, int)]
 
     def _write_react_trace(self, source: str, user_text: str,
                            log: List[Tuple[str, str]],

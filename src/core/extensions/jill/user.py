@@ -5,6 +5,7 @@ from typing import Any
 from typing import Dict
 from typing import List
 from typing import Tuple
+from core import memories
 from core.concerns import _FIRE_OUTCOME_DIGEST_CHARS
 from core.concerns import _USER_CONCERN_PROMPT_BUDGET
 from datetime import datetime
@@ -304,9 +305,7 @@ class User:
             anchor_str = props.get('last_bumped_at') or props.get('created_at')
             if anchor_str:
                 try:
-                    anchor = datetime.fromisoformat(str(anchor_str))
-                    if anchor.tzinfo is None:
-                        anchor = anchor.replace(tzinfo=timezone.utc)
+                    anchor = memories.stored_time(anchor_str)
                     if (now - anchor).days >= _USER_CONCERN_STALE_DAYS:
                         props['status'] = 'satisfied'
                         swept.append(nid)

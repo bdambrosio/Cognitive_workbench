@@ -487,21 +487,12 @@ class Reflection:
     #: How much of the turn's own thinking the reflection sees.
     _THOUGHTS_CAP = 4000
 
-    def _turn_thoughts(self, source: str) -> str:
-        """The `thought` fields of this turn's ACTION lines, in order, from
-        the reasoning record the turn just wrote; the tail is kept when the
-        cap is hit. Observations are left out on purpose: they are tool
-        output, not the agent's noticing. '' when nothing is found."""
-        try:
-            records = self._load_reasoning_records()
-        except Exception as e:                                     # noqa: BLE001
-            logger.warning(f"[{self.character_name}] reasoning records unreadable: {e}")
-            return ''
-        rec = None
-        for r in reversed(records or []):
-            if r.get('source') == source and not r.get('autonomous'):
-                rec = r
-                break
+    def _turn_thoughts(self, turn_seq: Optional[int]) -> str:
+        """The `thought` fields of a turn's ACTION lines, in order, from its
+        reasoning record; the tail is kept when the cap is hit. Observations
+        are left out on purpose: they are tool output, not the agent's
+        noticing. '' when nothing is found."""
+        rec = self._turn(turn_seq)
         if not rec:
             return ''
         self._last_turn_seq = rec.get('turn_seq')
@@ -597,8 +588,9 @@ class Reflection:
         concern stages are unaffected. The caller sets it for a sensor turn
         on which the character said nothing.
 
-        `from_turn` is the number of the turn this follows. A concern made
-        here keeps it, so that the turn can be shown when the concern runs.
+        `from_turn` is the number of the turn this follows; the next one may
+        have ended already. A memory or a concern made here keeps it, so that
+        the turn can be shown when the concern runs.
         """
         # Off in workflow mode (src/chat/workflow.py). An engagement runs in
         # a world that is retired unread when it ends, so nothing this call
@@ -618,7 +610,7 @@ class Reflection:
             return ([], [], [])
         entity = entity or source
         try:
-            dialog = self._build_dialog(source, limit=4)
+            dialog = self._build_dialog(source, limit=4, until_turn=from_turn)
             if not dialog:
                 return ([], [], [])
             convo = "\n".join(f"{t['source']}: {t['text']}" for t in dialog)
@@ -646,7 +638,7 @@ class Reflection:
             # STAGE 7 inputs: the agent's own thoughts from this turn's
             # action loop (never the observations — those are tool output)
             # and memories that came close this week without being used.
-            thoughts = self._turn_thoughts(source)
+            thoughts = self._turn_thoughts(from_turn)
             near = []
             try:
                 near = self._near_miss_recurrent()
@@ -876,7 +868,7 @@ class Reflection:
             for text, category, polarity in raw_memories:
                 text = self._cut_logged(text, _MEMORY_TEXT_LIMIT, 'memory')
                 if self._remember(text, entity=entity, category=category,
-                                  polarity=polarity):
+                                  polarity=polarity, source_turn_seq=from_turn):
                     mems_written.append(text)
 
             user_cons_written: List[str] = []

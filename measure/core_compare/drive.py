@@ -250,10 +250,28 @@ def loop_class(person: bool):
     return Loop
 
 
+def as_before():
+    """Takes back in the new code what it does otherwise than the old on purpose
+    (2026-12-31), so that everything else can still be compared to the letter.
+    Each of these has its own test in tests/test_core_history.py. The other
+    repairs of that day do not show in the scripts."""
+    from datetime import datetime as moment, timezone
+    from core import company, loop, memories
+
+    def read_as_utc(text):
+        t = moment.fromisoformat(str(text))
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    memories.stored_time = read_as_utc                          # local times were taken for UTC
+    company._TRIES_TO_KEEP = 1                                  # a turn that could not be kept was left at once
+    loop.ChatLoop._delete_state_note = lambda *_a: None         # a state note was never deleted
+
+
 def live(name, config, steps):
     """Runs the agent's own `run` until `steps`, a generator, ends. Each time the
     inbox is empty, the next step is taken."""
     Loop = loop_class(bool((config.get('chat') or {}).get('person')))
+    if CODE == 'new':
+        as_before()
     a = Loop(name, dict(config, world_config={'world_name': str(WORLD)}), threading.Event())
     a._post_turn_executor = Now()
     a._acquire_character_lock, a._release_character_lock = lambda: None, lambda: None

@@ -341,6 +341,7 @@ class ToolsMixin:
         import inspect as _inspect
         if "exec_scope" in _inspect.signature(invoke).parameters:
             extra["exec_scope"] = getattr(self, "_exec_scope", None)
+            extra["limits"] = getattr(self, "_script_limits", None)
         # Likewise `turn`: who or what started this turn, and when. For a
         # tool that acts only after a person has replied (research-project).
         if "turn" in _inspect.signature(invoke).parameters:

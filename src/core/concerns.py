@@ -20,6 +20,7 @@ _SRC_DIR = os.path.dirname(_THIS_DIR)
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
+from core import memories  # noqa: E402
 from utils.json_utils import repair_json_string  # noqa: E402
 
 logger = logging.getLogger('chat_loop')
@@ -548,16 +549,21 @@ class ConcernsMixin:
                               ) -> Optional[str]:
         """Find the top semantically-similar existing concern in
         `collection_id` whose similarity meets `threshold`. Returns the
-        source note_id, or None. Excludes abandoned concerns. Caller
+        source note_id, or None. Excludes abandoned concerns, and passes over
+        finished ones that are kept only for what continues them. Caller
         decides what to do with active vs satisfied matches (per-class
         promote/bump logic differs)."""
         if not collection_id or not text:
             return None
         try:
+            finished = {nid for nid in self._being_continued()
+                        if ((self.resource_manager.get_resource(nid) or {}).get('properties') or {}).get('status') == 'satisfied'}
             with self._faiss_lock:
                 ok, results, _ = self.resource_manager.search_collection(
                     self.character_name, collection_id, text,
-                    mode='semantic', limit=1, threshold=threshold)
+                    mode='semantic', limit=1 + len(finished), threshold=threshold)
+            results = [r for r in results or []
+                       if not isinstance(r, dict) or (r.get('metadata') or {}).get('source_note_id') not in finished]
             if not ok or not results:
                 return None
             r = results[0] if isinstance(results[0], dict) else None
@@ -850,9 +856,7 @@ class ConcernsMixin:
             last_str = (props.get('last_activation_update_at')
                         or props.get('created_at'))
             try:
-                last = datetime.fromisoformat(str(last_str)) if last_str else now
-                if last.tzinfo is None:
-                    last = last.replace(tzinfo=timezone.utc)
+                last = memories.stored_time(last_str) if last_str else now
             except (TypeError, ValueError):
                 last = now
             elapsed_h = max(0.0, (now - last).total_seconds() / 3600.0)
@@ -926,17 +930,15 @@ class ConcernsMixin:
 
     def _latest_props_timestamp(self, nid: str, props: Dict[str, Any],
                                 *keys: str) -> Optional[datetime]:
-        """Latest parseable UTC timestamp among props[key] for the given
-        keys; None if none parse."""
+        """Latest parseable timestamp among props[key] for the given keys;
+        None if none parse."""
         latest: Optional[datetime] = None
         for key in keys:
             raw = props.get(key)
             if not raw:
                 continue
             try:
-                ts = datetime.fromisoformat(str(raw))
-                if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=timezone.utc)
+                ts = memories.stored_time(raw)
             except (TypeError, ValueError) as e:
                 logger.warning(
                     f"[{self.character_name}] unparseable {key} "
@@ -982,7 +984,11 @@ class ConcernsMixin:
         `grace_days` overrides the default. Startup passes 0: a dead
         concern is kept for the session it died in and discarded at the
         next boot, so the collection a person opens in the resource
-        browser holds only concerns that can still do something."""
+        browser holds only concerns that can still do something.
+
+        What an active continuation came from is kept as long as the
+        continuation is active: it holds the turn in which the work began,
+        the running note on it and what has been said of it already."""
         if not self._agent_concerns_collection_id:
             return []
         coll = self.resource_manager.get_resource(
@@ -991,6 +997,7 @@ class ConcernsMixin:
             return []
         note_ids = list((coll.get('properties') or {}).get('content', []) or [])
         now = datetime.now(timezone.utc)
+        needed = self._being_continued()
         out: List[Tuple[str, str, str]] = []
         for nid in note_ids:
             note = self.resource_manager.get_resource(nid)
@@ -998,7 +1005,7 @@ class ConcernsMixin:
                 continue
             props = note.get('properties') or {}
             reason = self._dead_concern_disposition(props)
-            if not reason:
+            if not reason or nid in needed:
                 continue
             anchor = self._latest_props_timestamp(
                 nid, props, 'status_changed_at', 'last_fired_at',
@@ -1829,22 +1836,23 @@ class ConcernsMixin:
     # by a semantic evidence bump.
     # ------------------------------------------------------------------
 
+    def _being_continued(self) -> set:
+        """The concerns that an active one continues."""
+        return {c for nid, _note, _act in self._iter_active_agent_concerns() for c in self._concern_chain(nid)[1:]}
+
+    def _concern_chain(self, nid: str) -> List[str]:
+        """A concern and what it continues, by the successor_of links, back to
+        the root. Successor depth is capped at _CONCERN_SUCCESSOR_MAX_DEPTH so
+        the walk is bounded; cycles (shouldn't happen) are guarded anyway."""
+        chain: List[str] = []
+        while nid and nid not in chain:
+            chain.append(nid)
+            note = self.resource_manager.get_resource(nid) or {}
+            nid = (note.get('properties') or {}).get('successor_of')
+        return chain
+
     def _root_concern_id(self, nid: str) -> str:
-        """Walk successor_of links to the root concern of a chain.
-        Successor depth is capped at _CONCERN_SUCCESSOR_MAX_DEPTH so the
-        walk is bounded; cycles (shouldn't happen) are guarded anyway."""
-        seen = set()
-        current = nid
-        while current and current not in seen:
-            seen.add(current)
-            note = self.resource_manager.get_resource(current)
-            if not note:
-                return current
-            parent = (note.get('properties') or {}).get('successor_of')
-            if not parent:
-                return current
-            current = parent
-        return current or nid
+        return (self._concern_chain(nid) or [nid])[-1]
 
     def _turns_it_came_from(self) -> List[Tuple[str, Dict[str, Any]]]:
         """For a turn that a concern started: the record of the turn in

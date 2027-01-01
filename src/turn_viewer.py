@@ -11,12 +11,13 @@ import difflib
 import json
 import re
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from places.board import Board
 from places.places import NoWorld, Places, names, told
 from utils.turn_record import steps
 
@@ -306,6 +307,104 @@ def world_page(people: dict, w: Places) -> str:
     return ''.join(out)
 
 
+# ---- a working group: its board, and what passes between its people ----
+above = lambda e: e.get('serves') or e.get('about')
+minutes = lambda a, b: f'{(when(b) - when(a)).total_seconds() / 60:.0f} min'
+
+
+def _files(world: Path, n: int) -> str:
+    folder = world / 'shared' / 'pieces' / str(n)
+    files = [f for f in sorted(folder.rglob('*')) if f.is_file()]
+    return fold(f'Files: {len(files)}', '<ul>' + ''.join(
+        f'<li><a href="{E(url(view="file", name=f.relative_to(world / "shared")))}">{E(f.relative_to(folder))}</a> <i>{f.stat().st_size:,} bytes</i></li>'
+        for f in files) + '</ul>') if files else '<p class="tag">No files yet.</p>'
+
+
+def file_page(world: Path, name: str) -> str:
+    shared = (world / 'shared').resolve()
+    file = (shared / name).resolve()
+    if not file.is_relative_to(shared) or not file.is_file():
+        return box('No such file', E(name))
+    return pre(file.read_text(encoding='utf-8', errors='replace'))
+
+
+def board_page(world: Path, board: Board) -> str:
+    """Each entry under the one that it serves or is about, so that a proposal
+    has below it the decision, the report and, below that, the check."""
+    entries, pieces, times = board.entries(), board.pieces(), board._lines('time.jsonl')
+    of = {p['proposal']['id']: p for p in pieces}
+    reports = {e['about']: e for e in entries if e['kind'] == 'report'}     # the last one of each piece
+    checks = {}
+    for e in entries:
+        if e['kind'] == 'check':
+            checks.setdefault(e['about'], e)
+
+    def row(p: dict) -> str:
+        n = p['proposal']['id']
+        r = reports.get(n)
+        c = checks.get(r['id']) if r else None
+        sat = sum(t['piece'] == n for t in times)
+        time = f'{p["used"]:.1f} of {p["allowed"]:g} h, {sat} sitting{"s" * (sat != 1)}' if p['allowed'] else ''
+        return (f'<tr><td><a href="#e{n}">{n}</a></td><td>{E(p["worker"])}</td><td>{E(p["proposal"]["question"])}</td><td>{E(p["state"])}</td>'
+                f'<td>{time}</td>'
+                f'<td>{E(c["by"]) + " after " + minutes(r["time"], c["time"]) if c else ""}</td></tr>')
+
+    def tree(top) -> str:
+        out = ''
+        for e in entries:
+            if above(e) == top:
+                n = e['id']
+                out += (f'<li id="e{n}"{"" if board.is_open(n, entries) else " class=shut"}><b>{E(board.head(e, entries))}</b>'
+                        + (f'<div>{E(e["question"])}</div>' if e.get('question') else '')
+                        + fold(' '.join(e['text'].split())[:140], pre('\n'.join(filter(None, [
+                            e.get('finished') and f'finished: {e["finished"]}', e['text'], e.get('to') and f'to: {names(e["to"])}']))))
+                        + (_files(world, n) if n in of else '') + tree(n) + '</li>')
+        return f'<ul class="tree">{out}</ul>' if out else ''
+    return (box(f'Pieces of work: {len(pieces)}', '<table class="left"><tr>' + ''.join(f'<td><b>{h}</b></td>' for h in (
+                'Entry', 'Who', 'Question', 'State', 'Time', 'First check of the last report')) + '</tr>' + ''.join(map(row, pieces)) + '</table>')
+            + box(f'The board: {len(entries)} entries', tree(None)))
+
+
+def traffic_page(people: dict, board: Board, day: str, show: list, piece: int) -> str:
+    """Letters and talk of a day. One person chosen: all to and from them.
+    Several: what passed between those. All: everything."""
+    w, entries = board.world, {e['id']: e for e in board.entries()}
+    sittings = [(t['by'], when(t['began']), when(t['began']) + timedelta(seconds=t['seconds'])) for t in board._lines('time.jsonl') if t['piece'] == piece]
+
+    def on_piece(e: dict) -> bool:
+        n = e.get('entry')
+        while n and n != piece:
+            n = above(entries[n])
+        return n == piece or any(e['by'] == by and a <= when(e['time']) <= b for by, a, b in sittings)
+
+    def between(e: dict) -> bool:
+        if set(show) >= set(w.people):
+            return True
+        if len(show) == 1:
+            return show[0] in [e['by'], *e['to']]
+        return e['by'] in show and bool(set(show) & set(e['to']))
+
+    def turn(e: dict) -> str:
+        p = people.get(e['by'])
+        n = p and min((s for s, t in p.turns.items() if when(t['ts']) >= when(e['time'])), default=None)
+        return f' <a href="{E(url(who=p.name, turn=n))}">{E(p.name)} {n}</a>' if n else ''
+
+    def item(e: dict) -> str:
+        if e['kind'] != 'letter':
+            return f'<div>{E(told(e))} <span class="tag">{E(e["place"])}</span>{turn(e)}</div>'
+        text = e['text'].split('\n', 3)[-1] if e.get('entry') else e['text']
+        about = f'<a href="{E(url(view="board"))}#e{e["entry"]}">Entry {e["entry"]}, {E(entries[e["entry"]]["kind"])}</a>' if e.get('entry') else 'Letter'
+        return f'<div>{about} to {E(names(e["to"]))}{turn(e)}{fold(" ".join(text.split())[:140], pre(e["text"]))}</div>'
+    found = [e for e in w.log() if e['kind'] in ('letter', 'say', 'go') and f'{when(e["time"]):%Y-%m-%d}' == day and between(e) and (not piece or on_piece(e))]
+    choose = '<p><select id="piece" aria-label="Piece of work" onchange="pick()"><option value="">All pieces of work</option>' + ''.join(
+        f'<option value="{n}"{" selected" if n == piece else ""}>{n}: {E(p["worker"])}, {E(p["proposal"]["question"][:80])}</option>'
+        for p in board.pieces() for n in [p['proposal']['id']]) + '</select></p>'
+    note = 'Newest first. ' + ('For a piece of work: what is about its entries, and what its worker wrote or said during a sitting on it.' if piece else
+                               'Tick one person for all to and from them, two or more for what passed between those.')
+    return choose + box(f'Letters and talk: {len(found)}', f'<p class="tag">{note}</p><ul class="life">' + ''.join(
+        f'<li><time>{when(e["time"]):%H:%M:%S}</time><span>{E(e["by"])}</span>{item(e)}</li>' for e in reversed(found)) + '</ul>')
+
+
 def page(world: Path, q: dict) -> str:
     people = load(world)
     if m := re.fullmatch(r'\s*(\w+)\s+(\d+)\s*', q.get('go', '')):
@@ -314,6 +413,7 @@ def page(world: Path, q: dict) -> str:
         shared = Places(world / 'world')
     except (NoWorld, KeyError):     # KeyError: a world from before 2026-12-29
         shared = None
+    board = Board(shared) if shared and (shared.dir / 'group.json').exists() else None
     all_turns = sorted(((t['ts'], p, s) for p in people.values() for s, t in p.turns.items()), key=lambda x: x[0])
     if not all_turns:
         return 'Nobody here has had a turn yet.'
@@ -322,7 +422,8 @@ def page(world: Path, q: dict) -> str:
     view = q.get('view', 'turn')
     days = sorted({f'{when(ts):%Y-%m-%d}' for ts, _, _ in all_turns})
     day = q.get('day') or (f'{when(p.turns[seq]["ts"]):%Y-%m-%d}' if seq in p.turns else days[-1])
-    show = q.get('show', '').split(',') if q.get('show') else list(people)
+    everybody = list(shared.people) if board else list(people)
+    show = q.get('show', '').split(',') if q.get('show') else everybody
     keep = {'day': day, 'show': ','.join(show)}
     nav = ''.join(
         f'<a class="r{" sel" if (o, s) == (p, seq) else ""}{" pass" if outcome(o.turns[s]) == "let it pass" else ""}" href="{E(url(who=o.name, turn=s, **keep))}">'
@@ -330,6 +431,12 @@ def page(world: Path, q: dict) -> str:
         for ts, o, s in all_turns if o.name in show and f'{when(ts):%Y-%m-%d}' == day)
     if view == 'world' and shared:
         title, sub, body = 'The world now', 'As the files stand.', world_page(people, shared)
+    elif view == 'board' and board:
+        title, sub, body = 'The board', 'As the files stand.', board_page(world, board)
+    elif view == 'traffic' and board:
+        title, sub, body = 'Letters and talk', f'{datetime.fromisoformat(day):%A %-d %B}', traffic_page(people, board, day, show, int(q.get('piece') or 0))
+    elif view == 'file' and board:
+        title, sub, body = 'A file', q.get('name', ''), file_page(world, q.get('name', ''))
     elif view == 'memory':
         title, sub, body = f'A memory of {p.name}', q.get('id', ''), memory_page(p, q.get('id', ''))
     elif seq not in p.turns:
@@ -341,15 +448,17 @@ def page(world: Path, q: dict) -> str:
         letter = None if t.get('autonomous') or not shared else next((e for e in reversed(shared.log()) if e['by'] == t['source'] and p.name in e['to']
                                                                       and e['text'] == t['user_input'] and when(e['time']) <= when(t['ts'])), None)
         body = turn_page(people, p, seq, letter) if view == 'turn' else then_page(p, seq)
-    tabs = '' if view == 'memory' or view == 'world' else '<div class="tabs">' + ''.join(
+    tabs = '' if view not in ('turn', 'then') else '<div class="tabs">' + ''.join(
         f'<a class="{"on" if view == v else ""}" href="{E(url(who=p.name, turn=seq, view=v, **keep))}">{x}</a>' for v, x in (('turn', 'The turn'), ('then', f'{p.name} then'))) + '</div>'
-    boxes = ''.join(f'<label><input type="checkbox" value="{E(n)}"{" checked" if n in show else ""} onchange="pick()"> {E(n)}</label>' for n in people)
+    boxes = ''.join(f'<label><input type="checkbox" value="{E(n)}"{" checked" if n in show else ""} onchange="pick()"> {E(n)}</label>' for n in everybody)
+    links = ''.join(f'<a href="{E(url(view=v, **keep))}">{x}</a>' for v, x in (
+        *((('board', 'The board'), ('traffic', 'Letters and talk')) if board else ()), *((('world', 'The world now'),) if shared else ())))
     return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{E(world.name)}: {E(title)}</title><style>{CSS}</style></head><body>
 <header><b>{E(world.name)}</b><form><input name="go" aria-label="Go to a turn" placeholder="{E(p.name)} {seq or 1}" size="12"></form>
-<select id="day" aria-label="Day" onchange="pick()">{"".join(f'<option value="{d}"{" selected" if d == day else ""}>{datetime.fromisoformat(d):%A %-d %B}</option>' for d in days)}</select>{boxes}{f'<a href="{E(url(view="world", **keep))}">The world now</a>' if shared else ''}</header>
+<select id="day" aria-label="Day" onchange="pick()">{"".join(f'<option value="{d}"{" selected" if d == day else ""}>{datetime.fromisoformat(d):%A %-d %B}</option>' for d in days)}</select>{boxes}{links}</header>
 <main><nav><h2>Who, when and what kind. Open a turn to read it.</h2>{nav}</nav><article><h1>{E(title)}</h1><div class="sub">{E(sub)}</div>{tabs}{body}</article></main>
 <script>document.querySelector('nav .sel')?.scrollIntoView({{block:'center'}});scrollTo(0,0);
-function pick(){{const u=new URLSearchParams(location.search);u.set('day',day.value);u.set('show',[...document.querySelectorAll('header input:checked')].map(e=>e.value).join(','));u.delete('go');location.search=u}}</script></body></html>'''
+function pick(){{const u=new URLSearchParams(location.search);u.set('day',day.value);u.set('show',[...document.querySelectorAll('header input:checked')].map(e=>e.value).join(','));u.delete('go');const p=document.getElementById('piece');if(p)u.set('piece',p.value);location.search=u}}</script></body></html>'''
 
 
 CSS = ''':root{--bg:#f6f7f8;--card:#fff;--ink:#1d2429;--dim:#5f6b75;--line:#d9dee2;--acc:#1f6f78;--sel:#e3f0f1;--warn:#8a4b08;--warnbg:#fdf1e0;--add:#1c6b3a}
@@ -376,7 +485,8 @@ nav a.r{color:inherit;text-decoration:none}nav a.r:hover{background:var(--sel)}
 pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;margin:8px 0 0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}.two>div{min-width:0}@media(max-width:820px){.two{grid-template-columns:1fr}}
 .life{list-style:none;padding:0;margin:0}.life li{display:grid;grid-template-columns:110px 90px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line);margin:0}.life li:first-child{border-top:0}.life time{color:var(--dim)}
-.gap{color:var(--warn)}del{color:var(--dim)}td a{white-space:nowrap}.left td:last-child{text-align:left;color:inherit}'''
+.tree{list-style:none;padding-left:16px;border-left:1px solid var(--line);margin-top:8px}.tree b{font-weight:600}.tree .shut>b{color:var(--dim)}
+.gap{color:var(--warn)}del{color:var(--dim)}td a{white-space:nowrap}.left td{padding-right:14px;vertical-align:top}.left td:last-child{text-align:left;color:inherit}'''
 
 
 def main():

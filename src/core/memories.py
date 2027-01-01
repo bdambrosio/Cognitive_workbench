@@ -33,6 +33,12 @@ _STATE_EVENTS = {'supersede': 'superseded', 'retire': 'retired',
                  'keep': 'flag_kept', 'restore': 'restored'}
 
 
+def stored_time(text: Any) -> datetime:
+    """A time kept with a Note. create_note writes `created_at` as local time
+    without a zone; every other time has its zone. Raises if it is neither."""
+    return datetime.fromisoformat(str(text)).astimezone()
+
+
 def memory_is_live(props: Optional[Dict[str, Any]]) -> bool:
     """A memory that is neither superseded nor retired, and so is recalled."""
     return not (props and (props.get('superseded_by') or props.get('retired')))
@@ -544,9 +550,7 @@ class MemoriesMixin:
             return score
         try:
             import math
-            t = datetime.fromisoformat(str(created_at_iso))
-            if t.tzinfo is None:
-                t = t.replace(tzinfo=timezone.utc)
+            t = stored_time(created_at_iso)
             age_days = max(
                 0.0,
                 (datetime.now(timezone.utc) - t).total_seconds() / 86400.0)

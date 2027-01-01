@@ -568,6 +568,8 @@ class ReactMixin:
             if self._person_is_waiting():
                 return self._preempted_exit(i, log, iters)
             self._affect.set_react_iter(i + 1)
+            if note := self._note_before_step():
+                _append_log('NOTE', note)
             # Budget nudge: yield-adherence is decided at the moment the
             # budget runs short, not when the catalog was read ~2k tokens
             # ago. Surface it in the working log while there is still
@@ -726,7 +728,7 @@ class ReactMixin:
                         # A user is waiting on this turn — never hand them
                         # "(no reply)". State the handoff plainly.
                         text = self._yield_without_words(next_slice)
-                    self._react_yield_next = next_slice
+                    self._react_yield_next, self._react_yielded = next_slice, action
                     logger.info(
                         f"[{self.character_name}] ReAct iter {i+1}: yield "
                         f"(next={next_slice[:120]!r}, text={len(text)} chars)")
@@ -996,6 +998,10 @@ class ReactMixin:
 
     def _turn_begins(self) -> None:
         """The first step of a turn is about to be asked for."""
+
+    def _note_before_step(self) -> str:
+        """Something it must know before it decides on the next step. '' for nothing."""
+        return ''
 
     def _answer_ready(self, action: Dict[str, Any], text: str) -> None:
         """The answer of the turn is decided and has not gone out yet."""

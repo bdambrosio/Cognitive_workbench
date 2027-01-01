@@ -3,6 +3,8 @@ one's turn to what the other makes of it, with only the model scripted."""
 import json
 import re
 import sys
+import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +15,10 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'src'))
 
+import chat.chat_loop  # noqa: E402
+import core.loop  # noqa: E402
 from chat.person import PersonLoop, account  # noqa: E402
+from core.extensions.hogsworth import Hogsworth  # noqa: E402
 from places.places import Places  # noqa: E402
 
 SHEETS = yaml.safe_load((ROOT / 'scenarios/draconia.yaml').read_text())
@@ -29,10 +34,10 @@ def town(tmp_path, monkeypatch):
     monkeypatch.setenv('CW_PLACES', str(tmp_path / 'world'))
     here = SimpleNamespace(will={}, read=[], world=Places(), after={}, dir=tmp_path)
 
-    def live(name):
+    def live(name, kind=PersonLoop):
         config = dict(SHEETS['characters'][name], setting=SHEETS['setting'], autonomy_enabled=True,
                       world_config={'world_name': str(tmp_path)})
-        p = PersonLoop(name, config)
+        p = kind(name, config)
         p._post_turn_executor = SimpleNamespace(submit=lambda f, *a: f(*a))
 
         def chat(messages, **_k):
@@ -111,6 +116,41 @@ def test_a_view_filed_under_the_full_or_first_name_is_kept(town):
     views = [json.loads(ln) for ln in (town.dir / 'Ron/memory/views.jsonl').read_text().splitlines()]
     assert [(v['of'], v['view']) for v in views] == [
         ('Potter', 'He is tired, says Harry Potter.'), ('Potter', 'He is tired, says Harry.')]
+
+
+@pytest.mark.parametrize('kind, queue', [(PersonLoop, chat.chat_loop._PostTurnQueue), (Hogsworth, core.loop._PostTurnQueue)])
+def test_two_turns_close_together_leave_the_view_of_the_later_one(town, monkeypatch, kind, queue):
+    """The first turn was still being thought over when the second was done,
+    and then its older view was written over the newer (Codex, 2026-12-31)."""
+    ron, first_began, second_done = town.live('Ron', kind), threading.Event(), threading.Event()
+    answer = ron.backend.chat
+
+    def answers(messages, **k):
+        text = '\n'.join(str(m['content']) for m in messages)
+        if '"settled": ["<something' not in text:
+            return answer(messages, **k)
+        later = 'It is over.' in text
+        if later:
+            second_done.set()
+        else:
+            first_began.set()
+            second_done.wait(1)     # longer than the second needs
+            time.sleep(0.2)
+        return json.dumps({'Potter': {'view': 'He is relieved.' if later else 'He is afraid.', 'settled': []}})
+    monkeypatch.setattr(ron.backend, 'chat', answers)
+    ron._post_turn_executor = queue('Ron')
+    town.world.letter('Potter', ['Ron'], 'I am afraid.')
+    wake(ron)
+    assert first_began.wait(5)
+    town.world.letter('Potter', ['Ron'], 'It is over.')
+    wake(ron)
+    ron._post_turn_executor.shutdown()
+    town.will['Ron'], town.read[:] = [{'tool': 'respond', 'text': ''}], []
+    town.world.letter('Potter', ['Ron'], 'Are you there?')
+    ron._post_turn_executor = SimpleNamespace(submit=lambda *a: None)
+    wake(ron)
+    turn = next(t for t in town.read if t.rstrip().endswith('One JSON object.'))
+    assert 'He is relieved.' in turn and 'He is afraid.' not in turn
 
 
 def test_what_is_only_thought_reaches_nobody_and_what_is_then_written_is_remembered(town):

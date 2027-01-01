@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Copy scenarios/jill_chat to /data (a separate drive) and keep the newest four
 # dated copies. An old copy is removed only after the new one has been checked.
-# Run weekly by the user timer jill-backup.timer. It is personal data: it goes
-# to /data only, never into git.
+# Run daily by the user timer jill-backup.timer, with fourteen copies kept. It
+# is personal data: it goes to /data only, never into git.
 #
 # The daily timer places-backup.timer uses it for scenarios/draconia_chat, with
 # sixty copies kept.

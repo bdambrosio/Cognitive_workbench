@@ -25,11 +25,11 @@ def agent(tmp_path):
     return live(tmp_path)
 
 
-def live(tmp_path):
+def live(tmp_path, kind=ChatLoop):
     """An agent whose steps come from `agent.will`, and what it takes from a
     turn from `agent.after`. `agent.jobs`: work left for after a turn."""
-    a = ChatLoop('Tester', {'chat': {'orientation': False}, 'llm_config': {'server': 'local'},
-                            'autonomy_enabled': True, 'world_config': {'world_name': str(tmp_path)}})
+    a = kind('Tester', {'chat': {'orientation': False}, 'llm_config': {'server': 'local'},
+                        'autonomy_enabled': True, 'world_config': {'world_name': str(tmp_path)}})
     a.will, a.after, a.first_prompts, a.jobs = [], {}, [], []
     a._post_turn_executor = SimpleNamespace(submit=lambda f, *args, **k: a.jobs.append(lambda: f(*args, **k)))
     a._autonomy_enabled = True

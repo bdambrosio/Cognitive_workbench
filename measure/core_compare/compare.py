@@ -13,7 +13,8 @@
 
 It passes when all that was sent to the model, all that was published and every
 stored file are the same to the letter. For the character Ron, the few things that
-leave_out below names are not compared. The runs are kept in measure/core_compare/runs,
+leave_out below names are not compared. What the new code does otherwise on purpose is
+taken back for the comparison; as_before in drive.py names it. The runs are kept in measure/core_compare/runs,
 which git ignores. They see an empty memory: the folders of Jill and of hogsworth2 are
 hidden from them, and they can write only to their own folder.
 """

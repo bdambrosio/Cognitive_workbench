@@ -21,6 +21,7 @@ Rules: docs/places.md.
 import json
 import logging
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from itertools import groupby
@@ -203,6 +204,8 @@ class PersonLoop(CalendarMixin, ChatLoop):
         self._discovered_tools = {t: self._discovered_tools[t] for t in named}
         # The assistant's own tools, should the model think of one.
         self._omitted_tools = [t for t in _REACT_TOOLS if t not in _OWN_TOOLS]
+        #: Held while what has passed is being kept.
+        self._settling = threading.Lock()
         #: What the turn is an answer to; None when the turn is its own.
         self._arrived: Optional[dict] = None
         self._body: Optional[str] = None
@@ -624,6 +627,12 @@ class PersonLoop(CalendarMixin, ChatLoop):
         return next((t for t in reversed(self._load_reasoning_records()) if t.get('turn_seq') == turn_seq), None)
 
     def _post_turn_work(self, source, close, turn_seq=None, from_sensor=False, silent=False) -> None:
+        """One at a time for each person. The pool runs several at once, and an
+        older view of somebody could be written over a newer one."""
+        with self._settling:
+            self._settle_what_has_passed()
+
+    def _settle_what_has_passed(self) -> None:
         new = [t for t in self._load_reasoning_records() if t.get('turn_seq', 0) > self._settled_to
                and (not t.get('autonomous') or did_something(t))]
         if not new:     # settled with an earlier one, or it broke off before it began
