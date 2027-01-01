@@ -241,6 +241,18 @@ def test_whoever_comes_later_sees_what_somebody_has_on_and_only_there(castle):
     assert 'Ron: A red scarf.' in castle.surroundings('Luna') and 'What others can see on me: A red scarf.' in castle.surroundings('Ron')
 
 
+def test_a_name_that_the_model_spells_with_other_capitals_is_the_same_person(castle):
+    """"McGonagall" for Mcgonagall had a quarter of what was done at dinner
+    asked for twice, and some of it lost (rehearsal, 2027-01-01)."""
+    castle.go('Ron', 'the hall')
+    castle.go('Potter', 'the hall')
+    castle.take('Potter')
+    castle._backend = Says({'happened': [{'what': 'Ron took the map.', 'seen_by': ['RON', 'PotteR']}], 'things': [{'thing': 'the map', 'at': 'rON'}]})
+    assert castle.do('Ron', 'take the map') == 'Ron took the map.'
+    assert castle.state()['things']['the map']['at'] == 'Ron'
+    assert 'Ron took the map.' in [e['text'] for e in castle.waiting('Potter')]
+
+
 def test_the_world_refuses_what_breaks_its_rules(castle):
     """Nobody puts a thing in another's hands, takes what is elsewhere, or is
     seen by somebody who is not there."""

@@ -301,7 +301,12 @@ class Places:
                     if a['goes_to'] not in self.known(by) or a['goes_to'] == place:
                         raise ValueError(f'"goes_to" is not one of OTHER PLACES: {a["goes_to"]!r}')
                 a['things'] = a.get('things') or []
+                # The model writes "McGonagall" for the "Mcgonagall" it was given.
+                spelt = {n.casefold(): n for n in (by, *here)}
+                for t in a['things']:
+                    t['at'] = spelt.get(t['at'].casefold(), t['at'])
                 for h in a.get('happened') or []:
+                    h['seen_by'] = [spelt.get(n.casefold(), n) for n in h['seen_by']]
                     if not str(h['what']).strip():
                         raise ValueError('an entry of "happened" says nothing')
                     if set(h['seen_by']) - {by, *here}:
