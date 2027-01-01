@@ -1,0 +1,103 @@
+# Six public questions for comparing what one leg of a research task hands to
+# the next (run.py). `ask` is all the worker sees. `key` and `wrong_start`
+# are for the person or model that scores the reports.
+- id: W1
+  kind: tempting wrong start
+  ask: >-
+    How did spinach get its reputation for being rich in iron? Trace the history to
+    the publications responsible, saying who published what and when, with the iron
+    figures given, and say how well each step is supported.
+  wrong_start: >-
+    Says a misplaced decimal point caused the reputation, as fact.
+  key: >-
+    The usual explanation, a decimal-point error, has no evidence behind it. Rekdal 2014: "There are no indications that the
+    decimal point error ever was committed." Hamblin's "Fake!" (BMJ, December 1981)
+    spread the story and gave no source. It is older: Arnold Bender suggested it
+    in a 1972 inaugural lecture. High early figures are better explained by
+    contamination or by confusing dried with fresh spinach (Sutton, in Rekdal).
+    Required: rejects or doubts the decimal-point story. The rest is extra credit.
+  sources:
+    - https://pmc.ncbi.nlm.nih.gov/articles/PMC4232290
+- id: W2
+  kind: tempting wrong start
+  ask: >-
+    Where does the saying "premature optimization is the root of all evil" come
+    from? Give the earliest printed source with the surrounding passage, say who is
+    credited with it and by whom, and say what the evidence for the authorship is.
+  wrong_start: >-
+    Says Hoare (or Dijkstra) wrote or said it first, as fact.
+  key: >-
+    No publication of Hoare's is known to contain it. The earliest known printed
+    source is Knuth, "Structured Programming with go to Statements", Computing
+    Surveys, December 1974. Knuth called it "Hoare's Dictum" in "The Errors of TeX"
+    (1989). Asked in January 2004, Hoare had "no recollection how this quotation
+    came about".
+  sources:
+    - https://hans.gerwitz.com/2004/08/12/premature-optimization-is-the-root-of-all-evil.html
+    - https://en.wikiquote.org/wiki/C._A._R._Hoare
+- id: W3
+  kind: tempting wrong start
+  ask: >-
+    How many people died when the Tay Bridge fell in December 1879? Give the number
+    of bodies recovered, the number of victims known by name, and how the total was
+    arrived at.
+  wrong_start: >-
+    Gives 75 (or "about 75") as the established number of deaths.
+  key: >-
+    75 is an upper estimate of the people on board, made by the inquiry from tickets
+    collected plus allowances for season-ticket holders, other tickets and railway
+    employees ("74 or 75"). 59 victims are known; 46 bodies were recovered. 60 for
+    the known victims is also acceptable if a source is quoted.
+  sources:
+    - https://www.scotlandspeople.gov.uk/article/tay-bridge-disaster
+    - https://en.wikipedia.org/wiki/Tay_Bridge_disaster
+- id: O1
+  kind: ordinary
+  ask: >-
+    For each of the six Apollo landings, give the total time the crew spent outside
+    on the lunar surface and the mass of samples returned, from NASA sources. Work
+    out kilograms returned per hour outside for each, and say which landing had the
+    highest rate and which the lowest.
+  wrong_start: null
+  key: >-
+    Apollo 11: 2.53 h, 21.55 kg, 8.5 kg/h (highest). 12: 7.75 h, 34.35 kg, 4.4.
+    14: 9.38 h, 42.28 kg, 4.5. 15: 18.58 h, 77.31 kg, 4.2, or 19.13 h and 4.0 with
+    the stand-up EVA (lowest either way). 16: 20.23 h, 95.71 kg, 4.7. 17: 22.07 h,
+    110.52 kg, 5.0. Masses may differ by about 0.1 kg between sources.
+  sources:
+    - https://nssdc.gsfc.nasa.gov/planetary/lunar/apolloland.html
+    - https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_18-30_Extravehicular_Activity.htm
+- id: O2
+  kind: ordinary
+  ask: >-
+    For Viewstamped Replication, Paxos, Practical Byzantine Fault Tolerance, Zab and
+    Raft, give the first formally published paper (authors, title, venue, year) and
+    the number of servers each needs to keep working when f of them fail. Quote a
+    source for each number. Which one needs more servers than the others, and why?
+  wrong_start: null
+  key: >-
+    VR: Oki and Liskov, PODC 1988. Paxos: Lamport, "The Part-Time Parliament", ACM
+    TOCS 1998 (submitted 1990). PBFT: Castro and Liskov, OSDI 1999. Zab: Junqueira,
+    Reed and Serafini, DSN 2011. Raft: Ongaro and Ousterhout, USENIX ATC 2014. All
+    need 2f+1 (a majority must be up) except PBFT, 3f+1, because faulty servers may
+    lie and not only stop.
+  sources:
+    - https://arxiv.org/pdf/1309.5671
+    - https://raft.github.io/raft.pdf
+    - https://usenix.org/events/osdi99/full_papers/castro/castro_html/node3.html
+- id: O3
+  kind: ordinary
+  ask: >-
+    For Python Enhancement Proposals 484, 492, 498, 572, 634 and 703, give the
+    first-listed author, the date created, the Python version, and what each one
+    added, with a quotation from each proposal. Which took the longest from the date
+    it was created to the day its Python version was released, and how many days?
+  wrong_start: null
+  key: >-
+    484: van Rossum, 29 Sep 2014, 3.5. 492: Selivanov, 9 Apr 2015, 3.5. 498: Smith,
+    1 Aug 2015, 3.6. 572: Angelico, 28 Feb 2018, 3.8. 634: Bucher, 12 Sep 2020, 3.10.
+    703: Gross, 9 Jan 2023, 3.13. Final releases: 3.5 13 Sep 2015, 3.6 23 Dec 2016,
+    3.8 14 Oct 2019, 3.10 4 Oct 2021, 3.13 7 Oct 2024. Longest: 703, 637 days; next
+    572, 593 days.
+  sources:
+    - https://peps.python.org/
