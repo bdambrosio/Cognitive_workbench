@@ -710,7 +710,7 @@ def run_agent(name: str, config: dict, runtime, tokenizer, shutdown_event: threa
     if mode == 'chat':
         try:
             if (config.get('chat') or {}).get('person'):
-                from chat.person import PersonLoop as Loop
+                from core.extensions.hogsworth import Hogsworth as Loop
             else:
                 from chat.chat_loop import ChatLoop as Loop
             logger.info(f"Starting chat thread: {name}")
@@ -901,6 +901,9 @@ def main():
     if any((c.get('chat') or {}).get('person') for c in (given.values() if isinstance(given, dict) else given)):
         from places.worlds import WORLDS, hold
         from places.places import NoWorld, Places
+        if config_data.get('post_turn_workers') is not None:
+            from core.loop import set_post_turn_workers     # people run on the core, which has its own pool
+            set_post_turn_workers(int(config_data['post_turn_workers']))
         if not args.world_name:
             parser.error(f"{args.config_file} needs --world-name: which world to run")
         os.environ['CW_PLACES'] = str(WORLDS / args.world_name / 'world')
