@@ -1,0 +1,41 @@
+# The openings of Sunday and Monday, one life for each, on a copy of the world
+# as it stands on Friday. Keep a copy of the world after each life, so that a
+# life can be run again by itself.
+- - clock: '2027-01-03 15:58'          # 1: the afternoon, the station, the train, the arrival
+    minutes: 4
+  - clock: '2027-01-03 17:13'
+    minutes: 11
+  - clock: '2027-01-03 17:46'
+    minutes: 16
+    bruce:
+      - {at: 0.5, go: "King's Cross station"}
+      - {at: 3, say: "Good evening. I am Bruce, and I am very glad to see you. Is this all of us, or are we waiting for somebody?"}
+      - {at: 9, go: 'The train to Hogsworth'}
+  - clock: '2027-01-03 18:53'
+    minutes: 9
+    bruce:
+      - {at: 4, go: 'Hogsworth, the great hall'}
+- - clock: '2027-01-03 19:26'          # 2: dinner begins, and the dancing
+    minutes: 10
+    bruce:
+      - {at: 6, say: "Welcome, all of you. I will not make a speech. Please sit, and eat while it is hot."}
+  - clock: '2027-01-03 20:24'
+    minutes: 15
+    bruce:
+      - {at: 8, say: "I warn you that I dance badly. Is anybody going to begin?"}
+- - clock: '2027-01-04 08:27'          # 3: breakfast, and the meeting at a quarter to ten
+    minutes: 9
+    bruce:
+      - {at: 0.1, post: 'monday_McGonagall.txt'}
+      - {at: 4, go: 'Hogsworth, the great hall'}
+      - {at: 5, say: "Good morning. Did everybody sleep?"}
+  - clock: '2027-01-04 09:43'
+    minutes: 21
+    bruce:
+      - {at: 1, go: 'Hogsworth, the seminar room'}
+      - {at: 4, say: "Good morning. This will be short. Breakfast is at half past eight and the seminar at two, every weekday for two weeks. From Wednesday two or three of you each bring a book or an article, and you settle the order among yourselves. What questions do you have?"}
+- - clock: '2027-01-04 13:50'          # 4: the first seminar
+    minutes: 15
+    bruce:
+      - {at: 4, go: 'Hogsworth, the seminar room'}
+      - {at: 9, say: "Welcome to the first seminar. This year is room to explore, in good company, and nobody will press you for results. You need decide nothing today. Professor McGonagall, would you open it?"}

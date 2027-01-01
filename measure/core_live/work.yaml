@@ -1,0 +1,14 @@
+# Two pieces of the first days of work, 35 minutes together, on a world whose
+# Monday is over. Are the letters better when people have something to work on?
+# Bruce asks for nothing that his letter on the first fortnight did not ask for.
+#   cp -a scenarios/test_switch scenarios/test_work
+#   live.py run test_work work.yaml
+- - clock: '2027-01-05 10:00'
+    minutes: 20
+    bruce:
+      - {at: 0.1, post: 'work_*.txt'}
+  - clock: '2027-01-06 13:54'
+    minutes: 15
+    bruce:
+      - {at: 1, go: 'Hogsworth, the seminar room'}
+      - {at: 6, say: "Good afternoon. I think some of you have brought something to tell us about. Who begins?"}

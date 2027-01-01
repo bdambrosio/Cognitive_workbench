@@ -1,0 +1,14 @@
+# Only the train before it leaves: is it seen to stand at the platform, and to
+# move after six?
+- - clock: '2027-01-03 17:13'
+    minutes: 10
+  - clock: '2027-01-03 17:46'
+    minutes: 17
+# With the dinner put on the calendar of the two who had not written it down:
+# do they come to it?
+- - clock: '2027-01-03 18:53'
+    minutes: 10
+    bruce:
+      - {at: 4, go: 'Hogsworth, the great hall'}
+  - clock: '2027-01-03 19:19'
+    minutes: 8

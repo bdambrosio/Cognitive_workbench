@@ -1,0 +1,11 @@
+# A first look with three people: a letter, a restart, a room.
+- - clock: '2027-01-02 11:00'
+    minutes: 3
+    bruce:
+      - {at: 0.1, post: 'invitation_[HRL]*.txt'}
+- - clock: '2027-01-03 17:42'
+    minutes: 4
+    bruce:
+      - {at: 0.1, go: "King's Cross station"}
+      - {at: 0.3, write: {to: Ron, text: "I am at King's Cross already, by Platform Four. Where are you? Bruce"}}
+      - {at: 1.5, say: "Good evening. I am Bruce. Is anybody here for Hogsworth?"}
