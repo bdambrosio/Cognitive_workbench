@@ -265,6 +265,7 @@ def as_before():
     company._TRIES_TO_KEEP = 1                                  # a turn that could not be kept was left at once
     loop.ChatLoop._delete_state_note = lambda *_a: None         # a state note was never deleted
     # All that was settled with somebody was written anew after every talk. Now only changes are named.
+    # And every memory was filed under the last who spoke. Now it is filed under whom it is about.
     from core.extensions.hogsworth import Hogsworth
     Hogsworth._PROMPTS = {**company.TEXTS, **company.read_texts(ROOT / 'src/chat/person_prompts.md')}
     company.numbered = lambda settled: settled

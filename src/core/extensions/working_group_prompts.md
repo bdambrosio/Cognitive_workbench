@@ -202,12 +202,12 @@ At most three, the most useful first. Often it is none. Answer with JSON and not
 You are {name}. What is written above has happened, and is over. None of the others will read what you write here.
 
 Answer with JSON and nothing else:
-{"memories": ["<one or two sentences in the first person, at most 40 words>"],
+{"memories": [{"text": "<one or two sentences in the first person, at most 40 words>", "about": "<one name>"}],
 "on_my_mind": [{"text": "<one sentence>", "instruction": "<what you mean to do when you come back to it>", "rhythm_hours": <number>}],
 "noticed": [{"text": "<a few words>", "instruction": "<what you would do about it, or empty>"}],
 "expected": [{"n": <number>, "verdict": "held"|"violated"|"unclear", "direction": "aversive"|"appetitive"|"neutral", "evidence": "<one sentence>"}]}
 
-`memories`: what you will need of it later: what was found or decided, what was promised, how a piece of work went compared with what you had promised, what you learned about how to work. What stands on the board or in a notebook you can read again: remember that it is there, and its entry number, not all that it says. A small thing leaves one memory, or none; never above six. Leave out what stands under WHAT YOU REMEMBER ALREADY, unless this changes it. Each memory must make sense by itself months from now: name the people and give the date. Get right who did and said what, as it is written above.
+`memories`: what you will need of it later: what was found or decided, what was promised, how a piece of work went compared with what you had promised, what you learned about how to work. What stands on the board or in a notebook you can read again: remember that it is there, and its entry number, not all that it says. A small thing leaves one memory, or none; never above six. Leave out what stands under WHAT YOU REMEMBER ALREADY, unless this changes it. Each memory must make sense by itself months from now: name the people and give the date. Get right who did and said what, as it is written above. `about` is the one person it is mostly about, which need not be the one who told you: {name}, if it is mostly about yourself.
 
 `on_my_mind`: only something new that you will want to come back to by yourself, on another day, and that you could do something about. Not your piece of work: you go on with that anyway. Most of the time an empty list, and never more than one.
 

@@ -739,8 +739,10 @@ class Company(CalendarMixin, ChatLoop):
         rows = lambda key: [r for r in answer.get(key) or [] if isinstance(r, dict)]
         self._last_turn_seq = turn['turn_seq']
         for m in (answer.get('memories') or [])[:6]:
-            self._remember(self._cut_logged(str(m).strip(), _MEMORY_TEXT_LIMIT, 'memory'), entity=about,
-                           source_turn_seq=turn['turn_seq'])
+            m = m if isinstance(m, dict) else {'text': m}
+            # Filed under whom it is about: a correction replaces only what is filed under the same name.
+            self._remember(self._cut_logged(str(m.get('text') or '').strip(), _MEMORY_TEXT_LIMIT, 'memory'),
+                           entity=self._world.addressee(str(m.get('about') or '')) or about, source_turn_seq=turn['turn_seq'])
         for c in rows('on_my_mind')[:1]:
             nid = self._add_agent_concern(str(c.get('text') or ''), entity=about, provenance='inferred',
                                           instruction=c.get('instruction'), rhythm_hours=c.get('rhythm_hours'),

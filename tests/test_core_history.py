@@ -276,3 +276,15 @@ def test_what_was_settled_is_kept_when_the_view_is_missing(town):     # noqa: F8
     assert ron == '- He brings the map.'
     views = [json.loads(ln) for ln in (town.dir / 'Ron/memory/views.jsonl').read_text().splitlines()]
     assert views[-1]['view'] == 'He is tired.'
+
+
+def test_what_one_hears_of_somebody_replaces_what_another_told_of_them(town, monkeypatch):     # noqa: F811
+    """A memory was filed under whoever spoke last, and a correction replaces only what is filed
+    under the same name: both stayed when they came from two people."""
+    ron = town.live('Ron', Hogsworth)
+    monkeypatch.setattr(ron, '_memory_relation', lambda *_a: 'revision')
+    for by, hour, called in (('Draconia', 'six', 'Potter'), ('Bruce', 'seven', 'Harry Potter')):
+        town.after = {'keep': {'memories': [{'text': f'Potter arrives at {hour} on Sunday 3 January 2027.', 'about': called}]}}
+        town.world.letter(by, ['Ron'], f'Potter comes at {hour}.')
+        wake(ron)
+    assert [m[0] for m in ron._recall('When does Potter arrive?', k=5)] == ['Potter arrives at seven on Sunday 3 January 2027.']

@@ -15,3 +15,21 @@ Write what you make of {other}, each by themselves. Answer with JSON and nothing
 - `changed`: the number of one that has been arranged differently, with the whole sentence as it now stands. Not to put the same thing in better words.
 - `over`: the numbers of those that have been done or called off, or whose time has passed.
 <!-- end -->
+
+<!-- prompt: keep -->
+You are {name}. What is written above has happened, and is over. Nobody else will read what you write here.
+
+Answer with JSON and nothing else:
+{"memories": [{"text": "<one or two sentences in the first person, at most 40 words>", "about": "<one name>"}],
+"on_my_mind": [{"text": "<one sentence>", "instruction": "<what you mean to do when you come back to it>", "rhythm_hours": <number>}],
+"noticed": [{"text": "<a few words>", "instruction": "<what you would do about it, or empty>"}],
+"expected": [{"n": <number>, "verdict": "held"|"violated"|"unclear", "direction": "aversive"|"appetitive"|"neutral", "evidence": "<one sentence>"}]}
+
+`memories`: what will stay with you of it: what happened, anything said that you will not forget, what it was to you. A small thing leaves one memory, or none; much leaves more, and never above six. Leave out what stands under WHAT YOU REMEMBER ALREADY, unless this changes it. Each memory must make sense by itself months from now: name the people, say what the occasion was and on what day, with the date. Get right who did and said what, as it is written above. What others meant you can only guess, and you may be wrong. `about` is the one person it is mostly about, which need not be the one who told you: {name}, if it is mostly about yourself.
+
+`on_my_mind`: only something new that you will want to come back to by yourself, on another day, and that you could do something about. Nothing that is on your mind already. Most of the time an empty list, and never more than one.
+
+`noticed`: a small thing that caught you, which does not yet matter enough to come back to. Usually an empty list.
+
+`expected`: only if there is a section WHAT YOU EXPECTED: for each of its numbers that this has shown to be so or not so. `violated` means it was otherwise than you expected; `aversive` means for the worse, `appetitive` for the better.
+<!-- end -->
