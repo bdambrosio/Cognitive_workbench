@@ -9,8 +9,9 @@
     came_up:  when its turn was given; only while the second look is awaited
 Bruce can edit the file by hand.
 
-- After a turn with somebody, one model call writes the calendar as it stands
-  now, from what was said. No tool is needed, and there is none.
+- After a turn with somebody, one model call says what changes in the calendar,
+  from what was said. What it does not name stays. No tool is needed, and there
+  is none.
 - At its time an entry leads to one turn of the owner's own. Code makes nobody
   keep an agreement.
 - Where the owner can see who is present (`_sees_who_is_here`), an entry with a `with`
@@ -43,9 +44,9 @@ SECOND_LOOK = timedelta(minutes=15)
 DAYS_NAMED = 14
 AGREED = 'agreed'
 
-_QUESTION = """Write {me}'s calendar as it stands now, after what was just said. It holds what {me} has agreed or promised to do or be at on one particular day, named in what was said. It does not hold what only others will do, or what is not agreed. Keep every entry that still holds as it is.
+_QUESTION = """Say what changes in {me}'s calendar after what was just said. It holds what {me} has agreed or promised to do or be at on one particular day, named in what was said. It does not hold what only others will do, or what is not agreed. Every entry that you do not name stays as it is. Mostly nothing changes, and both lists are empty.
 
-Answer with JSON and nothing else: {"calendar": [{"at": "<YYYY-MM-DD HH:MM. If no hour was said, the hour at which {me} had best think of it>", "what": "<all that {me} will need to know then: what, where, any condition, and that no hour was said if none was>", "will_be_there": ["<who else has said that they will be at that place then; often nobody>"]}]}"""
+Answer with JSON and nothing else: {"no_longer": [<the numbers of entries that were called off, that {me} has already done, or whose place is taken by an entry under `calendar`>], "calendar": [<only what is new or has changed> {"at": "<YYYY-MM-DD HH:MM. If no hour was said, the hour at which {me} had best think of it>", "what": "<all that {me} will need to know then: what, where, any condition, and that no hour was said if none was>", "will_be_there": ["<who else has said that they will be at that place then; often nobody>"]}]}"""
 
 
 def _day(at: datetime) -> str:
@@ -148,8 +149,8 @@ class CalendarMixin:
 
     # ---- what was said changes it ----
     def _update_calendar(self, before: List[str], just: List[str]) -> None:
-        """One model call writes the calendar as it stands after `just`, the
-        lines just said or written; `before` are the last ones before those."""
+        """One model call says what `just` changes, the lines just said or
+        written; `before` are the last ones before those."""
         me, now = self.character_name, _now()
         try:
             stood = _read(self._memory_dir())
@@ -159,7 +160,7 @@ class CalendarMixin:
         coming = ', '.join(f'{now + timedelta(days=d):%A %Y-%m-%d}' for d in range(1, DAYS_NAMED + 1))
         prompt = '\n\n'.join(filter(None, [
             f'Today is {now:%A %Y-%m-%d, %H:%M}. The coming days: {coming}.',
-            f"{me.upper()}'S CALENDAR UNTIL NOW:\n" + ('\n'.join(f"- {e['at']}: {e['text']}" for e in stood) or 'Empty.'),
+            f"{me.upper()}'S CALENDAR UNTIL NOW:\n" + ('\n'.join(f"{n}. {e['at']}: {e['text']}" for n, e in enumerate(stood, 1)) or 'Empty.'),
             before and 'SAID BEFORE:\n' + '\n'.join(before), 'JUST SAID:\n' + '\n'.join(just),
             _QUESTION.replace('{me}', me)]))
         for attempt in (1, 2):
@@ -167,12 +168,14 @@ class CalendarMixin:
             answer = result.text if result.success else None
             answer = repair_json_string(answer) if isinstance(answer, str) else answer
             rows = answer.get('calendar') if isinstance(answer, dict) else None
-            if isinstance(rows, list) and all(isinstance(r, dict) for r in rows):
+            gone = answer.get('no_longer') or [] if isinstance(answer, dict) else None
+            if isinstance(rows, list) and all(isinstance(r, dict) for r in rows) and isinstance(gone, list):
                 break
             logger.warning(f'[{me}] calendar: answer {attempt} of 2 not usable')
         else:
             return
-        after = [e for r in rows if (e := self._entry(r, stood, now))]
+        given, gone = [e for r in rows if (e := self._entry(r, stood, now))], {str(n).strip() for n in gone}
+        after = sorted([e for n, e in enumerate(stood, 1) if str(n) not in gone and e not in given] + given, key=lambda e: e['at'])
         if after != stood:
             logger.info(f'[{me}] calendar was {stood}, is {after}')
             # What was put there, or came due, during the call stands.

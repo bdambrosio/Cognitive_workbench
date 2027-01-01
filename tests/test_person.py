@@ -336,6 +336,22 @@ def test_what_is_agreed_comes_back_at_its_time_whoever_else_has_written_since(ha
     assert len(acting(hall)) == 2 and 'The lake, with Potter.\nI gave my word on this.' in acting(hall)[1]
 
 
+def test_what_was_agreed_stays_on_the_calendar_until_it_is_called_off(hall, clock):
+    """The model left 18 of Potter's 19 entries out of its answer, the first
+    seminar among them, and he was not reminded of it (rehearsal, 2027-01-01)."""
+    ron = hall.live('Ron')
+    agree(hall, ron, LAKE)
+    agree(hall, ron, {'at': '2027-01-04 09:00', 'what': 'Tea with Draconia.', 'will_be_there': []})
+    hall.after = {'calendar': {'no_longer': [1], 'calendar': []}}
+    hall.world.letter('Potter', ['Ron'], 'Not the lake, I am ill.')
+    wake(ron)
+    assert all(t in acting(hall)[0] for t in ('The lake, with Potter.', 'Tea with Draconia.'))
+    hall.read.clear()
+    hall.world.letter('Potter', ['Ron'], 'Another day.')
+    wake(ron)
+    assert 'The lake, with Potter.' not in acting(hall)[0] and 'Tea with Draconia.' in acting(hall)[0]
+
+
 def test_what_has_reached_one_comes_before_anything_of_ones_own(hall, clock):
     """Draconia read on for nine minutes beside Ron, who was talking to her:
     an entry of her calendar had come before what he said."""
