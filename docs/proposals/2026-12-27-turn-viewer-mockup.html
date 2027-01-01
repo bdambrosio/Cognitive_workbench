@@ -1,0 +1,69 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turn viewer mock-up</title><style>
+:root{--bg:#f6f7f8;--card:#fff;--ink:#1d2429;--dim:#5f6b75;--line:#d9dee2;--acc:#1f6f78;--sel:#e3f0f1;--warn:#8a4b08;--warnbg:#fdf1e0;--add:#1c6b3a}
+@media(prefers-color-scheme:dark){:root{--bg:#14181b;--card:#1c2226;--ink:#e4e9ec;--dim:#98a5ae;--line:#323b41;--acc:#6cc3cc;--sel:#1f3539;--warn:#f0b266;--warnbg:#352a1a;--add:#7fd19d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+header b{margin-right:8px}input,button,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+label{font-size:14px}.note{margin-left:auto;color:var(--warn);font-size:13px}
+main{display:grid;grid-template-columns:390px minmax(0,1fr);min-height:calc(100vh - 54px)}
+nav{border-right:1px solid var(--line);padding:8px 0}nav h2{font-size:13px;color:var(--dim);margin:8px 16px;font-weight:600}
+.r{display:grid;grid-template-columns:52px 88px 1fr;gap:8px;padding:6px 16px;font-size:14px;border-left:3px solid transparent}.r time{color:var(--dim);font-variant-numeric:tabular-nums}.r small{display:block;color:var(--dim)}
+.r.sel{background:var(--sel);border-color:var(--acc)}.r.pass{opacity:.72;font-style:italic}
+article{padding:18px 26px;max-width:900px}h1{font-size:21px;margin:0 0 2px}.sub{color:var(--dim);margin-bottom:14px}a{color:var(--acc)}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:12px}section h3{margin:0 0 8px;font-size:16px}
+dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 14px;margin:0}dt{color:var(--dim)}dd{margin:0}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:6px;padding:6px 10px}.add{color:var(--add)}
+ol{margin:0;padding-left:20px}li{margin-bottom:6px}li i{color:var(--dim)}blockquote{margin:8px 0 0;padding:8px 12px;border-left:3px solid var(--acc);background:var(--bg)}
+summary{cursor:pointer}table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}td{border-top:1px solid var(--line);padding:4px 0}td:last-child{text-align:right;color:var(--dim)}
+@media(max-width:820px){main{grid-template-columns:1fr}nav{border-right:0;border-bottom:1px solid var(--line)}dl{grid-template-columns:1fr}.note{margin-left:0}}
+
+nav a.r{color:inherit;text-decoration:none}nav a.r:hover{background:var(--sel)}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.tabs a{padding:5px 12px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:var(--ink);background:var(--card)}.tabs a.on{background:var(--sel);border-color:var(--acc);font-weight:600}
+.view{display:none}.view.on{display:block}.tag{color:var(--dim);font-size:13px}.step h3 span{font-weight:400;color:var(--dim);font-size:14px}
+pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;margin:8px 0 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}.two>div{min-width:0}@media(max-width:820px){.two{grid-template-columns:1fr}}
+.life{list-style:none;padding:0;margin:0}.life li{display:grid;grid-template-columns:110px 90px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line);margin:0}.life li:first-child{border-top:0}.life time{color:var(--dim)}
+.gap{color:var(--warn)}del{color:var(--dim)}td a{white-space:nowrap}.left td:last-child{text-align:left;color:inherit}
+</style></head><body>
+<header><b>Turns</b><input aria-label="Go to a turn" value="Ron 25" size="12"><select aria-label="Day"><option>Sunday 27 December</option></select>
+<label><input type="checkbox" checked> Potter</label><label><input type="checkbox" checked> Ron</label><label><input type="checkbox" checked> Pansy</label><label><input type="checkbox" checked> Hermione</label><label><input type="checkbox" disabled> Draconia (not shown)</label><span class="note">Mock-up. All content is invented. Three views work.</span></header>
+<main><nav><h2>Who, when and what kind. Open a turn to read it.</h2>
+<a class="r"><time>09:40</time><span>Potter 28</span><span>message from Ron<small>1 step, replied</small></span></a>
+<a class="r sel" href="#turn"><time>09:41</time><span>Ron 25</span><span>message from Potter<small>2 steps, replied, saved 1 memory</small></span></a>
+<a class="r"><time>09:41</time><span>Potter 29</span><span>message from Ron<small>1 step, replied</small></span></a>
+<a class="r pass"><time>09:44</time><span>Hermione</span><span>a concern came up<small>let it pass</small></span></a>
+<a class="r"><time>09:52</time><span>Pansy 6</span><span>private<small>something private passed</small></span></a>
+<a class="r"><time>10:05</time><span>Potter 30</span><span>his own concern<small>4 steps, acted in the world, told nobody</small></span></a>
+<a class="r"><time>10:06</time><span>Potter 31</span><span>what happened around him<small>1 step, let it pass</small></span></a></nav>
+<article><h1 id="h"></h1><div class="sub" id="s"></div><div class="tabs"><a href="#turn">The turn</a><a href="#then">As he was then</a><a href="#memory">History of a memory</a></div>
+<div class="view" id="v-turn">
+<section><h3>What started it</h3><dl><dt>Message from Potter</dt><dd>“Who is coming on Thursday? And who is bringing the bread?”</dd><dt>First reading <span class="tag">(orientation, as saved)</span></dt><dd>“A direct question from a friend. Bears on: whether I ought to be there.”</dd></dl></section>
+<section><h3>What he had at the start</h3><dl>
+<dt>Where he was</dt><dd>His parents’ house in Devon, the kitchen. Potter was not with him.</dd>
+<dt>Came to mind <span class="tag">2 of at most 3</span></dt><dd><a href="#memory">“Potter said he would answer about the year by Thursday.”</a><br><a href="#memory">“The bread at school was always gone by seven.”</a></dd>
+<dt>Nearly came to mind <span class="tag">ranked 3 and 4 of 10</span></dt><dd>“Mum wants to know how many are going.”<br>“Potter does not like being asked twice.”</dd>
+<dt>His view of Potter</dt><dd>2,140 characters, last changed after turn 23. <a href="#then">Read it as it was</a></dd>
+<dt>Concerns shown to him</dt><dd>Whether I ought to be here <span class="tag">0.62</span><br>Potter has gone quiet <span class="tag">0.31</span></dd></dl>
+<div class="warn" style="margin-top:12px">Shortened in this prompt: turn 22, what happened around him (09:13). 1,120 characters became 60. <details><summary>Compare the two</summary><div class="two"><div><b>What reached him</b><pre>A letter from Hogsworth was brought to Ron, who opened and read it. It said: … Also asked: …</pre></div><div><b>What this prompt showed</b><pre>You are at: His parents’ house in Devon, the kitchen. None o</pre></div></div></details></div>
+<details style="margin-top:10px"><summary>The prompt at the start: 7,900 tokens in 7 sections</summary><table><tr><td>Who he is (fixed)</td><td>1,150</td></tr><tr><td>What he can do (fixed)</td><td>2,900</td></tr><tr><td>His view of Potter</td><td>640</td></tr><tr><td>Memories</td><td>90</td></tr><tr><td>Conversation with Potter</td><td>1,480</td></tr><tr><td>Earlier turns</td><td>1,600</td></tr><tr><td>This message</td><td>40</td></tr></table></details></section>
+<section class="step"><h3>Step 1 <span>looked in his memory, 5 seconds</span></h3><dl><dt>His reason</dt><dd>“I ought to know who is coming and I don’t.”</dd><dt>He did</dt><dd>recall: “guests Thursday Hogsworth”</dd><dt>Came back</dt><dd>1 memory: <a href="#memory">“Hermione is thinking about it.”</a></dd></dl></section>
+<section class="step"><h3>Step 2 <span>replied to Potter, 6 seconds</span></h3><dl><dt>New since step 1</dt><dd>The memory above. Nothing else.</dd><dt>His reason</dt><dd>“Say I’ll find out. Keep it light.”</dd></dl><blockquote>Hermione’s thinking about it. No idea who else. I’ll bring the bread, I’m not trusting anybody else with it.</blockquote><details style="margin-top:10px"><summary>The prompt as it was at step 2: 7,985 tokens</summary><pre>… the prompt at the start, then:
+ACTION: recall “guests Thursday Hogsworth”
+$step1: 1 memory. Hermione is thinking about it.</pre></details></section>
+<section><h3>What changed afterwards</h3><dl><dt>Memories saved</dt><dd class="add">+ <a href="#memory">“I told Potter I would bring the bread on Thursday.”</a></dd><dt>His view of Potter</dt><dd><span class="add">+ “Asks practical questions.”</span><br><del>“Slow to answer.”</del></dd><dt>Concerns, next time shown</dt><dd>Potter has gone quiet: 0.31, then 0.18 at turn 26. The cause is not recorded.</dd></dl></section></div><div class="view" id="v-then"><section><h3>Ron just before turn 25</h3><p style="margin:0">Rebuilt from the files. <a href="#">Now</a> · <a href="#">Compare with now</a> · <a href="#">Compare with another turn</a></p></section>
+<section><h3>His view of <select aria-label="Whose"><option>Potter</option><option>Hermione</option><option>Bruce</option></select></h3><pre>Harry writes in short lines and stops when he has said the thing. Slow to answer.
+He took the blame for the letters without being asked.
+… (2,140 characters, shown whole)</pre></section>
+<section><h3>Concerns</h3><table class="left"><tr><td>Whether I ought to be here</td><td>0.62</td></tr><tr><td>Potter has gone quiet</td><td>0.31</td></tr><tr><td>Things I have noticed and told nobody</td><td class="gap">Not shown to him at this turn, so its level is unknown. Last known 0.12 at turn 19.</td></tr></table></section>
+<section><h3>Memories: 14</h3><table class="left"><tr><td><a href="#memory">“Hermione is thinking about it.”</a></td><td>from turn 21</td></tr><tr><td><a href="#memory">“Potter said he would answer about the year by Thursday.”</a></td><td>from turn 9</td></tr><tr><td><a href="#memory">“The bread at school was always gone by seven.”</a></td><td>from turn 6</td></tr><tr><td colspan="2" class="tag">and 11 more, newest first</td></tr></table></section></div><div class="view" id="v-memory"><section><h3>“I told Potter I would bring the bread on Thursday.”</h3><dl><dt>Belongs to</dt><dd>Ron</dd><dt>About</dt><dd>Potter</dd><dt>Now</dt><dd>Replaced by a later one</dd><dt>Came to mind</dt><dd>Twice. Nearly, once more. He looked it up once.</dd></dl></section>
+<section><h3>Its history</h3><ul class="life">
+<li><time>Sun 09:41</time><a href="#turn">Ron 25</a><span class="add">Saved after this turn.</span></li>
+<li><time>Sun 09:42</time><a>Ron 26</a><span>Came to mind. Replied to Potter.</span></li>
+<li><time>Sun 11:20</time><a>Ron 29</a><span>Nearly came to mind, ranked 4 of 10.</span></li>
+<li><time>Sun 14:03</time><a>Ron 31</a><span>Came to mind. Wrote to Hermione.</span></li>
+<li><time>Mon 08:15</time><a>Ron 34</a><span>He looked it up himself, searching for “Thursday”.</span></li>
+<li><time>Mon 08:16</time><a>Ron 34</a><span>Replaced by “I am bringing two loaves on Thursday, one for Hermione.” <a href="#memory">Its history</a></span></li></ul></section>
+<section><h3>What this does not say</h3><p style="margin:0">That a memory came to mind means he was shown it, not that it is why he answered as he did.</p></section></div></article></main><script>
+const T={turn:['Ron, turn 25','Sunday 09:41, 14 seconds, 2 steps. Caused by <a>Potter 28</a>. Led to <a>Potter 29</a>.'],then:['Ron, as he was then','Sunday 09:41, before turn 25'],memory:['A memory of Ron’s','Every turn it had a part in']};
+function show(){const v=T[location.hash.slice(1)]?location.hash.slice(1):'turn';document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('.tabs a').forEach(e=>e.classList.toggle('on',e.hash==='#'+v));h.textContent=T[v][0];s.innerHTML=T[v][1];scrollTo(0,0)}
+addEventListener('hashchange',show);show()</script></body></html>
