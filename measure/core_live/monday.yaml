@@ -1,0 +1,15 @@
+# Monday from the morning meeting to the first seminar, on a copy of the world
+# as it stood on Sunday night. The seminar begins a quarter of an hour into its
+# life, so that the reminders for it come at their own time.
+- - clock: '2027-01-04 09:33'          # 1: the meeting at a quarter to ten
+    minutes: 26
+    bruce:
+      - {at: 0.1, post: 'monday_McGonagall.txt'}
+      - {at: 11, go: 'Hogsworth, the seminar room'}
+      - {at: 14, say: "Good morning. This will be short. Breakfast is at half past eight and the seminar at two, every weekday for two weeks. From Wednesday, whoever likes brings a book, an article or a question, and nobody is obliged to. What questions do you have?"}
+- - clock: '2027-01-04 13:44'          # 2: the way there, and the first seminar
+    minutes: 42
+    bruce:
+      - {at: 12, go: 'Hogsworth, the seminar room'}
+      - {at: 15, say: "Welcome. A word about what the seminar is. Your report, when it is your turn, is a commitment, and I hope you will take it seriously. Not to me, not to Professor McGonagall, not to Hogsworth, but to this group. But do not think of it as a product. It can be a statement, but it can also be a question you would like to discuss: I read this, what do you think it means? I tried this and that happened, isn't that weird? It need not take the whole time. When we are done, we are done. Others can then bring up other things, or we can adjourn for the day."}
+      - {at: 15.2, say: "Professor, would you open?"}

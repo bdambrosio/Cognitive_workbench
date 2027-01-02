@@ -1,0 +1,14 @@
+# After the morning meeting everybody goes off, and at ten to two the seminar
+# is on their calendars: do they come to it by themselves, and in time? On a
+# copy of the world as it stood at the end of the meeting.
+- - clock: '2027-01-04 10:00'
+    minutes: 14
+    bruce:
+      - {at: 1, say: "Two questions are still open. Ron, settle the order as you like, and nobody is obliged to bring anything. Draconia, for your work you answer to yourself. I do ask you to talk to Professor McGonagall about it from time to time and to hear what she says. What you do with it is your business."}
+      - {at: 5, say: "That is all from me. Go and have your morning. I will see you at two."}
+      - {at: 6, go: "Hogsworth, Bruce's study"}
+  - clock: '2027-01-04 13:42'
+    minutes: 24
+    bruce:
+      - {at: 14, go: 'Hogsworth, the seminar room'}
+      - {at: 20, say: "Good afternoon. Are we all here?"}

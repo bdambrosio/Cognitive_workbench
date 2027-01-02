@@ -1,0 +1,15 @@
+# A record only: it ran on 1 January 2027, and the old code it compares with is gone.
+# A world with a history on the old code is taken to the core and back again.
+# Run life 1 with `core` and life 2 with `old`, on a copy of scenarios/term1:
+#   cp -a scenarios/term1 scenarios/test_switch
+#   live.py core test_switch switch.yaml --life 1;  live.py old test_switch switch.yaml --life 2
+- - clock: '2027-01-04 18:53'
+    minutes: 9
+    bruce:
+      - {at: 0.5, go: 'Hogsworth, the great hall'}
+      - {at: 1, write: {to: Draconia, text: "Dinner is about to be brought in. Will you come? Bruce"}}
+      - {at: 6, say: "How did everybody find the first seminar?"}
+- - clock: '2027-01-04 19:04'
+    minutes: 6
+    bruce:
+      - {at: 1, say: "And what did we agree for tomorrow?"}
