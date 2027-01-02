@@ -199,3 +199,8 @@ workflowsv2/research/packages/
 docs/code-history.txt.gz
 # Runs of the comparison of two versions of the chat loop
 measure/core_compare/runs/
+
+# Kept on this computer only
+docs/proposals/2026-12-25-private-conversations.md
+docs/proposals/2027-01-01-joan.md
+measure/bench_seismic*/
