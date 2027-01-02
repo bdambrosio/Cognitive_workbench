@@ -288,7 +288,7 @@ def memory_page(p: Person, note: str) -> str:
 
 def world_page(people: dict, w: Places) -> str:
     """Where everyone is, and every letter, with who has not yet read it."""
-    unread = {n: {e['id'] for e in w.waiting(n, limit=0)} for n in [*w.people, *w.others]}
+    unread = {n: {e['id'] for e in w.waiting(n, lulls=False)} for n in [*w.people, *w.others]}
     log = w.log()
     out = [box('Where everyone is', '<table class="left"><tr><td><b>Who</b></td><td><b>Where</b></td><td><b>Turns</b></td><td><b>Not yet taken in</b></td></tr>' + ''.join(
         f'<tr><td>{E(n)}</td><td>{E(w.at(n) or at)}</td><td>{len(people[n].turns) if n in people else 0}</td><td>{len(unread[n])}</td></tr>' for n, at in w.people.items()) + '</table>')]

@@ -296,15 +296,6 @@ def test_a_turn_for_the_report_that_brought_none_is_not_repeated_at_once(group):
 
 
 # ---- what reaches it ----
-def test_letters_taken_in_together_are_one_turn_of_the_hour(group):
-    world = group.ines._world
-    before = len(world._seen('Ines')['turns'])
-    for n in range(20):
-        world.letter('Tomas', ['Ines'], f'Letter {n}.')
-    group.ines._handle_tick()
-    assert len(world._seen('Ines')['turns']) == before + 1
-
-
 def test_a_wait_ends_when_something_comes_and_not_when_nothing_did(group):
     group.will = [RUN, {'tool': 'yield', 'next': 'Read the answer.', 'wait_minutes': 60}]
     group.ines._handle_tick()
@@ -378,12 +369,12 @@ def test_a_proposal_that_was_not_decided_reaches_the_adviser_again_after_a_while
         while world.take(name):         # Margaret's turn breaks off: she has it, and decides nothing
             pass
     group.ines._handle_tick()
-    assert not world.waiting('Margaret', limit=0)
+    assert not world.waiting('Margaret', lulls=False)
     past = (datetime.now().astimezone() - timedelta(minutes=20)).isoformat(timespec='seconds')
     log.write_text(''.join(json.dumps({**json.loads(ln), 'time': past}) + '\n' for ln in log.read_text().splitlines()))
     group.ines._handle_tick()
     group.ines._handle_tick()
-    again = world.waiting('Margaret', limit=0)
+    again = world.waiting('Margaret', lulls=False)
     assert len(again) == 1 and again[0]['entry'] == n and 'Then this.' in again[0]['text']
 
 
@@ -431,12 +422,3 @@ def test_a_sitting_leaves_a_whole_handoff_also_after_small_things_or_a_word(grou
         fails_at(group, 2)
     group.ines._handle_tick()
     assert 'Written from what happened.' in group.handoff()
-
-
-def test_the_list_of_turns_in_this_hour_does_not_grow_for_ever(group):
-    world = group.ines._world
-    seen = world._seen('Ines')
-    world._write('seen/Ines.json', {**seen, 'turns': ['2026-12-30T10:00:00'] * 50})
-    world.letter('Tomas', ['Ines'], 'Well?')
-    world.take('Ines')
-    assert len(world._seen('Ines')['turns']) == 1

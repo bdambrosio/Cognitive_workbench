@@ -118,7 +118,7 @@ class Killed(BaseException):
 
 @pytest.mark.parametrize('end', [Killed, RuntimeError])
 def test_a_turn_whose_keeping_was_cut_short_is_kept_the_next_time(town, monkeypatch, end):     # noqa: F811
-    ron = town.live('Ron', Hogsworth)
+    ron = town.live('Ron')
     answer = ron.backend.chat
 
     def chat(messages, **k):
@@ -131,7 +131,7 @@ def test_a_turn_whose_keeping_was_cut_short_is_kept_the_next_time(town, monkeypa
         wake(ron)
     except Killed:
         pass
-    ron = town.live('Ron', Hogsworth)
+    ron = town.live('Ron')
     town.read.clear()
     town.world.letter('Potter', ['Ron'], 'Good night.')
     wake(ron)
@@ -187,7 +187,7 @@ def test_finished_work_that_is_being_continued_is_not_taken_up_from_its_beginnin
 def kept_twice(town, monkeypatch, fails):                    # noqa: F811
     """Two letters to Ron, each followed by what he keeps of it. `fails(text,
     n)`: whether the nth request about what to keep gets no usable answer."""
-    ron, asked = town.live('Ron', Hogsworth), []
+    ron, asked = town.live('Ron'), []
     answer = ron.backend.chat
 
     def chat(messages, **k):
@@ -225,11 +225,11 @@ def test_a_turn_in_company_that_broke_off_does_not_lend_its_company_to_the_next(
     from places.places import Places
     (town.dir / 'world/places.json').write_text(json.dumps({'Hall': {'about': 'x'}, **{f'{n} home': {'about': 'y', 'home_of': n} for n in ('Potter', 'Ron', 'Draconia', 'Bruce')}}))
     world = town.world = Places()
-    ron = town.live('Ron', Hogsworth)
+    ron = town.live('Ron')
     world.go('Ron', 'Hall'), world.go('Potter', 'Hall'), world.say('Potter', 'Hello Ron.')
     ron._note_before_step = lambda: 1 / 0
     wake(ron)
-    ron = town.live('Ron', Hogsworth)
+    ron = town.live('Ron')
     world.letter('Draconia', ['Ron'], 'A private letter.')
     town.read.clear()
     wake(ron)
@@ -248,12 +248,12 @@ def test_like_concerns_are_still_found_when_what_one_of_them_continued_is_gone(j
 
 def settled_with_potter(town, *answers):                     # noqa: F811
     """What stands between Ron and Potter after a letter for each of `answers`, in turn."""
-    ron = town.live('Ron', Hogsworth)
+    ron = town.live('Ron')
     for answer in answers:
         town.after = {'view': {'Potter': answer}}
         town.world.letter('Potter', ['Ron'], 'I am tired.')
         wake(ron)
-    return town.live('Ron', Hogsworth)._discourse_state.get('Potter', '')
+    return town.live('Ron')._discourse_state.get('Potter', '')
 
 
 TWO = {'view': 'He is tired.', 'settled': {'new': ['We meet on Sunday at six.', 'He brings the map.']}}
@@ -282,7 +282,7 @@ def test_what_was_settled_is_kept_when_the_view_is_missing(town):     # noqa: F8
 def test_what_one_hears_of_somebody_replaces_what_another_told_of_them(town, monkeypatch):     # noqa: F811
     """A memory was filed under whoever spoke last, and a correction replaces only what is filed
     under the same name: both stayed when they came from two people."""
-    ron = town.live('Ron', Hogsworth)
+    ron = town.live('Ron')
     monkeypatch.setattr(ron, '_memory_relation', lambda *_a: 'revision')
     for by, hour, called in (('Draconia', 'six', 'Potter'), ('Bruce', 'seven', 'Harry Potter')):
         town.after = {'keep': {'memories': [{'text': f'Potter arrives at {hour} on Sunday 3 January 2027.', 'about': called}]}}
@@ -294,13 +294,13 @@ def test_what_one_hears_of_somebody_replaces_what_another_told_of_them(town, mon
 def test_what_is_said_just_before_a_turn_of_ones_own_is_before_one_in_it(hall, clock):     # noqa: F811
     """Margaret closed a seminar saying that Mikko had not answered. He had,
     while it was being settled which of her affairs came next (2026-12-31)."""
-    ron = hall.live('Ron', Hogsworth)
+    ron = hall.live('Ron')
     agree(hall, ron, LAKE)
     clock('2027-01-03 16:00')
     fire = ron._fire_due_calendar
 
     def fire_after_a_word():
-        if not hall.world.waiting('Ron', limit=0) and not acting(hall):
+        if not hall.world.waiting('Ron', lulls=False) and not acting(hall):
             hall.world.say('Potter', 'I have mended the boat.')
             hall.world.letter('Draconia', ['Ron'], 'The jetty is rotten.')
         return fire()
@@ -319,7 +319,7 @@ def test_what_is_said_just_before_a_turn_of_ones_own_is_before_one_in_it(hall, c
 def test_what_is_said_while_one_makes_up_ones_mind_is_heard_before_one_speaks(hall, monkeypatch, speaks_with):     # noqa: F811
     """Neville answered before he had heard himself called, then heard the call
     and answered again; McGonagall had called him again (rehearsal, 2027-01-01)."""
-    ron = hall.live('Ron', Hogsworth)
+    ron = hall.live('Ron')
     chat = ron.backend.chat
 
     def chat_while_potter_speaks(messages, **k):

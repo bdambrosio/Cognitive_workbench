@@ -50,9 +50,6 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-#: Most turns the world gives one person in an hour. Nothing else stops two
-#: people from answering each other for ever.
-TURNS_PER_HOUR = 120
 #: In company, when nothing has been said or done for LULL, one after the other
 #: is given one more turn, NEXT apart, until something happens. Otherwise, once
 #: everyone has let a moment pass, nothing would ever reach any of them again.
@@ -144,7 +141,7 @@ class Places:
         return entry
 
     def _seen(self, name: str) -> dict:
-        return {'id': 0, 'turns': [], 'lull': 0, **self._read(f'seen/{name}.json')}
+        return {'id': 0, 'lull': 0, **self._read(f'seen/{name}.json')}
 
     # ---- letters ----
     def addressee(self, to: str) -> str:
@@ -357,21 +354,18 @@ class Places:
                     self._write('state.json', state)
 
     # ---- what reaches a person ----
-    def waiting(self, name: str, limit: int = TURNS_PER_HOUR) -> list:
-        """What has reached a person and has not been taken in. Empty while
-        they have had `limit` turns in the last hour; it waits. limit=0 only
-        looks, and has no lulls."""
-        if limit:
+    def waiting(self, name: str, lulls: bool = True) -> list:
+        """What has reached a person and has not been taken in. With
+        lulls=False, only what is there already: a silence is nothing, and no
+        set event is brought about by asking."""
+        if lulls:
             self._enter_due()
-        return self._waiting(name, limit)
+        return self._waiting(name, lulls)
 
-    def _waiting(self, name: str, limit: int) -> list:
-        seen, hour_ago = self._seen(name), (datetime.now() - timedelta(hours=1)).isoformat()
-        if limit and sum(t > hour_ago for t in seen['turns']) >= limit:
-            return []
-        log = self.log()
+    def _waiting(self, name: str, lulls: bool) -> list:
+        seen, log = self._seen(name), self.log()
         new = [e for e in log if e['id'] > seen['id'] and name in e['to']]
-        return new or (self._lull(name, seen, log) if limit and self.rooms else [])
+        return new or (self._lull(name, seen, log) if lulls and self.rooms else [])
 
     def lively(self, name: str, place: str) -> bool:
         """Whether a person is still in a place where something has only just
@@ -391,13 +385,13 @@ class Places:
         return [{'id': seen['id'], 'time': datetime.now().astimezone().isoformat(timespec='seconds'), 'by': '', 'kind': 'lull', 'place': place,
                  'to': [name], 'text': 'Nobody has said or done anything for a little while.', 'after': last['id']}]
 
-    def take(self, name: str, limit: int = TURNS_PER_HOUR) -> dict:
+    def take(self, name: str, lulls: bool = True) -> dict:
         """What a person takes in next, or None: one letter, or everything that
         has happened around them until the next letter, as {'kind': 'room',
         'by': who spoke or acted last, or '', 'events': [...], 'text': ...}. It
         counts as taken in from here on."""
         with self._lock():
-            new = self._waiting(name, limit)
+            new = self._waiting(name, lulls)
             if not new:
                 return None
             if new[0]['kind'] in ALONE:
@@ -408,9 +402,5 @@ class Places:
                 got = {'kind': 'room', 'by': next((e['by'] for e in reversed(events) if e['by']), ''), 'place': place, 'events': events,
                        'time': last['time'],
                        'text': '\n'.join((f"(in {e['place']}) " if e.get('place', place) != place else '') + told(e, name) for e in events)}
-            now = datetime.now()
-            seen = self._seen(name)
-            self._write(f'seen/{name}.json', {
-                'id': last['id'], 'turns': [*(t for t in seen['turns'] if t > (now - timedelta(hours=1)).isoformat()), now.isoformat()],
-                'lull': last.get('after', seen['lull'])})
+            self._write(f'seen/{name}.json', {'id': last['id'], 'lull': last.get('after', self._seen(name)['lull'])})
             return got

@@ -31,7 +31,7 @@ from typing import Any, List, Optional, Tuple
 from core.tools import _REPO_ROOT
 from core.company import _TALK_HOURS, TEXTS, Company, _when, did_something, read_texts
 from places.board import IN_WORK, Board, number
-from places.places import TURNS_PER_HOUR, Cannot, Places, names, told
+from places.places import Cannot, Places, names, told
 from utils.file_utils import atomic_write_text
 from utils.turn_record import steps
 from workflowsv2.research import figures
@@ -66,24 +66,18 @@ _FOR_THE_REPORT = frozenset(('board', 'record', 'recall', 'exec-script'))
 
 
 class _TakenTogether(Places):
-    def take(self, name: str, limit: int = TURNS_PER_HOUR) -> Optional[dict]:
+    def take(self, name: str, lulls: bool = True) -> Optional[dict]:
         """All that has reached somebody, letters too, as one thing that has
         happened around them. In the trial of 2026-12-31 the adviser took each
         letter by itself, and fell 15 minutes behind the seminar."""
-        before = self._seen(name)['turns']
-        got = super().take(name, limit)
+        got = super().take(name, lulls)
         if not got:
             return None
         parts = [got]
-        while self.waiting(name, limit=0) and (more := super().take(name, limit)):
+        while self.waiting(name, lulls=False) and (more := super().take(name, lulls)):
             parts.append(more)
         events = [e for p in parts for e in p.get('events', [p])]
-        sits = all(self._starts_a_sitting(e, name) for e in events)
-        with self._lock():      # each `take` has counted as a turn of this hour
-            seen = self._seen(name)
-            earlier = [t for t in before if t in seen['turns']]         # those of this hour
-            self._write(f'seen/{name}.json', {**seen, 'turns': earlier if sits else [*earlier, seen['turns'][-1]]})
-        if sits:
+        if all(self._starts_a_sitting(e, name) for e in events):
             return None
         tell = lambda e: f"A letter from {e['by']}:\n{e['text']}\n" if e['kind'] == 'letter' else told(e, name)
         return {'kind': 'room', 'by': next((e['by'] for e in reversed(events) if e['by']), ''), 'place': self.at(name),
@@ -223,7 +217,7 @@ class WorkingGroup(Company):
         that it came with may have broken off. It is brought once more."""
         n, adviser = proposal['id'], self._board.adviser
         brought = [e for e in self._world.log() if e.get('entry') == n and adviser in e.get('to', [])]
-        if any(e.get('entry') == n for e in self._world.waiting(adviser, limit=0)) or brought and \
+        if any(e.get('entry') == n for e in self._world.waiting(adviser, lulls=False)) or brought and \
                 datetime.now(timezone.utc) - datetime.fromisoformat(brought[-1]['time']) < LOOK_AGAIN:
             return
         text = f'This still waits for a decision.\n\n{self._board.show(proposal)}'
@@ -332,7 +326,7 @@ class WorkingGroup(Company):
         return self._steps_over >= STEPS_AFTER_TIME or self._is_called()
 
     def _is_called(self) -> bool:
-        return any(e.get('call') or e['by'] == self._board.director for e in self._world.waiting(self.character_name, limit=0))
+        return any(e.get('call') or e['by'] == self._board.director for e in self._world.waiting(self.character_name, lulls=False))
 
     # ---- the handoff ----
     def _hand_off(self, text: str) -> None:

@@ -99,9 +99,8 @@ another is given one more turn, until something happens.
    memories, and anything new on their mind. Before these,
    another call brings the person's calendar up to date (next section).
 
-Letters wait in the log while the world is stopped. Each person has at most 120
-such turns an hour; nothing else stops two people from answering each other for
-ever, and what is over the limit waits.
+Letters wait in the log while the world is stopped. Nothing but the time a turn
+takes limits how often two people answer each other.
 
 What has reached a person comes before anything of their own: before an entry of
 their calendar or something on their mind gives them a turn, they take in what
@@ -114,12 +113,11 @@ reaches nobody unless they use `write`. It leaves memories only if they did.
 
 Each person has a calendar of their own, `<name>/memory/calendar.yaml`, which
 only they see. What is on it is before them in every turn. At its time they get
-a turn of their own, and decide what to do. If they were to meet somebody, code
-looks once more 15 minutes later, and tells them only if that person is not
-where they are. An entry gets there in two ways, and neither needs a tool:
+a turn of their own, and decide what to do. An entry gets there in two ways, and
+neither needs a tool:
 
 - by agreement: after a turn with somebody, one model call reads what was said
-  and writes the calendar as it now stands;
+  and says what it changes in the calendar;
 - by the school: an item of `due.json` with `"kind": "calendar"`, `"to"`, `"for"`
   (day and time) and `"text"`. When its own `"at"` has come it is put on the
   calendars of those named. It gives nobody a turn before the time it is for.
@@ -145,7 +143,8 @@ These are folders of one world, `scenarios/<world>/`, which git ignores.
 
 | Code | What it does |
 |---|---|
-| `src/chat/person.py` | A person: `ChatLoop` with its own texts and one way in |
+| `src/core/extensions/hogsworth.py` | A person: `Company` with a body |
+| `src/core/company.py` | Whoever lives among others: `ChatLoop` with its own texts and one way in |
 | `src/chat/own_calendar.py` | Their calendars |
 | `src/chat/person_prompts.md` | Every text a person reads, or a model reads on their behalf, except the sheet and what `own_calendar.py` says |
 | `scenarios/draconia.yaml` | The sheets |
@@ -155,7 +154,7 @@ These are folders of one world, `scenarios/<world>/`, which git ignores.
 | `src/places/bruce.py` | Bruce's place in the world |
 | `src/turn_viewer.py` | Shows Bruce what each did and why |
 
-`person.py` replaces the texts of the base class that speak of a user, an
+`company.py` replaces the texts of the base class that speak of a user, an
 assistant or an agent. When a prompt is added to the base class, check whether
 a person would read it.
 

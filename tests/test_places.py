@@ -36,13 +36,6 @@ def test_a_letter_waits_for_its_reader_through_a_restart_and_is_given_once(world
     assert again.take('Bruce') is None
 
 
-def test_two_people_cannot_answer_each_other_without_end_and_nothing_is_lost(world):
-    for i in range(3):
-        world.letter('Ron', ['Potter'], str(i))
-    assert [world.take('Potter', limit=2) and 1 for _ in range(3)] == [1, 1, None]
-    assert [e['text'] for e in world.waiting('Potter', limit=0)] == ['2']
-
-
 def test_a_damaged_line_stops_nobody_and_the_next_letter_is_whole(world):
     world.letter('Ron', ['Potter'], 'Before.')
     with open(world.dir / 'log.jsonl', 'a') as f:

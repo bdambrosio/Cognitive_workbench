@@ -2107,7 +2107,7 @@ class ChatLoop(MemoriesMixin, ReactMixin, ConcernsMixin,
 
     # ------------------------------------------------------------------
     # Steps that a character who is a person does differently: each is
-    # overridden in chat/person.py.
+    # overridden in core/company.py.
     # ------------------------------------------------------------------
 
     def _after_own_turn(self, turn_seq: Optional[int]) -> None:

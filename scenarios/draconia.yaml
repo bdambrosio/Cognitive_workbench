@@ -4,7 +4,7 @@
 # They are people and not parts: nothing they read says otherwise, and the
 # whole of the chat agent's machinery (memory, view of others, concerns,
 # orientation) works for their own lives. Rules: docs/places.md. Code:
-# src/chat/person.py and src/places/.
+# src/core/extensions/hogsworth.py, src/core/company.py and src/places/.
 #
 #   ./hogsworth.sh --world NAME                 (all of the below, in windows)
 #

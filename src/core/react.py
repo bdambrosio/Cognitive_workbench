@@ -118,7 +118,7 @@ class ReactMixin:
     # is running finishes first.
     _interrupt_requested: bool = False
 
-    # Texts of the loop that chat/person.py words for a person.
+    # Texts of the loop that core/company.py words for a person.
     _REACT_TRAILER = "\n## End of working log\n\nEmit next action:"
     _BUDGET_NOTE = (
         "iteration {n} of {of} — the action "

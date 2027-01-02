@@ -238,15 +238,11 @@ class Session:
         (WORLD / 'wires.txt').write_text('\n'.join(sorted(self.opened)))
 
 
-def loop_class(person: bool):
+def loop_class():
     if CODE == 'old':
-        if person:
-            from chat.person import PersonLoop as Loop
-        else:
-            from chat.chat_loop import ChatLoop as Loop
+        from chat.chat_loop import ChatLoop as Loop
     else:
-        from core.extensions import hogsworth, jill
-        Loop = hogsworth.Hogsworth if person else jill.Jill
+        from core.extensions.jill import Jill as Loop
     return Loop
 
 
@@ -256,27 +252,19 @@ def as_before():
     Each of these has its own test in tests/test_core_history.py. The other
     repairs of that day do not show in the scripts."""
     from datetime import datetime as moment, timezone
-    from core import company, loop, memories
+    from core import loop, memories
 
     def read_as_utc(text):
         t = moment.fromisoformat(str(text))
         return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
     memories.stored_time = read_as_utc                          # local times were taken for UTC
-    company._TRIES_TO_KEEP = 1                                  # a turn that could not be kept was left at once
     loop.ChatLoop._delete_state_note = lambda *_a: None         # a state note was never deleted
-    # All that was settled with somebody was written anew after every talk. Now only changes are named.
-    # And every memory was filed under the last who spoke. Now it is filed under whom it is about.
-    from core.extensions.hogsworth import Hogsworth
-    Hogsworth._PROMPTS = {**company.TEXTS, **company.read_texts(ROOT / 'src/chat/person_prompts.md')}
-    company.numbered = lambda settled: settled
-    company.settled_after = lambda _stood, settled: '\n'.join(
-        f'- {company._short(s, 400)}' for s in settled or [] if str(s).strip())
 
 
 def live(name, config, steps):
     """Runs the agent's own `run` until `steps`, a generator, ends. Each time the
     inbox is empty, the next step is taken."""
-    Loop = loop_class(bool((config.get('chat') or {}).get('person')))
+    Loop = loop_class()
     if CODE == 'new':
         as_before()
     a = Loop(name, dict(config, world_config={'world_name': str(WORLD)}), threading.Event())

@@ -1,0 +1,20 @@
+# A short first test of Sunday: the last minutes at the station, the arrival and
+# the beginning of dinner. Then a restart, and the first dance.
+- - clock: '2027-01-03 17:50'
+    minutes: 12
+    bruce:
+      - {at: 0.5, go: "King's Cross station"}
+      - {at: 3, say: "Good evening. I am Bruce, and I am very glad to see you. Is this all of us, or are we waiting for somebody?"}
+      - {at: 7, go: 'The train to Hogsworth'}
+  - clock: '2027-01-03 18:54'
+    minutes: 5
+    bruce:
+      - {at: 2.5, go: 'Hogsworth, the great hall'}
+  - clock: '2027-01-03 19:27'
+    minutes: 8
+    bruce:
+      - {at: 4, say: "Welcome, all of you. I will not make a speech. Please sit, and eat while it is hot."}
+- - clock: '2027-01-03 20:28'
+    minutes: 8
+    bruce:
+      - {at: 3.5, say: "I warn you that I dance badly. Is anybody going to begin?"}

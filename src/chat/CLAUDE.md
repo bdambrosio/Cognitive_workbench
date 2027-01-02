@@ -6,7 +6,7 @@ in the root `CLAUDE.md`.
 
 ## Jill runs this code
 
-Before editing anything here except `person.py` and `person_prompts.md`, get
+Before editing anything here except `person_prompts.md`, get
 Bruce's yes and then Jill's consent, even when the edit is for another agent
 and cannot affect her. The procedure is in the root `CLAUDE.md`, under
 "Changes that affect Jill are put to Jill".

@@ -1,4 +1,4 @@
-"""A character who is a person (chat.person): letters between two of them, from
+"""A character who is a person: letters between two of them, from
 one's turn to what the other makes of it, with only the model scripted."""
 import json
 import re
@@ -15,9 +15,8 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'src'))
 
-import chat.chat_loop  # noqa: E402
 import core.loop  # noqa: E402
-from chat.person import PersonLoop, account  # noqa: E402
+from core.company import account  # noqa: E402
 from core.extensions.hogsworth import Hogsworth  # noqa: E402
 from places.places import Places  # noqa: E402
 
@@ -34,10 +33,10 @@ def town(tmp_path, monkeypatch):
     monkeypatch.setenv('CW_PLACES', str(tmp_path / 'world'))
     here = SimpleNamespace(will={}, read=[], world=Places(), after={}, dir=tmp_path)
 
-    def live(name, kind=PersonLoop):
+    def live(name):
         config = dict(SHEETS['characters'][name], setting=SHEETS['setting'], autonomy_enabled=True,
                       world_config={'world_name': str(tmp_path)})
-        p = kind(name, config)
+        p = Hogsworth(name, config)
         p._post_turn_executor = SimpleNamespace(submit=lambda f, *a: f(*a))
 
         def chat(messages, **_k):
@@ -46,10 +45,10 @@ def town(tmp_path, monkeypatch):
             if text.rstrip().endswith('One JSON object.'):
                 will = here.will.get(name) or []
                 return json.dumps({'thought': 'because', **(will.pop(0) if will else {'tool': 'respond', 'text': ''})})
-            for prompt, sign in (('view', '`settled`: what the two'), ('keep', '"on_my_mind": [{'), ('calendar', '"will_be_there"')):
+            for prompt, sign in (('view', '`settled`: what the two'), ('keep', '"on_my_mind": [{'), ('calendar', '"no_longer"')):
                 if sign in text:
                     answer = here.after.get(prompt, {})
-                    by_name = prompt == 'view' and not any(isinstance(v, dict) for v in answer.values())
+                    by_name = prompt == 'view' and 'view' in answer
                     return json.dumps({n: answer for n in here.world.people} if by_name else answer)
             return '{"verdict": "fire"}'
         monkeypatch.setattr(p.backend, 'chat', chat)
@@ -84,12 +83,13 @@ def test_a_letter_changes_what_its_reader_makes_of_the_writer_and_stays_with_the
     """What came through the shared world used to skip the view of the other
     person and the concerns."""
     ron = town.live('Ron')
-    town.after = {'view': {'view': 'He is tired, and glad of me.', 'settled': ['We meet on Sunday.']},
+    town.after = {'view': {'view': 'He is tired, and glad of me.', 'settled': {'new': ['We meet on Sunday.']}},
                   'keep': {'memories': ['Potter wrote on 29 December that he is tired.'],
                            'on_my_mind': [{'text': 'Whether Potter sleeps', 'instruction': 'Ask him.', 'rhythm_hours': 24}]}}
     town.world.letter('Potter', ['Ron'], 'I am tired. Sunday?')
     town.will['Ron'] = [{'tool': 'respond', 'text': 'Sunday.'}]
     wake(ron)
+    town.after['view'] = {'view': 'He is still tired.'}
     town.world.letter('Potter', ['Ron'], 'I wrote on 29 December that I am tired. I still am.')
     town.read.clear()
     wake(ron)
@@ -110,7 +110,7 @@ def test_a_view_filed_under_the_full_or_first_name_is_kept(town):
     town.world = Places()
     ron = town.live('Ron')
     for called in ('Harry Potter', 'Harry'):
-        town.after = {'view': {called: {'view': f'He is tired, says {called}.', 'settled': []}}}
+        town.after = {'view': {called: {'view': f'He is tired, says {called}.', 'settled': {}}}}
         town.world.letter('Potter', ['Ron'], 'I am tired.')
         wake(ron)
     views = [json.loads(ln) for ln in (town.dir / 'Ron/memory/views.jsonl').read_text().splitlines()]
@@ -118,11 +118,10 @@ def test_a_view_filed_under_the_full_or_first_name_is_kept(town):
         ('Potter', 'He is tired, says Harry Potter.'), ('Potter', 'He is tired, says Harry.')]
 
 
-@pytest.mark.parametrize('kind, queue', [(PersonLoop, chat.chat_loop._PostTurnQueue), (Hogsworth, core.loop._PostTurnQueue)])
-def test_two_turns_close_together_leave_the_view_of_the_later_one(town, monkeypatch, kind, queue):
+def test_two_turns_close_together_leave_the_view_of_the_later_one(town, monkeypatch):
     """The first turn was still being thought over when the second was done,
     and then its older view was written over the newer (Codex, 2026-12-31)."""
-    ron, first_began, second_done = town.live('Ron', kind), threading.Event(), threading.Event()
+    ron, first_began, second_done = town.live('Ron'), threading.Event(), threading.Event()
     answer = ron.backend.chat
 
     def answers(messages, **k):
@@ -136,9 +135,9 @@ def test_two_turns_close_together_leave_the_view_of_the_later_one(town, monkeypa
             first_began.set()
             second_done.wait(1)     # longer than the second needs
             time.sleep(0.2)
-        return json.dumps({'Potter': {'view': 'He is relieved.' if later else 'He is afraid.', 'settled': []}})
+        return json.dumps({'Potter': {'view': 'He is relieved.' if later else 'He is afraid.', 'settled': {}}})
     monkeypatch.setattr(ron.backend, 'chat', answers)
-    ron._post_turn_executor = queue('Ron')
+    ron._post_turn_executor = core.loop._PostTurnQueue('Ron')
     town.world.letter('Potter', ['Ron'], 'I am afraid.')
     wake(ron)
     assert first_began.wait(5)
@@ -253,7 +252,7 @@ def acting(town):
 
 def test_talk_in_a_room_is_a_whole_turn_answered_aloud_and_kept_with_each_speaker(hall, monkeypatch):
     ron = hall.live('Ron')
-    hall.after = {'view': {'view': 'Seen.', 'settled': []}, 'keep': {'memories': ['Potter came back to the hall on Sunday.']}}
+    hall.after = {'view': {'view': 'Seen.', 'settled': {}}, 'keep': {'memories': ['Potter came back to the hall on Sunday.']}}
     hall.world.say('Draconia', 'Weasley. You came.')
     hall.world.say('Potter', 'Pass the salt.')
     hall.will['Ron'] = [{'tool': 'respond', 'text': 'Here.'}]
@@ -315,7 +314,7 @@ def agree(hall, person, *entries):
     hall.read.clear()
 
 
-LAKE = {'at': '2027-01-03 16:00', 'what': 'The lake, with Potter.', 'will_be_there': ['Potter']}
+LAKE = {'at': '2027-01-03 16:00', 'what': 'The lake, with Potter.'}
 
 
 def test_what_is_agreed_comes_back_at_its_time_whoever_else_has_written_since(hall, clock):
@@ -341,7 +340,7 @@ def test_what_was_agreed_stays_on_the_calendar_until_it_is_called_off(hall, cloc
     seminar among them, and he was not reminded of it (rehearsal, 2027-01-01)."""
     ron = hall.live('Ron')
     agree(hall, ron, LAKE)
-    agree(hall, ron, {'at': '2027-01-04 09:00', 'what': 'Tea with Draconia.', 'will_be_there': []})
+    agree(hall, ron, {'at': '2027-01-04 09:00', 'what': 'Tea with Draconia.'})
     hall.after = {'calendar': {'no_longer': [1], 'calendar': []}}
     hall.world.letter('Potter', ['Ron'], 'Not the lake, I am ill.')
     wake(ron)
@@ -365,31 +364,11 @@ def test_what_has_reached_one_comes_before_anything_of_ones_own(hall, clock):
     assert came == ['I shall be late.', 'Have you my book?', 'I gave my word on this.']
 
 
-@pytest.mark.parametrize('potter_is_there', [True, False])
-def test_a_quarter_of_an_hour_later_one_is_told_only_of_somebody_who_is_missing(hall, clock, potter_is_there):
-    ron = hall.live('Ron')
-    agree(hall, ron, LAKE)
-    clock('2027-01-03 16:00')
-    hall.will['Ron'] = [{'tool': 'go', 'to': 'the lake'}, {'tool': 'respond', 'text': ''}]
-    ron._handle_tick()
-    if potter_is_there:
-        hall.world.go('Potter', 'the lake')
-        wake(ron)       # he sees him come
-    hall.read.clear()
-    clock('2027-01-03 16:14')
-    ron._handle_tick()
-    assert acting(hall) == []
-    clock('2027-01-03 16:15')
-    ron._handle_tick()
-    ron._handle_tick()
-    assert ['I do not see Potter here.' in t for t in acting(hall)] == ([] if potter_is_there else [True])
-
-
 def test_what_the_school_put_there_stays_the_schools_and_a_file_that_cannot_be_read_is_not_lost(hall, clock):
     from chat.own_calendar import enter
     ron, folder = hall.live('Ron'), hall.dir / 'Ron/memory'
     enter(folder, '2027-01-04 10:00', 'Seminar, in the hall.', by='Hogsworth')
-    agree(hall, ron, {'at': '2027-01-04 10:00', 'what': 'Seminar, in the hall.', 'will_be_there': []}, LAKE)
+    agree(hall, ron, {'at': '2027-01-04 10:00', 'what': 'Seminar, in the hall.'}, LAKE)
     clock('2027-01-04 10:00')
     ron._handle_tick()      # the lake, late
     ron._handle_tick()

@@ -64,7 +64,7 @@ def show(entry: dict) -> str:
 def listen(world: Places) -> None:
     while True:
         for name in (NAME, *world.others):
-            while entry := world.take(name, limit=0):
+            while entry := world.take(name, lulls=False):
                 print(show(entry), flush=True)
         time.sleep(2)
 

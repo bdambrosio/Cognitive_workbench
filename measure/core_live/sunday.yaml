@@ -33,7 +33,8 @@
     minutes: 21
     bruce:
       - {at: 1, go: 'Hogsworth, the seminar room'}
-      - {at: 4, say: "Good morning. This will be short. Breakfast is at half past eight and the seminar at two, every weekday for two weeks. From Wednesday two or three of you each bring a book or an article, and you settle the order among yourselves. What questions do you have?"}
+      - {at: 4, say: "Good morning. This will be short. Breakfast is at half past eight and the seminar at two, every weekday for two weeks. From Wednesday, whoever likes brings a book, an article or a question, and nobody is obliged to. What questions do you have?"}
+      - {at: 12, say: "Draconia, if that is your question: for your work you answer to yourself. I do ask you to talk to Professor McGonagall about it and to hear what she says. What you do with it is your business."}
 - - clock: '2027-01-04 13:50'          # 4: the first seminar
     minutes: 15
     bruce:

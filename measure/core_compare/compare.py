@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
 """Shows whether two versions of the chat loop do the same.
 
-    compare.py record SCRIPT       (jill or ron) the old code, with the real model on port
+    compare.py record jill         the old code, with the real model on port
                                    5000. Needed once, and again when the old code, a
                                    scenario or a tool description has changed
     compare.py check [SCRIPT ...]  the old and the new code side by side, without a model.
-                                   jill and ron are given the recorded answers. jill_drill
-                                   and ron_drill are given answers written in scripts.py,
+                                   jill is given the recorded answers. jill_drill is
+                                   given answers written in scripts.py,
                                    so that they come through what a model seldom does
-    compare.py free SCRIPT         (jill or ron) old and new with the real model answering
+    compare.py free jill           old and new with the real model answering
                                    freely: counts of tools, concerns and prompt lengths
 
 It passes when all that was sent to the model, all that was published and every
-stored file are the same to the letter. For the character Ron, the few things that
-leave_out below names are not compared. What the new code does otherwise on purpose is
+stored file are the same to the letter. What the new code does otherwise on purpose is
 taken back for the comparison; as_before in drive.py names it. The runs are kept in measure/core_compare/runs,
 which git ignores. They see an empty memory: the folders of Jill and of hogsworth2 are
 hidden from them, and they can write only to their own folder.
@@ -25,7 +24,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -64,37 +62,8 @@ def lines(file: Path) -> list:
     return [json.loads(ln) for ln in file.read_text().splitlines()] if file.exists() else []
 
 
-def leave_out(world: Path) -> None:
-    """Takes from a character's stored files what the old code keeps there and the new
-    code does not: things of the assistant that no character is shown. It is
-    the version of the code and which game worlds run, in the record of each turn
-    and in a file; two collections that are always empty; and the terminal's
-    command that says which code the assistant is to read."""
-    for f in world.glob('wires.txt'):
-        f.write_text('\n'.join(ln for ln in f.read_text().splitlines() if '/control/external_repo' not in ln))
-    for f in world.glob('*/memory/substrate_marker.json'):
-        f.unlink()
-    for f in world.glob('*/memory/reasoning_trace.jsonl'):
-        rows = [{k: v for k, v in r.items() if k not in ('substrate_line', 'embodiment_line')} for r in lines(f)]
-        f.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows))
-    for f in world.glob('resources/*/resources.json'):
-        d = json.loads(f.read_text())
-        kept = {k: c for k, c in d['collection_instances'].items()
-                if c['properties']['content'] or c['properties'].get('collection_name') not in ('user_concerns', 'agent_threads')}
-        d['collection_counter'] -= len(d['collection_instances']) - len(kept)
-        d['collection_instances'] = kept
-        f.write_text(json.dumps(d))
-
-
-def differs(a: Path, b: Path, known: bool = False) -> list:
-    """What is not the same in two runs, in words. With `known`, without what
-    leave_out names."""
-    if known:
-        with tempfile.TemporaryDirectory() as t:
-            two = [Path(shutil.copytree(r, Path(t) / r.name)) for r in (a, b)]
-            for r in two:
-                leave_out(r / 'world')
-            return differs(*two)
+def differs(a: Path, b: Path) -> list:
+    """What is not the same in two runs, in words."""
     out = []
     for name in ('requests.jsonl', 'published.jsonl'):
         x, y = lines(a / name), lines(b / name)
@@ -120,15 +89,13 @@ def check(script: str) -> bool:
     if mode == 'replay':
         off = differs(kept, old)
         print(f'{script}: the old code repeats its recording ' + ('to the letter.' if not off else 'NOT exactly:\n' + '\n'.join(off)))
-    known = script.startswith('ron')
-    found = differs(old, new, known)
+    found = differs(old, new)
     if found:
         print(f'{script}: old and new DIFFER\n' + '\n'.join(found))
         return False
     stored = sum(1 for p in (new / 'world').rglob('*') if p.is_file())
     print(f'{script}: old and new are the same to the letter: {len(lines(new / "requests.jsonl"))} requests to the model, '
-          f'{len(lines(new / "published.jsonl"))} messages published, {stored} stored files.'
-          + (' Left out is what leave_out in this file names.' if known else ''))
+          f'{len(lines(new / "published.jsonl"))} messages published, {stored} stored files.')
     return not (mode == 'replay' and off)
 
 
@@ -171,7 +138,7 @@ def main() -> None:
         free(sys.argv[2])
         return
     with ThreadPoolExecutor(4) as ex:
-        good = list(ex.map(check, sys.argv[2:] or ('jill', 'ron', 'jill_drill', 'ron_drill')))
+        good = list(ex.map(check, sys.argv[2:] or ('jill', 'jill_drill')))
     raise SystemExit(0 if all(good) else 1)
 
 

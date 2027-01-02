@@ -304,10 +304,10 @@ class Company(CalendarMixin, ChatLoop):
         """Takes in what has been said around it since the turn began, before
         its own words go out. Returns what it is told of that, once a turn, if it
         was not before it already; '' if the words can go out."""
-        new = self._world.waiting(self.character_name, limit=0)
+        new = self._world.waiting(self.character_name, lulls=False)
         if self._held_back or not new or new[0]['kind'] == 'letter' or not any(e['kind'] == 'say' for e in new):
             return ''
-        events = self._world.take(self.character_name, limit=0)['events']
+        events = self._world.take(self.character_name, lulls=False)['events']
         self._file_events(events)
         self._meanwhile += events
         fresh = [e for e in events if e['id'] > self._shown_to]
@@ -480,13 +480,6 @@ class Company(CalendarMixin, ChatLoop):
     def _fire_due_schedule(self) -> bool:
         return self._fire_due_calendar() or super()._fire_due_schedule()
 
-    def _sees_who_is_here(self) -> bool:
-        return self._world.rooms
-
-    def _not_here(self, names) -> list:
-        who, here = [self._world.addressee(n) for n in names], self._world.here(self.character_name)
-        return [n for n in who if n in self._world.people and n != self.character_name and n not in here]
-
     def _note_what_was_agreed(self, others: list, since: str) -> None:
         """`since`: when the last turn before those now settled was over."""
         said = [(w['timestamp'], f"[{_when(w['timestamp'])}] {self._as_kept(w, 3000, ' ')}") for w in self._words()
@@ -646,7 +639,7 @@ class Company(CalendarMixin, ChatLoop):
         # Before a turn of their own there is a check, which can take a minute.
         # What came meanwhile is given here. It is taken in when the person
         # speaks, or else afterwards.
-        waiting = self._world.waiting(self.character_name, limit=0) if own else []
+        waiting = self._world.waiting(self.character_name, lulls=False) if own else []
         self._shown_to = max((e['id'] for e in waiting), default=0)
         since = [f"A letter from {e['by']}: “{_short(e['text'], 3000)}”" if e['kind'] == 'letter' else _short(told(e, self.character_name), 3000)
                  for e in waiting]

@@ -1,5 +1,5 @@
 Every text that a character who is a person reads or is written for by a model.
-Used by src/chat/person.py. The person's own sheet is in the scenario file.
+Used by src/core/company.py, with the texts in src/core/company_prompts.md. The person's own sheet is in the scenario file.
 
 Nothing here may say or imply that the reader is an AI, an agent or a part being
 played. {name} is the character. The texts a character reads itself (`how`,
@@ -215,35 +215,6 @@ The pull is a feeling and not a decision. Put it tentatively ("part of me would 
 The body. They have one, as anyone does: it tires, gets hungry and thirsty, hot and cold, aches, is eased by food, drink, rest, warmth and sleep. Work out its state from HOW THEIR BODY WAS, the time that has passed since, and WHAT THEY HAVE LATELY DONE. What these say was eaten, drunk or rested was: do not lose it. Between the things written here they live an ordinary day, and nobody writes down its meals, its warmth or its sleep: take these to have been had as people have them by this hour, unless what is written says otherwise. Do not call them hungry, cold or tired only because nothing is written. Give what matters to its state from here on, such as when they last ate, sat down or slept, because the next account starts from this one; give it by the clock ("sat down at 21:10"), never as a length of time ("three minutes ago"), which would be wrong by then. Where nothing is written about it, take it to be as it would ordinarily be at this hour, and say only that. A body is mostly unremarkable: say so in a few words then, and do not make more of a small discomfort than a person would. When something does need seeing to, say plainly what is the matter.
 
 What is not written above may still have happened. Never say that something did not happen because you do not find it.
-<!-- end -->
-
-<!-- prompt: view -->
-You are {name}. The text above says who you are, what you have made of others until now, and what has just passed. Nobody else will read what you write here.
-
-Write what you make of {other}, each by themselves. Answer with JSON and nothing else, with one entry for each of them, under exactly that name:
-{"<name>": {"view": "<what you make of them now>", "settled": ["<something settled between you and them>"]}}
-
-`view`: in the first person, at most 180 words, in plain sentences. What they are like, as you know them. How they seem just now, and what they seem to be occupied with. How things stand between you, what you want of them or expect from them, and what you wonder about. Keep what still holds from before, change what this has changed, and drop what no longer matters. Take what they did and said only from what is written above, and call a guess a guess. You may be mistaken, or unfair. If you have never met, say so.
-
-`settled`: what the two of you have agreed, promised each other or arranged, one sentence each, with who is to do what and on what day. Only what the one has said and the other has plainly accepted, or what one of you has promised outright. A question nobody has answered is not settled. Keep what still stands from before, and leave out what has been done or called off. An empty list if there is nothing.
-<!-- end -->
-
-<!-- prompt: keep -->
-You are {name}. What is written above has happened, and is over. Nobody else will read what you write here.
-
-Answer with JSON and nothing else:
-{"memories": ["<one or two sentences in the first person, at most 40 words>"],
-"on_my_mind": [{"text": "<one sentence>", "instruction": "<what you mean to do when you come back to it>", "rhythm_hours": <number>}],
-"noticed": [{"text": "<a few words>", "instruction": "<what you would do about it, or empty>"}],
-"expected": [{"n": <number>, "verdict": "held"|"violated"|"unclear", "direction": "aversive"|"appetitive"|"neutral", "evidence": "<one sentence>"}]}
-
-`memories`: what will stay with you of it: what happened, anything said that you will not forget, what it was to you. A small thing leaves one memory, or none; much leaves more, and never above six. Leave out what stands under WHAT YOU REMEMBER ALREADY, unless this changes it. Each memory must make sense by itself months from now: name the people, say what the occasion was and on what day, with the date. Get right who did and said what, as it is written above. What others meant you can only guess, and you may be wrong.
-
-`on_my_mind`: only something new that you will want to come back to by yourself, on another day, and that you could do something about. Nothing that is on your mind already. Most of the time an empty list, and never more than one.
-
-`noticed`: a small thing that caught you, which does not yet matter enough to come back to. Usually an empty list.
-
-`expected`: only if there is a section WHAT YOU EXPECTED: for each of its numbers that this has shown to be so or not so. `violated` means it was otherwise than you expected; `aversive` means for the worse, `appetitive` for the better.
 <!-- end -->
 
 <!-- prompt: comes_to_mind -->

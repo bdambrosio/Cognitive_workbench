@@ -4,9 +4,7 @@
 `<memory>/calendar.yaml` is a list of entries, soonest first:
     at:       '2027-01-03 18:00', local time
     text:     all that the owner needs to know then, in plain words
-    with:     [names] of those who said that they will be there; may be absent
     by:       'agreed', or who put it there
-    came_up:  when its turn was given; only while the second look is awaited
 Bruce can edit the file by hand.
 
 - After a turn with somebody, one model call says what changes in the calendar,
@@ -14,12 +12,9 @@ Bruce can edit the file by hand.
   is none.
 - At its time an entry leads to one turn of the owner's own. Code makes nobody
   keep an agreement.
-- Where the owner can see who is present (`_sees_who_is_here`), an entry with a `with`
-  is looked at once more, SECOND_LOOK later. Only if somebody is missing does
-  the owner get one more turn.
 - Others put entries there with `enter`.
 
-Used by the people of Hogsworth (chat/person.py). Jill does not have it. Giving
+Used by those who live among others (core/company.py). Jill does not have it. Giving
 it to her is a change to her at level 3, and needs her consent first.
 """
 import fcntl
@@ -38,7 +33,6 @@ from utils.json_utils import repair_json_string
 logger = logging.getLogger('chat_loop')
 
 CALENDAR_FILE = 'calendar.yaml'
-SECOND_LOOK = timedelta(minutes=15)
 #: How many days ahead the question names with their dates. Without the list,
 #: the local model often gave a weekday the wrong date.
 DAYS_NAMED = 14
@@ -46,15 +40,11 @@ AGREED = 'agreed'
 
 _QUESTION = """Say what changes in {me}'s calendar after what was just said. It holds what {me} has agreed or promised to do or be at on one particular day, named in what was said. It does not hold what only others will do, or what is not agreed. Every entry that you do not name stays as it is. Mostly nothing changes, and both lists are empty.
 
-Answer with JSON and nothing else: {"no_longer": [<the numbers of entries that were called off, that {me} has already done, or whose place is taken by an entry under `calendar`>], "calendar": [<only what is new or has changed> {"at": "<YYYY-MM-DD HH:MM. If no hour was said, the hour at which {me} had best think of it>", "what": "<all that {me} will need to know then: what, where, any condition, and that no hour was said if none was>", "will_be_there": ["<who else has said that they will be at that place then; often nobody>"]}]}"""
+Answer with JSON and nothing else: {"no_longer": [<the numbers of entries that were called off, that {me} has already done, or whose place is taken by an entry under `calendar`>], "calendar": [<only what is new or has changed> {"at": "<YYYY-MM-DD HH:MM. If no hour was said, the hour at which {me} had best think of it>", "what": "<all that {me} will need to know then: what, where, any condition, and that no hour was said if none was>"}]}"""
 
 
 def _day(at: datetime) -> str:
     return f'{at:%A %-d %B, %H:%M}'
-
-
-def _names(them: List[str]) -> str:
-    return ' and '.join(filter(None, [', '.join(them[:-1]), *them[-1:]]))
 
 
 def _read(folder: Path) -> List[Dict[str, Any]]:
@@ -100,13 +90,6 @@ def enter(folder: Path, at: str, text: str, by: str) -> None:
 
 class CalendarMixin:
 
-    def _sees_who_is_here(self) -> bool:
-        return False
-
-    def _not_here(self, names: List[str]) -> List[str]:
-        """Those of `names` who are not where the owner is."""
-        raise NotImplementedError
-
     def _calendar(self) -> List[Dict[str, Any]]:
         try:
             return _read(self._memory_dir())
@@ -116,7 +99,7 @@ class CalendarMixin:
 
     def _render_calendar_block(self) -> str:
         """What is to come, for the prompt; empty when there is nothing."""
-        rows = [f"- {_day(_parse_at(e['at']))}: {e['text']}" for e in self._calendar() if not e.get('came_up')]
+        rows = [f"- {_day(_parse_at(e['at']))}: {e['text']}" for e in self._calendar()]
         return '\n'.join(['## On my calendar', *rows]) if rows else ''
 
     # ---- an entry comes due ----
@@ -126,22 +109,13 @@ class CalendarMixin:
         now = _now()
         for e in self._calendar():
             at = _parse_at(e['at'])
-            again = _parse_at(e.get('came_up'))
-            if (again + SECOND_LOOK if again else at) > now:
+            if at > now:
                 continue
-            look_again = not again and bool(e.get('with')) and self._sees_who_is_here()
-            missing = self._not_here(e['with']) if again else []
-            _change(self._memory_dir(), lambda all_: [
-                x for x in all_ if x != e] + ([{**e, 'came_up': f'{now:%Y-%m-%d %H:%M}'}] if look_again else []))
-            if again and not missing:
-                continue
-            if again:
-                text = f"It is {_day(now)}. On my calendar for {_day(at)}: {e['text']}\nI do not see {_names(missing)} here."
-            else:
-                text = f"It is {_day(now)}. On my calendar for {_day(at)}: {e['text']}"
-                if e.get('by') == AGREED:
-                    text += '\nI gave my word on this. If I do not keep to it, I let whoever counts on me know.'
-            logger.info(f"[{self.character_name}] calendar: {e['at']} {e['text']!r}{' (second look)' if again else ''}")
+            _change(self._memory_dir(), lambda all_: [x for x in all_ if x != e])
+            text = f"It is {_day(now)}. On my calendar for {_day(at)}: {e['text']}"
+            if e.get('by') == AGREED:
+                text += '\nI gave my word on this. If I do not keep to it, I let whoever counts on me know.'
+            logger.info(f"[{self.character_name}] calendar: {e['at']} {e['text']!r}")
             self._process_user_turn(source=self.character_name, text=text, close=False, autonomous=True,
                                     trigger=f"calendar: {e['text']}")
             return True
@@ -196,6 +170,4 @@ class CalendarMixin:
         if at <= now:
             logger.info(f'[{self.character_name}] calendar: {key} has passed, not entered: {text!r}')
             return None
-        others = row.get('will_be_there') if isinstance(row.get('will_be_there'), list) else []
-        others = [str(n) for n in others if n and n != self.character_name]
-        return {'at': key, 'text': text, **({'with': others} if others else {}), 'by': AGREED}
+        return {'at': key, 'text': text, 'by': AGREED}

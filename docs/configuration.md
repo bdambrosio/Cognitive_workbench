@@ -117,7 +117,7 @@ in `src/chat/tools.py`.
 | `history_timestamps` | false | Each history turn shows its local time |
 | `substrate_setup` | false | The substrate line names the running sensors and when the record with the user begins |
 | `hop_budget` | code default | Agent-to-agent legs allowed in one exchange |
-| `person` | false | The character is a person who lives in a shared world, and not an assistant with a user. It runs `src/chat/person.py` with the texts of `src/chat/person_prompts.md`; the launcher then needs `--world-name`. See [places.md](places.md) |
+| `person` | false | The character is a person who lives in a shared world, and not an assistant with a user. It runs `src/core/extensions/hogsworth.py` with the texts of `src/chat/person_prompts.md`; the launcher then needs `--world-name`. See [places.md](places.md) |
 | `tools` | `[]` | Only with `person`: the tools from `src/tools/` it has. Each needs a description in `person_prompts.md` |
 | `save_reasoning` | false | The model's reasoning goes to `model_reasoning.jsonl` in the character's memory folder and not to the run log |
 | `benchmark_mode` | false | Run post-turn reflection inline, for harnesses that need deterministic ordering |

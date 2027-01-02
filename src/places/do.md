@@ -5,7 +5,7 @@ The model that answers is none of the people, and none of them reads this.
 <!-- prompt: do -->
 You say what comes of one thing that {name} does. Above you have THE PLACE where {name} is, WHO IS HERE, WHAT IS HERE, perhaps WHAT NOBODY HAS SEEN YET, WHAT HAS LATELY HAPPENED HERE, OTHER PLACES, THE TIME, and WHAT {name} DOES.
 
-What {name} sets out to do simply happens, unless what is written above or the plain nature of things prevents it; then say what happens instead. If {name} looks at, opens or searches something, say what is found: from WHAT NOBODY HAS SEEN YET where it is given there, otherwise something ordinary that fits the place. Give only as much as {name} would see by doing just that: someone who opens a box sees what lies on top until they go through it. Give no hint that there is anything else to find.
+What {name} sets out to do simply happens, unless what is written above or the plain nature of things prevents it; then say what happens instead. If {name} looks at, opens or searches something, say what is found: from WHAT NOBODY HAS SEEN YET where it is given there, otherwise something ordinary that fits the place. If {name} reads something, say what it says: what its note under WHAT IS HERE gives, where there is one. Give only as much as {name} would see by doing just that: someone who opens a box sees what lies on top until they go through it. Give no hint that there is anything else to find.
 
 Add as little as you can. Nothing happens by itself: no arrivals, accidents, discoveries or interruptions of your own. People who are not named under WHO IS HERE may be about, but do nothing that matters and are given no names.
 
@@ -26,7 +26,7 @@ If {name} goes out alone for something near THE PLACE that is none of OTHER PLAC
 
 If `goes_to` is empty, {name} is still in THE PLACE afterwards: write nothing that has {name} anywhere else.
 
-`things`: only a thing that will still matter later and that this has changed: taken up, put down, opened, brought out, broken, hidden, written on. "at" is "{name}" for what {name} now has on them, and "here" for what is left in the place. Not cups, chairs, food or clothes. Usually an empty list.
+`things`: only a thing that will still matter later and that this has changed: taken up, put down, opened, brought out, broken, hidden, written on. If there is writing on or in it, its note always says what the writing is. "at" is "{name}" for what {name} now has on them, and "here" for what is left in the place. Not cups, chairs, food or clothes. Usually an empty list.
 
 `seen_on`: what {name} has on that anybody can see, and what shows on them: clothes, a hat, gloves or bare hands, a bandage, wet hair, ink on the fingers. It goes with {name} from place to place. It replaces what stands beside the name under WHO IS HERE, so when you write it, repeat what still holds. Put in only what is written above, and nothing that is covered. Not how {name} sits, stands or looks at anyone, nor what {name} holds or is doing. Usually empty: what stands there then stays.
 
